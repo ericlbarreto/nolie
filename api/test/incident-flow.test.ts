@@ -81,6 +81,7 @@ describe("the fake wristband against the real server", () => {
       "checked",
       "alarm_started",
       "confirmed",
+      "escalation_started",
     ]);
     expect(incident!.clip?.seconds).toBeCloseTo(1);
 

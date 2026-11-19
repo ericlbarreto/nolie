@@ -12,6 +12,9 @@ const app = await buildApp({
   logger: true,
   locationToken: config.LOCATION_TOKEN,
   demoToken: config.DEMO_TOKEN,
+  escalationTimeScale: config.ESCALATION_TIME_SCALE,
+  devEndpoints: config.DEV_ENDPOINTS === "1",
+  startConductor: true,
   clipsDir: config.CLIPS_DIR,
   repository: repo,
 });

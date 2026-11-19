@@ -9,6 +9,10 @@ const envSchema = z.object({
   LOCATION_TOKEN: z.string().min(8).optional(),
   /** Shared secret for the incident routes (at least 8 characters). Empty = open, for local development only. */
   DEMO_TOKEN: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(8).optional()),
+  /** Registers the development-only routes (simulate a caregiver reply). Use "1" to turn on. */
+  DEV_ENDPOINTS: z.enum(["0", "1"]).default("0"),
+  /** Multiplies every escalation wait: 0.05 makes 120 s last 6 s. For rehearsals. */
+  ESCALATION_TIME_SCALE: z.coerce.number().positive().default(1),
   /** MongoDB connection string. Empty = the in-memory repository (data is lost on restart). */
   MONGODB_URI: z.string().min(1).optional(),
   /** Folder where the 30 s clips are saved (git-ignored). Empty = memory only. */
