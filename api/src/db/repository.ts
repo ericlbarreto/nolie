@@ -79,6 +79,11 @@ export interface Repository {
   listIncidentsByPerson(personId: string, options?: ListIncidentsOptions): Promise<Incident[]>;
   /** Incidents with status "escalating" whose escalation.next_due_at is at or before `now`. */
   listDueEscalations(now: Date): Promise<Incident[]>;
+  /**
+   * Incidents with status "escalating" that have no escalation and no "samu_guidance" entry:
+   * the escalation never started (for example the start effect failed). The conductor restarts them.
+   */
+  listEscalatingWithoutEscalation(): Promise<Incident[]>;
 
   /**
    * Optimistic concurrency. Stores `next` only if the stored incident still has

@@ -186,6 +186,17 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
       expect(found.map((i) => i.key).sort()).toEqual(["d:due", "d:exact"]);
     });
 
+    it("lists escalating incidents that have no escalation and no SAMU guidance", async () => {
+      const when = new Date("2026-11-19T12:00:00Z");
+      const guidance = { at: when, kind: "samu_guidance" as const, actor: "system" as const, text: "x" };
+      await repo.createIncident(draftIncident({ key: "n:stuck", status: "escalating" }));
+      await repo.createIncident(draftIncident({ key: "n:started", status: "escalating", escalation: { started_at: when, next_due_at: when, steps: [] } }));
+      await repo.createIncident(draftIncident({ key: "n:nopolicy", status: "escalating", timeline: [guidance] }));
+      await repo.createIncident(draftIncident({ key: "n:ack", status: "acknowledged" }));
+      const found = await repo.listEscalatingWithoutEscalation();
+      expect(found.map((i) => i.key)).toEqual(["n:stuck"]);
+    });
+
     it("replaceIncident stores the change and bumps the version", async () => {
       const created = await repo.createIncident(draftIncident());
       const stored = await repo.replaceIncident({ ...created, status: "alarm", note: "x" });

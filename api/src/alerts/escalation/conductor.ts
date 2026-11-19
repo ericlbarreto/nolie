@@ -90,9 +90,22 @@ export class EscalationConductor {
     return stored ?? incident;
   }
 
-  /** Runs every escalation that is due. Returns how many incidents it worked on. */
+  /**
+   * Runs every escalation that is due, and starts the ones that were confirmed but never started
+   * (the start effect failed). Returns how many incidents it worked on.
+   */
   async tick(): Promise<number> {
     const now = this.now();
+    let worked = 0;
+    for (const stuck of await this.deps.repo.listEscalatingWithoutEscalation()) {
+      worked += 1;
+      try {
+        const started = await this.startEscalation(stuck);
+        if (started !== stuck) this.deps.publish(started, now);
+      } catch (error) {
+        this.deps.logger?.error(`starting the escalation of ${stuck.id} failed: ${String(error)}`);
+      }
+    }
     const due = await this.deps.repo.listDueEscalations(now);
     for (const incident of due) {
       try {
@@ -101,7 +114,7 @@ export class EscalationConductor {
         this.deps.logger?.error(`escalation of ${incident.id} failed: ${String(error)}`);
       }
     }
-    return due.length;
+    return worked + due.length;
   }
 
   start(intervalMs = 1000): void {

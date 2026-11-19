@@ -166,6 +166,15 @@ export class MongoRepository implements Repository {
     return docs.map((doc: Record<string, any>) => incidentFromDoc(doc)!);
   }
 
+  async listEscalatingWithoutEscalation(): Promise<Incident[]> {
+    const docs = await IncidentModel.find({
+      status: "escalating",
+      escalation: { $exists: false },
+      timeline: { $not: { $elemMatch: { kind: "samu_guidance" } } },
+    }).lean();
+    return docs.map((doc: Record<string, any>) => incidentFromDoc(doc)!);
+  }
+
   async replaceIncident(next: Incident): Promise<Incident | undefined> {
     const { id, ...fields } = next;
     // Whole-document replacement (not $set), so optional fields omitted from `next` are removed.

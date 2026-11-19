@@ -104,6 +104,39 @@ describe("starting the escalation", () => {
   });
 });
 
+describe("recovering an escalation that never started", () => {
+  it("starts it on the next tick when the start effect failed", async () => {
+    let fail = true;
+    const flaky = new Proxy(repo, {
+      get(target, prop, receiver) {
+        if (prop === "getPolicy") {
+          return async (...args: Parameters<InMemoryRepository["getPolicy"]>) => {
+            if (fail) {
+              fail = false;
+              throw new Error("database down");
+            }
+            return target.getPolicy(...args);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as InMemoryRepository;
+    const realRepo = repo;
+    repo = flaky;
+    build();
+    const incident = await confirmFall();
+    expect(incident.status).toBe("escalating");
+    expect(incident.escalation).toBeUndefined();
+
+    expect(await conductor.tick()).toBeGreaterThanOrEqual(1);
+    const after = (await realRepo.listIncidentsByPerson(DEMO_PERSON_ID))[0]!;
+    expect(after.escalation).toBeDefined();
+    expect(after.timeline.some((t) => t.kind === "escalation_started")).toBe(true);
+    expect(live.at(-1)?.event.type).toBe("incident_updated");
+  });
+});
+
 describe("the chain", () => {
   it("sends step 1 at once", async () => {
     await confirmFall();

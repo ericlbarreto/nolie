@@ -148,6 +148,13 @@ export class InMemoryRepository implements Repository {
       .map(copy);
   }
 
+  async listEscalatingWithoutEscalation(): Promise<Incident[]> {
+    return [...this.incidents.values()]
+      .filter((i) => i.status === "escalating" && !i.escalation)
+      .filter((i) => !i.timeline.some((t) => t.kind === "samu_guidance"))
+      .map(copy);
+  }
+
   async replaceIncident(next: Incident): Promise<Incident | undefined> {
     const stored = this.incidents.get(next.id);
     if (!stored || stored.version !== next.version) return undefined;
