@@ -2,7 +2,7 @@
 
 The program that runs inside the wristband (M5StickC Plus2). **Owner: Eric.**
 
-**Current state:** the working firmware (calibrated fall detector v2, a data recorder and a sensor test) lives in `pulseira-queda/` on Eric's machine and has **not been moved here yet**. See [`../docs/03-fall-detection.md`](../docs/03-fall-detection.md) and [`../docs/02-wristband-hardware.md`](../docs/02-wristband-hardware.md) (including how it is built and flashed).
+**Current state:** the stage 1 firmware is in [`wristband/`](wristband/README.md) (calibrated detector v2, local alarm, events and the 30 s clip sent to the server). The older sketches (`fall_detector`, a data recorder, a sensor test) stay in `pulseira-queda/` on Eric's machine as a fallback. See [`../docs/03-fall-detection.md`](../docs/03-fall-detection.md) and [`../docs/02-wristband-hardware.md`](../docs/02-wristband-hardware.md) (including how it is built and flashed).
 
 **Next:** Wi-Fi, events to the server and a command channel ([`../docs/09-architecture-and-data.md`](../docs/09-architecture-and-data.md)).
 
