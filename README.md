@@ -33,6 +33,20 @@ shared/     Agreed data shapes (contracts) used by everyone
 docs/       Product documentation (numbered)
 ```
 
+## Run the API
+
+Requires Node 22 or newer and pnpm.
+
+```bash
+pnpm install
+```
+
+```bash
+pnpm dev:api
+```
+
+More in [`api/README.md`](api/README.md) and [`docs/19-api-design.md`](docs/19-api-design.md).
+
 ## Documentation
 
 - **AI agents:** read [`AGENTS.md`](AGENTS.md), then say *"Study the repository"*.

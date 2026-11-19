@@ -21,6 +21,8 @@
 | P2 | For the demo, run the server on a **laptop on the same Wi-Fi** as the wristband (portable router or phone hotspot at 2.4 GHz). | Avoids depending on venue internet. |
 | P3 | First listening mode = **event-triggered clip** after a fall (`05-voice-and-listening.md`). | The team's conversation assumes always-on listening; hardware and privacy need a decision. |
 | P4 | Stack: **Next.js** (web), **Fastify** (api), **Zod** contracts (`09-architecture-and-data.md`). | Same as the Mento reference repo. |
+| P5 | **API in Fastify, WebSocket first**: three endpoints (`/ws/device`, `/ws/dashboard`, `/ws/phone`) plus REST for non-real-time data (`19-api-design.md`). | Binary frames allow audio later; the phone can provide location. NestJS only if the team already knows it. |
+| P6 | **pnpm workspace** with `api/` and `shared/` (a package of draft Zod contracts); `web/` joins when Roberto creates it (`16-repo-structure.md`). | Shared shapes without copy-paste. |
 
 ## Open
 
@@ -37,6 +39,9 @@
 | Q9 | Final enclosure: who prints the 3D case; which strap; a spare unit. | Team | The conversation mentions a 3D print and a watch kit. |
 | Q10 | First market: families (B2C) or care homes and clinics. | Team | `00-product-vision.md`. |
 | Q11 | The UI prototypes (two Claude documents and a Paper file) were **not readable** by the assistant; export them or paste the text. | Eric | `17-ui-references.md`. |
+| Q12 | **Fastify or NestJS** for `api/`? (Express and Hono are fallbacks.) | Team | `19-api-design.md`. Fastify is installed in the skeleton; switching early is cheap. |
+| Q13 | **Audio frame format** and listening mode over WebSocket (clip after a fall, on-device detection, or continuous). | Team (Mateus, Eric) | `19-api-design.md`; related to Q2. |
+| Q14 | The **phone**: native app or web page? Does the wristband talk to the phone over Bluetooth, or only through the server? | Team | Background location and Bluetooth need a native app (`19-api-design.md`). |
 
 ## How to use this file
 

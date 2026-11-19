@@ -23,6 +23,7 @@ Index. Documents are numbered in suggested reading order. **00, 01, 11 and 13 ar
 | 16 | [Repository structure](16-repo-structure.md) | Folders, dependency rules |
 | 17 | [UI references](17-ui-references.md) | Prototypes and design links (to be filled in) |
 | 18 | [Research log](18-research-log.md) | What we researched, with dates and sources |
+| 19 | [API design](19-api-design.md) | Framework choice, WebSocket endpoints, message protocol, audio 24/7, phone location, what is installed |
 
 ## Document conventions
 

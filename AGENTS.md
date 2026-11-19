@@ -37,6 +37,7 @@ Read in this order. Always read 1 to 4.
    - Family and contacts → `docs/07-family-and-contacts.md`
    - Location → `docs/08-location.md`
    - Architecture and data shapes → `docs/09-architecture-and-data.md`
+   - API (framework, WebSocket endpoints, protocol, audio, phone location) → `docs/19-api-design.md`
    - Privacy, LGPD, security → `docs/10-privacy-lgpd-security.md`
    - Vocabulary → `docs/12-glossary.md`
    - Who owns what → `docs/14-work-split.md`
@@ -56,8 +57,9 @@ api/         Server (shared composition point)
   alerts/      fall and alarm logic (Eric)
   voice/       audio, speech, insights (Mateus)
 firmware/    wristband program (Eric)
-shared/      agreed data shapes
+shared/      agreed data shapes (@nolie/shared, Zod)
 docs/        numbered product documentation
+package.json  pnpm-workspace.yaml  tsconfig.base.json   (pnpm workspace: api, shared)
 ```
 
 **If you work for one person:** ask which person they are and only edit that person's folders (`docs/14-work-split.md`).

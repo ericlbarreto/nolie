@@ -15,6 +15,7 @@ nolie/
 ├─ shared/       Agreed data shapes (contracts)                         (shared)
 ├─ docs/         Numbered product documentation
 └─ README.md  AGENTS.md  CLAUDE.md  .gitignore
+   package.json  pnpm-workspace.yaml  tsconfig.base.json
 ```
 
 ## What each folder is
@@ -39,7 +40,22 @@ nolie/
 
 ## Tooling *[Proposal]*
 
-TypeScript for `web/`, `api/` and `shared/`; Next.js for the front end; Fastify for the server; Zod for the shared shapes. Firmware in Arduino C++ with the Arduino CLI (`02-wristband-hardware.md`). Exact versions are decided when the skeletons are created.
+A **pnpm workspace** (`pnpm-workspace.yaml`) with two packages today: `api/` (`@nolie/api`) and `shared/` (`@nolie/shared`). `web/` joins the workspace when Roberto creates it (add `"web"` to `pnpm-workspace.yaml`).
+
+Installed on 2026-11-18 (versions resolved by pnpm 12.16.1, Node 24.20.0 on Eric's machine; `engines` says `>=22`):
+
+| Package | Version | Used for |
+|---|---|---|
+| `fastify` | ^5.12.8 | Server |
+| `@fastify/websocket` | ^11.3.7 | WebSocket endpoints (built on `ws`) |
+| `@fastify/cors` | ^11.4.3 | CORS for the dashboard |
+| `zod` | ^4.6.7 | Validation and shared shapes |
+| `typescript` | ^7.0.2 | Type checking (`pnpm typecheck`) |
+| `tsx` | ^4.23.15 | Running TypeScript directly |
+| `vitest` | ^5.1.0 | Tests (`pnpm test`) |
+| `ws`, `@types/ws`, `@types/node` | ^8.23.0, ^8.18.2, ^26.6.6 | WebSocket client for tests, types |
+
+Firmware is Arduino C++ with the Arduino CLI (`02-wristband-hardware.md`). Next.js for `web/` is still a **[Proposal]**.
 
 ## Growing later
 
@@ -47,5 +63,5 @@ If the project outgrows this layout, split `api/alerts/` and `api/voice/` into s
 
 ## Open
 
-- **[Open]** Who creates the `api/` skeleton and the first `shared/` contracts (Q8 in `11-decisions.md`).
-- **[Open]** Package manager and Node version.
+- **[Open]** The `api/` skeleton and **draft** `shared/` contracts were created on 2026-11-18 (Q8 in `11-decisions.md`); the team still has to confirm the shapes.
+- **[Open]** Pin the Node version (for example with `.nvmrc`).
