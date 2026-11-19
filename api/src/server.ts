@@ -11,6 +11,7 @@ const app = await buildApp({
   webOrigin: config.WEB_ORIGIN,
   logger: true,
   locationToken: config.LOCATION_TOKEN,
+  demoToken: config.DEMO_TOKEN,
   clipsDir: config.CLIPS_DIR,
   repository: repo,
 });

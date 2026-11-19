@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { RawData } from "ws";
 import { deviceMessageSchema, type AudioStart } from "@nolie/shared";
+import type { IncidentService } from "../alerts/incident/service.js";
 import type { EventBus } from "../services/bus.js";
 import { ClipStore, MAX_CLIP_BYTES, clipSeconds } from "../services/clips.js";
 
@@ -18,20 +19,28 @@ interface ActiveClip {
 
 /**
  * Wristband connection: JSON events and audio clips up, commands down (later).
- * Audio protocol: `audio_start`, binary PCM frames, `audio_end`
- * (docs/24-api-contract-draft.md). No authentication yet (open question).
+ * Audio protocol: `audio_start`, binary PCM frames, `audio_end` (docs/24-api-contract-draft.md).
+ *
+ * Messages are handled one at a time, in arrival order. A wristband event is
+ * acknowledged only AFTER the incident logic handled it, so the wristband's outbox keeps
+ * resending until it is safely stored (at-least-once; duplicates are ignored by id).
+ * No authentication yet (open question).
  */
-export function registerDeviceWs(app: FastifyInstance, bus: EventBus, clips: ClipStore): void {
+export function registerDeviceWs(
+  app: FastifyInstance,
+  bus: EventBus,
+  clips: ClipStore,
+  incidents: IncidentService,
+): void {
   app.get("/ws/device", { websocket: true }, (socket) => {
     let active: ActiveClip | undefined;
+    let chain: Promise<void> = Promise.resolve();
 
-    const send = (message: object) => socket.send(JSON.stringify(message));
+    const send = (message: object) => {
+      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
+    };
 
-    socket.on("close", () => {
-      active = undefined; // an unfinished clip is discarded
-    });
-
-    socket.on("message", (data, isBinary) => {
+    async function handle(data: RawData, isBinary: boolean): Promise<void> {
       if (isBinary) {
         if (!active) {
           send({ type: "error", message: "audio frame without audio_start" });
@@ -92,16 +101,30 @@ export function registerDeviceWs(app: FastifyInstance, bus: EventBus, clips: Cli
             bytes: clip.pcm.length,
           },
         });
+        await incidents.attachClip({
+          clip_id: clip.clip_id,
+          device_id: clip.device_id,
+          incident_ref: clip.incident_ref,
+          seconds: clipSeconds(clip),
+        });
         send({ type: "ack", id: clip.clip_id });
         return;
       }
 
-      bus.publish({
-        source: "device",
-        received_at: new Date().toISOString(),
-        event: message,
-      });
+      // A wristband event: show it live as it is, then let the incident logic handle it.
+      bus.publish({ source: "device", received_at: new Date().toISOString(), event: message });
+      await incidents.handleDeviceEvent(message);
       if (message.id) send({ type: "ack", id: message.id });
+    }
+
+    socket.on("close", () => {
+      active = undefined; // an unfinished clip is discarded
+    });
+
+    socket.on("message", (data, isBinary) => {
+      chain = chain
+        .then(() => handle(data, isBinary))
+        .catch((error) => app.log.error({ err: error }, "wristband message failed"));
     });
   });
 }
