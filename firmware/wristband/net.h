@@ -1,0 +1,36 @@
+// Network side of the wristband: Wi-Fi, the WebSocket to the server, the outbox with resend, and
+// the audio stream. Runs in its own FreeRTOS task so reading the sensor is never blocked.
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+#include <string>
+
+namespace nolie {
+
+/// Starts the network task. `boot_id` identifies this boot in event ids.
+void netBegin(const char* boot_id);
+
+/// True while the WebSocket to the server is open.
+bool netConnected();
+
+/// Wi-Fi signal in dBm (0 if not connected).
+int netWifiRssi();
+
+/// Queues an event for delivery. It is resent until the server acknowledges `id`. Thread-safe.
+/// An empty `json` (a builder refused the message) is dropped and logged, never queued.
+void netEnqueueEvent(const std::string& id, const std::string& json, bool heartbeat);
+
+/// Counter that changes whenever the stream is cut: the socket connects or disconnects, or a send fails.
+/// The clip task compares it to the value it saw at audio_start and aborts the clip if it changed.
+uint32_t netStreamEpoch();
+
+/// Queues a control message of the audio stream (audio_start / audio_end), in order with the audio frames.
+/// Returns false if the stream queue is full or `json` is empty (the item was dropped).
+bool netEnqueueStreamText(const std::string& json);
+
+/// Queues raw audio bytes (at most 4096 per call), in order with the control messages.
+/// Returns false if the stream queue is full (the bytes were dropped).
+bool netEnqueueStreamBytes(const uint8_t* data, size_t length);
+
+}  // namespace nolie

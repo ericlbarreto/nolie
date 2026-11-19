@@ -7,14 +7,42 @@ The server: receives events from the wristband and feeds the dashboard. Design a
 | `alerts/` | Eric | Fall and alarm logic, escalation to the family |
 | `voice/` | Mateus | Audio, speech to text, health insights, voice agent |
 
-## What exists (a minimal skeleton)
+## What exists
 
 - `GET /health`
 - WebSocket: `/ws/device` (wristband events), `/ws/dashboard` (live messages), `/ws/phone` (location)
-- An in-memory event bus in `src/services/bus.ts`
-- Tests in `test/ws.test.ts` (a fall from a fake wristband reaches a fake dashboard)
+- The incident core (`src/alerts/incident/`): a state machine turns wristband events into incidents (detected, checked, alarm, confirmed, escalating, acknowledged, resolved, and so on), stored with a timeline and published live to the dashboard.
+- A repository (`src/db/`): in-memory by default, MongoDB when `MONGODB_URI` is set. Both pass the same contract tests. Demo data (person, caregivers, policy, device) is loaded at startup and by the seed script.
+- Escalation (`src/alerts/escalation/`): a conductor tells one caregiver at a time, waits, and moves on until someone acts, then shows the SAMU 192 guidance (information only). The channels are **simulated**; nothing is really sent. A confirmed incident whose escalation never started is restarted on the next tick.
+- Incident routes (all take `Authorization: Bearer <DEMO_TOKEN>` when `DEMO_TOKEN` is set; with it unset they are open and the server logs a warning at startup):
+  - `GET /api/persons/:personId/status`
+  - `GET /api/persons/:personId/incidents`
+  - `GET /api/incidents/:id`
+  - `POST /api/incidents/:id/ack`, `POST /api/incidents/:id/resolve`, `POST /api/incidents/:id/false-alarm`
+  - `POST /api/dev/incidents/:id/simulate-reply` (only with `DEV_ENDPOINTS=1`)
+- `POST` and `GET /api/persons/:personId/location`: the phone's last known location over plain HTTP (for an iPhone Shortcut). If `LOCATION_TOKEN` is set, send `Authorization: Bearer <token>`. A demo-grade secret, not real authentication. See [`../docs/23-phone-connection.md`](../docs/23-phone-connection.md).
+- Audio clips after a fall: over `/ws/device` (`audio_start`, binary PCM frames, `audio_end`), then `GET /api/clips/:clipId` and `GET /api/clips/:clipId/audio.wav`. See [`../docs/24-api-contract-draft.md`](../docs/24-api-contract-draft.md).
+- A fake wristband for rehearsals: `pnpm --filter @nolie/api fake confirmed --clip-seconds 2`.
+- A seed script: `pnpm --filter @nolie/api seed` loads the demo data into the configured database.
+- Tests in `test/`: 184 passing (with the MongoDB tests, see below).
 
-Not built: authentication, database, audio, REST routes, alert logic, the voice pipeline.
+Not built: real authentication, speech-to-text, real message and call channels, the voice pipeline.
+
+## Environment variables
+
+Read only in `src/config.ts`. An empty value counts as not set.
+
+| Variable | Default | What |
+|---|---|---|
+| `PORT` | `4000` | Port to listen on |
+| `HOST` | `0.0.0.0` | Address to listen on |
+| `WEB_ORIGIN` | `http://localhost:3000` | Dashboard origin, for CORS |
+| `MONGODB_URI` | unset | MongoDB connection string. Unset = in-memory repository: **data is lost on restart** |
+| `DEMO_TOKEN` | unset | Shared secret (at least 8 characters) for the incident routes. Unset = routes are open (local development only; a warning is logged) |
+| `LOCATION_TOKEN` | unset | Optional secret (at least 8 characters) for the location routes |
+| `CLIPS_DIR` | `data/clips` | Where the 30 s clips are saved (git-ignored) |
+| `DEV_ENDPOINTS` | `0` | `1` registers the development-only routes. Never in production |
+| `ESCALATION_TIME_SCALE` | `1` | Multiplies every escalation wait; `0.05` makes 120 s last 6 s |
 
 ## Run it
 
@@ -28,15 +56,48 @@ pnpm install
 pnpm dev:api
 ```
 
-The server listens on port 4000 (`PORT`, `HOST` and `WEB_ORIGIN` are the environment variables, read only in `src/config.ts`).
+The server listens on port 4000 (see the variables above).
 
 ```bash
 pnpm test
 ```
 
+The MongoDB tests run only when asked. `MONGO_MEMORY=1` downloads a temporary mongod, with no setup (the first run needs network):
+
+```bash
+cd api && MONGO_MEMORY=1 npx vitest run
+```
+
+Without it the in-memory repository tests run and the MongoDB ones are skipped.
+
 ```bash
 pnpm typecheck
 ```
+
+## Escalation demo
+
+The escalation runs on a timer. For a rehearsal, shrink the waits and turn on the development reply route:
+
+```bash
+DEV_ENDPOINTS=1 ESCALATION_TIME_SCALE=0.05 pnpm dev:api
+```
+
+The development reply route is unauthenticated, so `DEV_ENDPOINTS` must never be enabled in production.
+
+In another terminal send a fall that nobody cancels, and watch the incident:
+
+```bash
+pnpm --filter @nolie/api fake confirmed --clip-seconds 2
+curl -s http://127.0.0.1:4000/api/persons/person_seu_jose/incidents
+```
+
+With `ESCALATION_TIME_SCALE=0.05` the WhatsApp step is sent at once, the call to Pedro about 6 s later, and the SAMU 192 guidance about 12 s after that. To make a caregiver answer (which stops the rest), use the incident `id` from the JSON:
+
+```bash
+curl -s -X POST http://127.0.0.1:4000/api/dev/incidents/<id>/simulate-reply -H 'content-type: application/json' -d '{"caregiver_id":"cg_pedro"}'
+```
+
+Nothing is really sent: the channels are simulated (`src/alerts/escalation/adapters/simulated.ts`).
 
 ## Notes
 

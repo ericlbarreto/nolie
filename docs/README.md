@@ -24,6 +24,12 @@ Index. Documents are numbered in suggested reading order. **00, 01, 11 and 13 ar
 | 17 | [UI references](17-ui-references.md) | Prototypes and design links (to be filled in) |
 | 18 | [Research log](18-research-log.md) | What we researched, with dates and sources |
 | 19 | [API design](19-api-design.md) | Framework choice, WebSocket endpoints, message protocol, audio 24/7, phone location, what is installed |
+| 20 | [UI to API map](20-ui-to-api-map.md) | What the Paper UI shows, screen by screen to endpoints, and where the UI and the current work do not match |
+| 21 | [Accounts, caregivers and incidents](21-accounts-caregivers-incidents.md) | Data model: caregivers (not only family), roles, incidents, escalation policy, tasks |
+| 22 | [Fall and incident plan](22-fall-and-incident-plan.md) | Eric's work packages, in order, with "done when" and risks |
+| 23 | [Phone connection](23-phone-connection.md) | Location from the phone and the wristband link: researched options and recommendation |
+| 24 | [API contract draft](24-api-contract-draft.md) | The API mapped from the calibrated detector and the UI: events, the 30 s audio clip, commands, REST, incident assembly |
+| — | [Design spec and implementation plans](superpowers/plans/README.md) | The approved fall-incident design and the step-by-step plans (S0, P1 to P4) that implement it |
 
 ## Document conventions
 

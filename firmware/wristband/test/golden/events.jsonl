@@ -1,0 +1,9 @@
+{"type":"fall_detected","id":"k7f3-1","device_id":"wristband-001","boot_id":"k7f3","seq":1,"device_ms":5000,"impact_g":8.90,"trigger":"free_fall_impact","free_fall_ms":168,"thresholds_version":"v2"}
+{"type":"fall_checked","id":"k7f3-2","device_id":"wristband-001","boot_id":"k7f3","seq":2,"device_ms":8000,"incident_ref":"k7f3-1","mad_g":0.009,"gyro_median_dps":3.0,"calm":true}
+{"type":"fall_confirmed","id":"k7f3-3","device_id":"wristband-001","boot_id":"k7f3","seq":3,"device_ms":28000,"incident_ref":"k7f3-1","impact_g":8.90}
+{"type":"fall_cancelled","id":"k7f3-4","device_id":"wristband-001","boot_id":"k7f3","seq":4,"device_ms":28100,"incident_ref":"k7f3-1"}
+{"type":"sos","id":"k7f3-5","device_id":"wristband-001","boot_id":"k7f3","seq":5,"device_ms":90000}
+{"type":"heartbeat","id":"k7f3-6","device_id":"wristband-001","boot_id":"k7f3","seq":6,"device_ms":120000,"battery":78,"wifi_rssi":-58}
+{"type":"audio_start","device_id":"wristband-001","clip_id":"clp_k7f3_1","incident_ref":"k7f3-1","sample_rate":16000,"bits":16,"channels":1,"pre_ms":0,"post_ms":30000}
+{"type":"audio_end","clip_id":"clp_k7f3_1","bytes":960000}
+{"type":"fall_detected","id":"k7f3-1","device_id":"wristband-001","boot_id":"k7f3","seq":1,"device_ms":5000,"impact_g":9.99,"trigger":"strong","free_fall_ms":0,"thresholds_version":"v2"}

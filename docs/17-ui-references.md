@@ -1,39 +1,45 @@
 # 17. UI references
 
-> Status: **to be filled in.** The assistant could not read the team's prototypes. Last updated: 2026-11-18. Owner: Roberto.
+> Status: the Paper file was **read on 2026-11-18** (see below). The two Claude documents are still **not readable** by the assistant. Last updated: 2026-11-18. Owner: Roberto.
 
 ## The team's prototypes
 
 | What | Link | Status |
 |---|---|---|
+| UI design (Paper) | https://app.paper.design/file/01M7FVECGTA4CGZSRCQ4QZJX60/p-2-0/3OD-0 | **Read.** It opens as a public view-only file (no login). Summary below and in `20-ui-to-api-map.md` |
 | Features and front-end document | https://claude.ai/artifact/56xzKcnjAtV8b6Bpsh7Enz | **Not readable** by the assistant: access denied (not shared with it) |
 | Features and front-end document (second) | https://claude.ai/artifact/UcrDGpFBHkhCY6afgHr8JX | **Not readable** by the assistant: access denied |
-| UI design (Paper) | https://app.paper.design/file/01M7FVECGTA4CGZSRCQ4QZJX60/p-2-0/3OD-0 | **Not readable** by the assistant (private) |
 
-> Keep this repository private while these links are here, or remove them before publishing.
+> The Paper file is reachable by anyone with the link. Do not put real data in it. Keep the repository private while these links are here.
 
-## What to add here (Roberto)
+## What the Paper file contains
 
-- Export the two documents as **Markdown or PDF** and put the key decisions in this file (or paste the text to an assistant to summarize).
-- Add **screenshots** of the main Paper screens and a one-line description of each.
-- Record the **design tokens** (colors, fonts, spacing) once chosen.
+Pages: **Tokens**, **Marca**, **Telas**, **Arquivo**. Only **Telas** (screens) was read; **Tokens** and **Marca** were not opened.
 
-## Screens the docs imply *[Proposal; check against the prototype]*
+Artboards in *Telas* (names as in the file):
 
-| Screen | Purpose | Related doc |
-|---|---|---|
-| Home / status | Person status: monitoring, online, battery, last alert | `01-scope.md` M4 |
-| **Live alert** | Large red alert on a fall: who, when, where, what to do; acknowledge | `04-alarms-and-escalation.md` |
-| History | Falls, SOS, cancelled alarms, wristband offline periods | `09-architecture-and-data.md` |
-| Family and contacts | Register people, phone numbers, priority | `07-family-and-contacts.md` |
-| Health timeline | What the person reported: pain, medication, symptoms | `06-health-insights-and-reports.md` |
-| Monthly report | Summary to take to the doctor (PDF) | `06-health-insights-and-reports.md` |
-| Simulate fall | Demo fallback button | `15-demo-runbook.md` |
-| Setup / pairing | Pair a wristband with a person and a Wi-Fi network | `07-family-and-contacts.md` |
+- **Wristband** (virtual, in a phone): *Pronta, Gravando, Anotado, Possível queda, Ajuda acionada*.
+- **Visor** (physical display, 135 x 240): *Normal, Anotado, Possível queda, Ajuda acionada*.
+- **Alerta** (incident detail): *Em andamento, Resolvido*, and a mobile version.
+- **Painel** (caregiver home): *Alerta ativo, Tudo bem*, desktop and mobile.
+- **Agente** (family agent): desktop, *Pedir para alguém*, *Recados da semana*, *Conversa aberta*, *Excluir conversa*.
+- **Entrada** (entry with a QR code): desktop and mobile.
+- Section overview boards: *Pulseira, Painel, Agente, Detalhe do alerta, Entrada*.
 
-## UI principles *[Proposal]*
+## How the UI maps to the product and the API
 
-- The alert screen is **the most important screen**: readable from the back of a room, one clear action.
-- The UI is in **pt-BR**.
-- Show **"simulated data"** whenever data is not real.
-- Never show wording that implies a diagnosis (`10-privacy-lgpd-security.md`).
+See [`20-ui-to-api-map.md`](20-ui-to-api-map.md): the core flow, every screen with the data and the endpoints it needs, and a list of **mismatches** between the UI and what is built so far.
+
+## UI principles visible in the file
+
+- Everything is in **pt-BR**, with a warm, plain tone ("Ninguém fica sozinho no chão.").
+- **"Dados sintéticos. Não substitui o 192."** appears on every screen: synthetic data is labelled, and the product says it does not replace the emergency number.
+- The triage is labelled **"Triagem, não diagnóstico"** and the agent text says it is not a diagnosis: matches `10-privacy-lgpd-security.md`.
+- The alert footer says: "Se você acha que é grave, não espere a Nolie" with a button to call **SAMU 192**.
+- The wristband display is designed for the real **135 x 240** screen of the M5StickC Plus2.
+
+## Still to do (Roberto)
+
+- Export or describe the **design tokens** (Tokens and Marca pages: colors, type, logo) in this file.
+- Share the two Claude documents (export as Markdown or PDF, or change their sharing) so the features text can be reflected in `01-scope.md`.
+- Decide which screens are in the hackathon (`01-scope.md`) and which are future.

@@ -131,8 +131,10 @@ Vitest with a real `ws` client: a fake wristband sends a fall, a fake dashboard 
 
 - A pnpm workspace with `api/` (`@nolie/api`) and `shared/` (`@nolie/shared`).
 - `api/`: Fastify 5, `@fastify/websocket`, `@fastify/cors`, Zod, plus TypeScript, `tsx`, Vitest and the `ws` client for tests.
-- A **minimal skeleton**: `GET /health`, `GET /ws/device`, `GET /ws/dashboard`, `GET /ws/phone`, an in-memory bus, and one test (device fall → dashboard). The shapes in `shared/` are **drafts** matching `09-architecture-and-data.md`.
-- **Not built**: auth, database, audio handling, REST routes, alerts logic, the voice pipeline.
+- A **minimal skeleton**: `GET /health`, `GET /ws/device`, `GET /ws/dashboard`, `GET /ws/phone`, an in-memory bus, and tests (device fall → dashboard). The shapes in `shared/` are **drafts** matching `09-architecture-and-data.md`.
+- **Location over plain HTTP** (so an iPhone Shortcut can send it without an app): `POST` and `GET /api/persons/:personId/location`, with an optional demo secret (`LOCATION_TOKEN`) and a push to dashboards (`23-phone-connection.md`). Tested automatically and with real HTTP calls; not with an iPhone.
+- **Audio clips**: the device sends `audio_start`, binary PCM frames and `audio_end` over `/ws/device`; the server saves the clip to disk (`data/clips`, git-ignored), pushes `clip_ready` to dashboards and serves `GET /api/clips/:clipId/audio.wav` (and metadata at `/api/clips/:clipId`). Details in `24-api-contract-draft.md`.
+- **Not built**: auth, database, speech-to-text, the incident REST routes, alerts logic, the voice pipeline.
 
 ## Open
 

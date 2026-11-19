@@ -38,6 +38,11 @@ Read in this order. Always read 1 to 4.
    - Location → `docs/08-location.md`
    - Architecture and data shapes → `docs/09-architecture-and-data.md`
    - API (framework, WebSocket endpoints, protocol, audio, phone location) → `docs/19-api-design.md`
+   - UI screens mapped to the API, and UI/implementation mismatches → `docs/20-ui-to-api-map.md`
+   - Caregivers, accounts, incidents, escalation policy → `docs/21-accounts-caregivers-incidents.md`
+   - Eric's task plan (fall detection, incidents, escalation) → `docs/22-fall-and-incident-plan.md`
+   - Connecting the phone (location, Bluetooth) → `docs/23-phone-connection.md`
+   - **API contract draft (events from the calibrated detector, the 30 s audio clip, commands, REST)** → `docs/24-api-contract-draft.md`
    - Privacy, LGPD, security → `docs/10-privacy-lgpd-security.md`
    - Vocabulary → `docs/12-glossary.md`
    - Who owns what → `docs/14-work-split.md`

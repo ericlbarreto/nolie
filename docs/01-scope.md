@@ -7,6 +7,10 @@
 
 One wristband per elderly person. The wristband sends events over Wi-Fi to a server. A family dashboard shows the person's status and alerts. Voice features process what the person says. See `09-architecture-and-data.md`.
 
+## UI alignment *[Open: the tiers below are not yet updated]*
+
+The Paper UI (`20-ui-to-api-map.md`) shows more than the tiers cover: an **incident** with an AI **triage** ("Você está bem?" plus 15 s audio), an **escalation** (WhatsApp, then an AI call, then SAMU guidance), **caregiver accounts**, a **family agent** (messages, tasks, insights, conversations), a **virtual wristband** on a phone, near-falls and routine. **Dropped by Eric (2026-11-18): the virtual wristband, near-falls and push-to-talk.** The team must decide which of these join Must / Should / Nice. Suggested reading: the incident and escalation are the **spine of the demo**; the agent is the second story; near-falls and routine are Nice. See `22-fall-and-incident-plan.md` for Eric's order of work.
+
 ## Tiers
 
 Status of each item: ✅ done on the device, 🟡 partly done, ⬜ not started.

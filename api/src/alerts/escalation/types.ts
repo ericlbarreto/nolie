@@ -1,0 +1,32 @@
+import type { Caregiver, Channel, EscalationStep, Incident, Membership, Person } from "../../db/types.js";
+
+/** Everything a channel adapter needs to write its message or place its call. */
+export interface IncidentContext {
+  incident: Incident;
+  person: Person;
+  caregiver: Caregiver;
+  membership: Membership;
+  at: Date;
+  /** For example "na sala" or "local desconhecido". The text the family sees about where it happened. */
+  locationText: string;
+}
+
+export interface SendResult {
+  status: "sent" | "failed";
+  /** The provider's id for the message or call, if it has one. */
+  provider_ref?: string;
+  /** Shown in the timeline. */
+  detail?: string;
+}
+
+/**
+ * One way of reaching a caregiver. Stage 1 is simulated; a real WhatsApp message (P7) and a
+ * real call implement the same interface. Later status changes (delivered, read, answered)
+ * are reported to the conductor, not returned here.
+ */
+export interface ChannelAdapter {
+  channel: Channel;
+  send(step: EscalationStep, context: IncidentContext): Promise<SendResult>;
+}
+
+export type AdapterRegistry = Partial<Record<Channel, ChannelAdapter>>;

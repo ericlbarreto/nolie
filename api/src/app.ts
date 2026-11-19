@@ -1,20 +1,85 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
+import { EscalationConductor } from "./alerts/escalation/conductor.js";
+import { createSimulatedAdapters } from "./alerts/escalation/adapters/simulated.js";
+import type { AdapterRegistry } from "./alerts/escalation/types.js";
+import { IncidentService } from "./alerts/incident/service.js";
+import { InMemoryRepository } from "./db/memory.js";
+import type { Repository } from "./db/repository.js";
 import { EventBus } from "./services/bus.js";
+import { LocationStore } from "./services/locations.js";
+import { ClipStore } from "./services/clips.js";
+import { registerLocationRoutes } from "./routes/location.js";
+import { registerClipRoutes } from "./routes/clips.js";
+import { registerIncidentRoutes } from "./routes/incidents.js";
+import { registerDevRoutes } from "./routes/dev.js";
 import { registerDeviceWs } from "./ws/device.js";
 import { registerDashboardWs } from "./ws/dashboard.js";
 import { registerPhoneWs } from "./ws/phone.js";
 
+declare module "fastify" {
+  interface FastifyInstance {
+    repository: Repository;
+    incidents: IncidentService;
+    conductor: EscalationConductor;
+  }
+}
+
 export interface AppOptions {
   webOrigin?: string;
   logger?: boolean;
+  /** Storage for incidents and the rest. Defaults to an empty in-memory repository. */
+  repository?: Repository;
+  /** If set, the location routes require `Authorization: Bearer <token>`. */
+  locationToken?: string;
+  /** If set, the incident routes require `Authorization: Bearer <token>`. */
+  demoToken?: string;
+  /** Folder to save audio clips in. Leave out to keep them in memory only. */
+  clipsDir?: string;
+  /** Injectable clock, for tests. */
+  clock?: () => Date;
+  /** Channel adapters for the escalation. Default: simulated adapters for every channel. */
+  adapters?: AdapterRegistry;
+  /** Multiplies every escalation wait (0.05 = 20 times faster). Default 1. */
+  escalationTimeScale?: number;
+  /** Starts the escalation timer (every second). The server turns it on; tests call `conductor.tick()` themselves. */
+  startConductor?: boolean;
+  /** Registers the development-only routes. */
+  devEndpoints?: boolean;
 }
 
 /** Builds the server without starting it (tests start it on a free port). */
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false });
   const bus = new EventBus();
+  const repository = options.repository ?? new InMemoryRepository();
+  const clips = new ClipStore(options.clipsDir || undefined);
+  // The service asks the conductor to start escalations, and the conductor asks the service to
+  // tell the dashboards: each gets the other through a closure.
+  let conductor!: EscalationConductor;
+  const incidents = new IncidentService({
+    repo: repository,
+    bus,
+    clock: options.clock,
+    onEffect: (effect, incident) => conductor.handleEffect(effect, incident),
+    logger: { warn: (message) => app.log.warn(message) },
+  });
+  conductor = new EscalationConductor({
+    repo: repository,
+    adapters: options.adapters ?? createSimulatedAdapters(),
+    publish: (incident, now) => incidents.publishIncident(incident, now),
+    clock: options.clock,
+    timeScale: options.escalationTimeScale,
+    logger: { warn: (message) => app.log.warn(message), error: (message) => app.log.error(message) },
+  });
+  app.decorate("repository", repository);
+  app.decorate("incidents", incidents);
+  app.decorate("conductor", conductor);
+  app.addHook("onClose", async () => {
+    conductor.stop();
+  });
+  if (options.startConductor) conductor.start();
 
   await app.register(cors, { origin: options.webOrigin ?? "http://localhost:3000" });
   // Reject oversized messages (docs/19-api-design.md, security).
@@ -22,9 +87,13 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
 
   app.get("/health", async () => ({ status: "ok" }));
 
-  registerDeviceWs(app, bus);
+  registerDeviceWs(app, bus, clips, incidents);
   registerDashboardWs(app, bus);
   registerPhoneWs(app, bus);
+  registerLocationRoutes(app, bus, new LocationStore(), options.locationToken);
+  registerClipRoutes(app, clips);
+  registerIncidentRoutes(app, incidents, { demoToken: options.demoToken, clock: options.clock });
+  if (options.devEndpoints) registerDevRoutes(app, conductor, incidents);
 
   return app;
 }
