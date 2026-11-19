@@ -79,6 +79,40 @@ describe("a fall that nobody cancels", () => {
   });
 });
 
+describe("a new fall racing a closing incident", () => {
+  it("opens a new incident when the open one is resolved between the search and the update", async () => {
+    await service.handleDeviceEvent(detected("b1-1"));
+    const first = await onlyIncident();
+    let closed = false;
+    const racing = new Proxy(repo, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (prop !== "findNonFinalByPerson") return typeof value === "function" ? value.bind(target) : value;
+        return async (personId: string) => {
+          const found = await target.findNonFinalByPerson(personId);
+          if (!closed) {
+            closed = true;
+            const latest = (await target.getIncident(first.id))!;
+            await target.replaceIncident({ ...latest, status: "resolved", closed_at: new Date(clockMs) });
+          }
+          return found;
+        };
+      },
+    }) as Repository;
+    build({ repo: racing });
+
+    await service.handleDeviceEvent(detected("b2-1"));
+
+    const all = await repo.listIncidentsByPerson(DEMO_PERSON_ID);
+    expect(all).toHaveLength(2);
+    expect(all.find((i) => i.id === first.id)?.status).toBe("resolved");
+    const fresh = all.find((i) => i.id !== first.id)!;
+    expect(fresh.key).toBe(`${device}:b2-1`);
+    expect(fresh.status).toBe("detected");
+    expect(await repo.recordDeviceEvent({ device_id: device, event_id: "b2-1", type: "fall_detected", received_at: new Date(clockMs), payload: detected("b2-1") })).toBe(false);
+  });
+});
+
 describe("other outcomes", () => {
   it("a cancelled fall ends as cancelled", async () => {
     await service.handleDeviceEvent(detected());

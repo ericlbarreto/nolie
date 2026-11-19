@@ -113,12 +113,28 @@ export class IncidentService {
     const { repo } = this.deps;
     const ctx = { now, person_id: device.person_id };
     let effects: Effect[] = [];
+    let opensNew = false;
     const mutate = (current: Incident): Incident | undefined => {
       effects = [];
+      opensNew = false;
       const transition = applyDeviceEvent(current, event, ctx);
+      if (transition.kind === "create") opensNew = true; // the open incident closed in the meantime
       if (transition.kind !== "update") return undefined;
       effects = transition.effects;
       return transition.incident;
+    };
+
+    const createNew = async (): Promise<Incident | undefined> => {
+      const transition = applyDeviceEvent(null, event, ctx);
+      if (transition.kind !== "create") return undefined;
+      try {
+        const created = await repo.createIncident(transition.draft);
+        effects = transition.effects;
+        return created;
+      } catch (error) {
+        if (error instanceof DuplicateKeyError) return undefined;
+        throw error;
+      }
     };
 
     let stored: Incident | undefined;
@@ -126,16 +142,10 @@ export class IncidentService {
       const open = (await repo.findNonFinalByPerson(device.person_id))[0];
       if (open) {
         stored = await updateIncidentWithRetry(this.deps.repo, open.id, mutate);
+        // A caregiver closed it between the search and the update: this event opens a new incident.
+        if (!stored && opensNew) stored = await createNew();
       } else {
-        const transition = applyDeviceEvent(null, event, ctx);
-        if (transition.kind !== "create") return;
-        try {
-          stored = await repo.createIncident(transition.draft);
-        } catch (error) {
-          if (error instanceof DuplicateKeyError) return;
-          throw error;
-        }
-        effects = transition.effects;
+        stored = await createNew();
       }
     } else {
       const target = await this.findTarget(event);
