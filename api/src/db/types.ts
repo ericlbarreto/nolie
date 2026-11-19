@@ -1,0 +1,202 @@
+// Domain types stored by the Repository (docs/superpowers/specs/2026-11-19-fall-incident-system-design.md, section 5).
+// Times are Date objects in the SERVER clock.
+
+export type IncidentType = "fall" | "sos";
+
+export type IncidentStatus =
+  | "detected"
+  | "alarm"
+  | "escalating"
+  | "acknowledged"
+  | "resolved"
+  | "dismissed"
+  | "cancelled";
+
+export const FINAL_STATUSES: readonly IncidentStatus[] = ["resolved", "dismissed", "cancelled"];
+
+export function isFinal(status: IncidentStatus): boolean {
+  return FINAL_STATUSES.includes(status);
+}
+
+export type Resolution = "false_alarm" | "ok_confirmed" | "help_arrived" | "emergency_called";
+
+export type Channel = "whatsapp_message" | "whatsapp_call" | "phone_call";
+
+export type StepStatus =
+  | "pending"
+  | "sending"
+  | "sent"
+  | "delivered"
+  | "read"
+  | "answered"
+  | "failed"
+  | "skipped";
+
+export type TimelineKind =
+  | "detected"
+  | "checked"
+  | "alarm_started"
+  | "cancelled"
+  | "confirmed"
+  | "sos"
+  | "clip_attached"
+  | "repeat"
+  | "escalation_started"
+  | "step_sent"
+  | "step_delivered"
+  | "step_read"
+  | "step_answered"
+  | "step_failed"
+  | "step_skipped"
+  | "acknowledged"
+  | "samu_guidance"
+  | "resolved"
+  | "note";
+
+export interface TimelineEntry {
+  at: Date;
+  kind: TimelineKind;
+  actor: "device" | "system" | "caregiver";
+  caregiver_id?: string;
+  text?: string;
+  data?: Record<string, unknown>;
+}
+
+export interface SensorTrace {
+  thresholds_version?: string;
+  trigger?: "strong" | "free_fall_impact";
+  impact_g?: number;
+  free_fall_ms?: number;
+  detected_device_ms?: number;
+  checked?: {
+    mad_g: number;
+    gyro_median_dps: number;
+    calm: boolean;
+    checked_device_ms?: number;
+  };
+}
+
+export interface IncidentClip {
+  clip_id: string;
+  seconds: number;
+  received_at: Date;
+}
+
+export interface IncidentLocation {
+  source: "phone" | "registered";
+  room?: string;
+  lat?: number;
+  lng?: number;
+  accuracy_m?: number;
+  captured_at: Date;
+  age_s_at_open: number;
+}
+
+export interface EscalationStep {
+  order: number;
+  caregiver_id: string;
+  channel: Channel;
+  wait_s: number;
+  status: StepStatus;
+  claimed_at?: Date;
+  sent_at?: Date;
+  provider_ref?: string;
+  detail?: string;
+}
+
+export interface Escalation {
+  started_at: Date;
+  /** Copied from the policy when the escalation starts. */
+  failure_retry_s?: number;
+  /** Copied from the policy when the escalation starts. */
+  samu_guidance_after_s?: number;
+  next_due_at?: Date;
+  samu_guidance_at?: Date;
+  samu_guidance_done?: boolean;
+  steps: EscalationStep[];
+}
+
+export interface Incident {
+  id: string;
+  /** `${device_id}:${event_id}` of the fall_detected (or sos) event. Unique. */
+  key: string;
+  person_id: string;
+  device_id: string;
+  type: IncidentType;
+  status: IncidentStatus;
+  /** Optimistic-concurrency counter: starts at 0 and grows by 1 on every stored change. */
+  version: number;
+  opened_at: Date;
+  updated_at: Date;
+  closed_at?: Date;
+  resolution?: Resolution;
+  resolved_by?: string;
+  note?: string;
+  sensor_trace: SensorTrace;
+  clip?: IncidentClip;
+  location?: IncidentLocation;
+  repeats: { at: Date; impact_g?: number }[];
+  timeline: TimelineEntry[];
+  escalation?: Escalation;
+}
+
+/** What a caller supplies to create an incident (the repository adds `id` and `version`). */
+export type NewIncident = Omit<Incident, "id" | "version">;
+
+export interface Person {
+  person_id: string;
+  display_name: string;
+  age?: number;
+  phone?: string;
+  address?: string;
+  rooms?: string[];
+}
+
+export interface Caregiver {
+  caregiver_id: string;
+  name: string;
+  phone: string;
+}
+
+export type CaregiverKind = "family" | "friend" | "neighbor" | "professional";
+
+export interface Membership {
+  person_id: string;
+  caregiver_id: string;
+  /** Free text: "filha", "vizinho", "enfermeira". */
+  label: string;
+  kind: CaregiverKind;
+  role: "owner" | "caregiver" | "viewer";
+  channels: Channel[];
+  accepts_ai_calls: boolean;
+  consented_at?: Date;
+}
+
+export interface Device {
+  device_id: string;
+  person_id: string;
+  token_hash: string;
+  last_seen_at?: Date;
+  battery?: number;
+  wifi_rssi?: number;
+  firmware?: string;
+  boot_id?: string;
+}
+
+export interface PolicyStep {
+  order: number;
+  caregiver_id: string;
+  channel: Channel;
+  wait_s: number;
+}
+
+export interface EscalationPolicy {
+  person_id: string;
+  /** Seconds the wristband waits for the person's answer before it counts as "no response". */
+  triage_wait_s: number;
+  /** Seconds to wait before the next step when a send fails. */
+  failure_retry_s: number;
+  /** Seconds after the last step before the SAMU 192 guidance is shown. */
+  samu_guidance_after_s: number;
+  steps: PolicyStep[];
+}
