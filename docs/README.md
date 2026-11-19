@@ -1,0 +1,36 @@
+# Nolie documentation
+
+Index. Documents are numbered in suggested reading order. **00, 01, 11 and 13 are mandatory** for anyone working on the project.
+
+| # | Document | Purpose |
+|---|---|---|
+| 00 | [Product vision](00-product-vision.md) | What it is, for whom, the problem, what it is not |
+| 01 | [Scope](01-scope.md) | **Source of truth for scope**: Must / Should / Nice / Out, cut order, demo script |
+| 02 | [Wristband hardware](02-wristband-hardware.md) | The M5StickC Plus2: what it has, what it does not have, limits that shape the scope |
+| 03 | [Fall detection](03-fall-detection.md) | Algorithm, calibrated thresholds, the recorded data, known limits |
+| 04 | [Alarms and escalation](04-alarms-and-escalation.md) | Cancel window, SOS, notifying the family, the AI phone call |
+| 05 | [Voice and listening](05-voice-and-listening.md) | Active listening, calls for help, speech processing, hardware constraints |
+| 06 | [Health insights and reports](06-health-insights-and-reports.md) | Pain, medication, symptoms, appointments, monthly report for the doctor |
+| 07 | [Family and contacts](07-family-and-contacts.md) | Registering family members and phone numbers |
+| 08 | [Location](08-location.md) | Room-level location with Wi-Fi, floor plan, what is not possible outdoors |
+| 09 | [Architecture and data](09-architecture-and-data.md) | Components, events and commands, data shapes |
+| 10 | [Privacy, LGPD and security](10-privacy-lgpd-security.md) | Sensitive data, consent, retention, limits on what the system may infer |
+| 11 | [Decisions](11-decisions.md) | Log of decisions made and open questions |
+| 12 | [Glossary](12-glossary.md) | Project vocabulary |
+| 13 | [Working rules](13-working-rules.md) | How we work in parallel |
+| 14 | [Work split](14-work-split.md) | The three areas, ownership by folder, contracts, checkpoints |
+| 15 | [Demo runbook](15-demo-runbook.md) | Preparation checklist, demo script, fallbacks |
+| 16 | [Repository structure](16-repo-structure.md) | Folders, dependency rules |
+| 17 | [UI references](17-ui-references.md) | Prototypes and design links (to be filled in) |
+| 18 | [Research log](18-research-log.md) | What we researched, with dates and sources |
+
+## Document conventions
+
+- Each document starts with **status** and **last updated**.
+- Statements are labelled: **[Decision]**, **[Proposal]**, **[Verified]**, **[Unverified]**, **[Open]**, **[Out of scope]**.
+  - **[Decision]**: the team decided it.
+  - **[Proposal]**: suggested, not yet confirmed by the team.
+  - **[Verified]**: checked against a source or tested on the real hardware (the source or test is named).
+  - **[Unverified]**: believed true, not checked.
+  - **[Open]**: a question the team must answer.
+- External facts (prices, specs, statistics) are always dated and sourced.

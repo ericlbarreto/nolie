@@ -1,0 +1,26 @@
+# Secrets and local config (never commit)
+.env
+.env.*
+!.env.example
+secrets.h
+**/secrets.h
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+.next/
+coverage/
+*.tsbuildinfo
+
+# Local data (sensor recordings, audio, exports)
+data/
+*.csv
+*.wav
+*.mp3
+*.mp4
+
+# OS and editor
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,40 @@
+# 10. Privacy, LGPD and security
+
+> Status: **[Proposal]** and checklist. **This is not legal advice**; a lawyer must review before any real use. Last updated: 2026-11-18.
+
+## Why this matters more here
+
+Nolie handles **health-related information** and **voice recordings of elderly people** in their homes, and the voice can include other people (family, visitors). Under Brazil's data protection law (LGPD) health data is treated as **sensitive personal data** *[Unverified here: confirm the exact articles with a lawyer]*, which raises the bar for consent, security and purpose.
+
+## Rules for the team
+
+1. **Only fictional or team-member data** in demos and tests. No real elderly person's data, voice or phone number without written consent.
+2. **Consent first.** The elderly person (or their legal guardian) must agree to the wristband listening and to sharing information with named family members. Contacts must agree to receive automated calls (`07-family-and-contacts.md`).
+3. **Collect the minimum.** Prefer event-triggered clips over continuous audio (`05-voice-and-listening.md`).
+4. **Store text, not audio.** Do not keep raw audio by default; if kept, set a short retention and a delete option *[Proposal; Mento reference repo used the same approach]*.
+5. **Report, never diagnose.** The system says what was said or detected. It never states or implies a diagnosis or a treatment decision.
+6. **No sensitive inferences** beyond what the person said (no mood, mental-state or cognitive-decline guesses).
+7. **Traceability**: every extracted item points to its source (time and short excerpt) so a human can check it.
+8. **Access control**: only authorized family members see reports and audio; log who accessed what *[Proposal]*.
+9. **Secrets** (Wi-Fi password, API keys, tokens) live only in git-ignored files. Never paste them in chat or commit them.
+10. **Simulated data** shows a visible "simulated data" badge in the UI.
+
+## Regulatory caution *[Open: needs checking]*
+
+If the product **claims to detect or diagnose** a medical condition (for example from cough sounds), it may be treated as a **medical device** in Brazil and require registration with the health regulator (ANVISA). Wording such as "monitoring and alerts" is different from "diagnosis". **Nobody on the team has checked this.** Until it is checked: no diagnostic claims, no clinical accuracy claims, and a visible "not a medical device" notice.
+
+## Security checklist *[Proposal]*
+
+- HTTPS everywhere; a per-device token for wristband requests.
+- Passwords and tokens never in source control (`.gitignore` covers `.env` and `secrets.h`).
+- Dashboard login before real data (`07-family-and-contacts.md`).
+- Encrypt stored data and backups; define who can read the database.
+- Retention policy and a way to delete a person's data on request.
+- If an AI model processes transcripts, check what the provider stores and whether it trains on the data; prefer providers with zero-data-retention options *[Unverified: confirm per provider]*.
+
+## Open
+
+- **[Open]** Consent flow and wording (who signs, how it is recorded).
+- **[Open]** Retention period for transcripts, extracted facts and any audio.
+- **[Open]** Whether a legal review happens before the hackathon demo with real people (recommended: no real people).
+- **[Open]** The regulatory position (above).
