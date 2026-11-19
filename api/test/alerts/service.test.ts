@@ -153,6 +153,41 @@ describe("safety against resends and strangers", () => {
   });
 });
 
+describe("failures while handling", () => {
+  it("a failed event is not remembered, so the wristband's resend is processed", async () => {
+    const real = repo;
+    let fail = true;
+    const flaky: Repository = Object.create(real);
+    flaky.createIncident = async (draft) => {
+      if (fail) {
+        fail = false;
+        throw new Error("database down");
+      }
+      return real.createIncident(draft);
+    };
+    build({ repo: flaky });
+    await expect(service.handleDeviceEvent(detected())).rejects.toThrow("database down");
+    expect(await real.listIncidentsByPerson(DEMO_PERSON_ID)).toHaveLength(0);
+
+    await service.handleDeviceEvent(detected()); // the resend
+    expect((await onlyIncident()).key).toBe(`${device}:b1-1`);
+  });
+
+  it("an effect that throws does not reject, and the update was still published", async () => {
+    build({
+      onEffect: async () => {
+        throw new Error("sms provider down");
+      },
+    });
+    await service.handleDeviceEvent(detected());
+    await service.handleDeviceEvent(checked());
+    await service.handleDeviceEvent(confirmed);
+    expect((await onlyIncident()).status).toBe("escalating");
+    const last = [...live].reverse().find((m) => m.event.type === "incident_updated");
+    expect(last?.event.type === "incident_updated" && last.event.incident.status).toBe("escalating");
+  });
+});
+
 describe("heartbeat and online status", () => {
   it("stores battery and last seen, and publishes device_status", async () => {
     await service.handleDeviceEvent({ type: "heartbeat", device_id: device, battery: 71, wifi_rssi: -60, boot_id: "b1" });

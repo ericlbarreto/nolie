@@ -90,6 +90,10 @@ export class InMemoryRepository implements Repository {
     return true;
   }
 
+  async forgetDeviceEvent(deviceId: string, eventId: string): Promise<void> {
+    this.events.delete(`${deviceId}:${eventId}`);
+  }
+
   async createIncident(draft: NewIncident): Promise<Incident> {
     for (const existing of this.incidents.values()) {
       if (existing.key === draft.key) throw new DuplicateKeyError(draft.key);

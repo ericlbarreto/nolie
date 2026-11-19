@@ -65,6 +65,8 @@ export interface Repository {
 
   /** Returns true if this (device_id, event_id) is new, false if it was already recorded. */
   recordDeviceEvent(record: DeviceEventRecord): Promise<boolean>;
+  /** Removes the record, so a resend of the event is treated as new again. No-op if absent. */
+  forgetDeviceEvent(deviceId: string, eventId: string): Promise<void>;
 
   /** Throws DuplicateKeyError if an incident with the same `key` exists. */
   createIncident(draft: NewIncident): Promise<Incident>;

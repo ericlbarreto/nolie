@@ -82,6 +82,7 @@ export class IncidentService {
 
     await repo.updateDeviceStatus(device.device_id, { last_seen_at: now, boot_id: event.boot_id });
 
+    const recorded = event.id !== undefined;
     if (event.id) {
       const isNew = await repo.recordDeviceEvent({
         device_id: device.device_id,
@@ -93,6 +94,23 @@ export class IncidentService {
       if (!isNew) return; // a resend of something already handled
     }
 
+    try {
+      await this.processEvent(event, device, now);
+    } catch (error) {
+      // Not handled: let the wristband's resend count as new instead of a duplicate.
+      if (recorded && event.id) {
+        try {
+          await repo.forgetDeviceEvent(device.device_id, event.id);
+        } catch {
+          // best effort; the original error matters more
+        }
+      }
+      throw error;
+    }
+  }
+
+  private async processEvent(event: DeviceEvent, device: Device, now: Date): Promise<void> {
+    const { repo } = this.deps;
     const ctx = { now, person_id: device.person_id };
     let effects: Effect[] = [];
     const mutate = (current: Incident): Incident | undefined => {
@@ -128,11 +146,21 @@ export class IncidentService {
       stored = await updateIncidentWithRetry(this.deps.repo, target.id, mutate);
     }
     if (!stored) return;
+    let current: Incident = stored;
 
+    // Publish the stored change first, so a failing effect cannot hide it from the dashboard.
+    this.publishIncident(current, now);
     for (const effect of effects) {
-      stored = (await this.deps.onEffect?.(effect, stored)) ?? stored;
+      try {
+        const after: Incident = (await this.deps.onEffect?.(effect, current)) ?? current;
+        if (after !== current) {
+          current = after;
+          this.publishIncident(current, now);
+        }
+      } catch (error) {
+        this.deps.logger?.warn(`effect ${effect.type} failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
-    this.publishIncident(stored, now);
   }
 
   async attachClip(clip: ClipRef): Promise<void> {

@@ -114,6 +114,10 @@ export class MongoRepository implements Repository {
     }
   }
 
+  async forgetDeviceEvent(deviceId: string, eventId: string): Promise<void> {
+    await DeviceEventModel.deleteOne({ device_id: deviceId, event_id: eventId });
+  }
+
   async createIncident(draft: NewIncident): Promise<Incident> {
     try {
       const created = await IncidentModel.create({ ...draft, _id: randomUUID(), version: 0 });

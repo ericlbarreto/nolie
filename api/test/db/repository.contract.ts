@@ -108,6 +108,20 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
       expect(await repo.recordDeviceEvent({ ...record, device_id: "other" })).toBe(true);
     });
 
+    it("forgets a device event so it can be recorded again", async () => {
+      const record = {
+        device_id: "wristband-001",
+        event_id: "boot1-1",
+        type: "fall_detected",
+        received_at: new Date(),
+        payload: { impact_g: 8.9 },
+      };
+      expect(await repo.recordDeviceEvent(record)).toBe(true);
+      await repo.forgetDeviceEvent(record.device_id, record.event_id);
+      expect(await repo.recordDeviceEvent(record)).toBe(true);
+      await repo.forgetDeviceEvent("nobody", "nothing"); // absent: no error
+    });
+
     it("creates an incident with an id and version 0, and reads it back", async () => {
       const created = await repo.createIncident(draftIncident());
       expect(created.id).toBeTruthy();
