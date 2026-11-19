@@ -1,5 +1,6 @@
 // Checks every message the firmware builds against test/golden/events.jsonl.
 // The API has a test that feeds the same file to the server's schemas (api/test/firmware-golden.test.ts).
+#include <cstdio>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -52,7 +53,38 @@ int main() {
     }
     CHECK(built[i] == golden[i]);
   }
-  // The server's acknowledgement.
+  // Ids: only [A-Za-z0-9_-], 1..64 chars. An empty result means "do not send".
+  const std::string id64(64, 'a'), id65(65, 'a');
+  const EventHeader okMax = {id64.c_str(), id64.c_str(), 1, 0};
+  CHECK(!jsonSos(okMax).empty());          // exactly the max length is valid and fits
+  CHECK(!jsonHeartbeat(okMax, 1, -1).empty());
+  const EventHeader tooLong = {id65.c_str(), "k7f3", 1, 0};
+  CHECK(jsonSos(tooLong).empty());         // one over the max
+  const EventHeader longBoot = {"wristband-001", id65.c_str(), 1, 0};
+  CHECK(jsonSos(longBoot).empty());
+  const EventHeader quote = {"wrist\"band", "k7f3", 1, 0};
+  CHECK(jsonSos(quote).empty());
+  const EventHeader space = {"wrist band", "k7f3", 1, 0};
+  CHECK(jsonHeartbeat(space, 1, -1).empty());
+  const EventHeader noId = {"", "k7f3", 1, 0};
+  CHECK(jsonSos(noId).empty());
+  CHECK(jsonAudioStart("wristband-001", id64, ref, 16000, 30000) != "");
+  CHECK(jsonAudioStart("wristband-001", id65, ref, 16000, 30000).empty());
+  CHECK(jsonAudioStart("wristband-001", "clp\"x", ref, 16000, 30000).empty());
+  CHECK(jsonAudioEnd(id65, 1).empty());
+  CHECK(jsonAudioEnd("clp x", 1).empty());
+  CHECK(!jsonAudioEnd(id64, 1).empty());
+  // Events that point at a fall need an incident_ref: an empty or invalid one means do not send.
+  CHECK(jsonFallChecked(h2, "", 0.0f, 0.0f, true).empty());
+  CHECK(jsonFallConfirmed(h3, "", 8.9f).empty());
+  CHECK(jsonFallCancelled(h4, "").empty());
+  CHECK(jsonAudioStart("wristband-001", "clp_k7f3_1", "", 16000, 30000).empty());
+  CHECK(jsonFallCancelled(h4, "bad ref").empty());
+  CHECK(jsonFallCancelled(h4, id65).empty());
+  CHECK(!jsonFallCancelled(h4, id64).empty());
+
+  // The server's acknowledgement. parseAckId is a deliberately simple substring parser for the
+  // server's compact ack JSON, not a general JSON parser.
   std::string id;
   CHECK(parseAckId("{\"type\":\"ack\",\"id\":\"k7f3-1\"}", &id));
   CHECK(id == "k7f3-1");
