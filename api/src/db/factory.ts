@@ -16,6 +16,8 @@ export async function createRepository(mongoUri?: string): Promise<RepositoryHan
     return { repo: new InMemoryRepository(), kind: "memory", close: async () => {} };
   }
   await mongoose.connect(mongoUri, { ignoreUndefined: true });
+  // Build the unique dedupe indexes before the server serves requests.
+  await mongoose.syncIndexes();
   return {
     repo: new MongoRepository(),
     kind: "mongodb",
