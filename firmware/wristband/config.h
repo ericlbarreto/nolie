@@ -14,9 +14,12 @@ constexpr uint32_t ACK_RETRY_MS = 3000;        // resend an event if the server 
 constexpr uint32_t LOOP_DELAY_MS = 8;          // about 100 samples per second
 
 // The alarm beeps and the microphone may not work together on this board (spike S0 finds out).
-// 1 = stay quiet while the clip is being recorded. Set to 0 only after S0 shows they coexist.
-// NOTE: with the default (1) the buzzer is silent while a clip records, and the clip covers the whole
-// cancel window (30 s > CANCEL_MS) whenever Wi-Fi is up. Decision pending spike S0.
+// WARNING: while a clip records, clip.cpp always turns the speaker off (M5.Speaker.end()), so alarm
+// beeps are silent whenever Wi-Fi is up and a clip records (the clip lasts 30 s, longer than
+// CANCEL_MS). This flag only skips the tone() call during that time: it does not change that, so it
+// is cosmetic for now. The real decision is open and tied to spike S0: screen-only alarm while
+// recording, start the clip after the cancel window, or gate Speaker.end() by what S0 shows.
+// Offline (no Wi-Fi, no clip) the local alarm works fully.
 #ifndef PAUSE_BEEPS_WHILE_RECORDING
 #define PAUSE_BEEPS_WHILE_RECORDING 1
 #endif

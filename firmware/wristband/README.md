@@ -48,7 +48,7 @@ Flashing replaces whatever program was on the wristband. The USB cable must carr
 
 ## Two switches (`config.h`)
 
-- `PAUSE_BEEPS_WHILE_RECORDING` (default `1`): stay quiet while the clip is recorded, because the microphone and the buzzer may not work together. Set it to `0` only after spike S0 shows they coexist.
+- `PAUSE_BEEPS_WHILE_RECORDING` (default `1`): currently cosmetic. While a clip records, the firmware always switches the speaker off, so alarm beeps are silent whenever Wi-Fi is up and a clip records (the clip lasts 30 s, longer than the 20 s cancel window); this flag does not change that. The real decision is still open and tied to spike S0: a screen-only alarm while recording, starting the clip after the cancel window, or switching the speaker off only if S0 shows the microphone and buzzer conflict. When the wristband is offline no clip is recorded and the local alarm works fully.
 - `ENABLE_SERIAL_SIM` (default `0`): accept `SIM_FALL` and `SIM_SOS` on the USB serial port, for bench tests. Build with it on, without editing the file:
 
 ```bash
@@ -64,7 +64,7 @@ The 30 s clip is best-effort; the alarm and the events never depend on it.
 - A second fall inside the 30 s of a clip starts no new clip.
 - If the socket is down at impact, no clip is started, and it is not retried on reconnect.
 - If the connection drops (or a send fails) mid-clip, the clip is aborted and no `audio_end` is sent (the server sees an incomplete clip). A 5 s deadline beyond the clip length also aborts it if the microphone does not deliver.
-- While recording, the speaker is switched off (the microphone and speaker share the I2S peripheral) and switched back on afterwards.
+- While recording, the speaker is switched off (the microphone and speaker share the I2S peripheral) and switched back on afterwards. So the alarm beeps are silent during a clip, that is, whenever Wi-Fi is up (see `PAUSE_BEEPS_WHILE_RECORDING` above).
 
 ## Bench test
 

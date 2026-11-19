@@ -4,7 +4,7 @@
 
 **Goal:** Find out whether the M5StickC Plus2 can record from its microphone while the buzzer sounds (and with Wi-Fi on), so the alarm and the 30 s clip can be designed correctly.
 
-**Architecture:** A small throwaway sketch records two seconds under five conditions and prints measurements and a verdict; a person listens for the beeps. The result sets one switch in the stage 1 firmware.
+**Architecture:** A small throwaway sketch records two seconds under five conditions and prints measurements and a verdict; a person listens for the beeps. The result informs how the stage 1 firmware handles the alarm while a clip records.
 
 **Tech Stack:** Arduino C++, M5Unified (`M5.Mic`, `M5.Speaker`), Arduino CLI.
 
@@ -17,7 +17,7 @@
 
 ## Global Constraints
 
-- This is a throwaway experiment: it measures and prints, and its only output that matters is a decision (keep or change `PAUSE_BEEPS_WHILE_RECORDING`).
+- This is a throwaway experiment: it measures and prints, and its only output that matters is a decision about the alarm during a clip. (The firmware currently turns the speaker off whenever a clip records, so `PAUSE_BEEPS_WHILE_RECORDING` alone does not decide it; S0 informs the open choice: screen-only alarm, clip after the cancel window, or gating `Speaker.end()`.)
 - Flashing the spike replaces the program on the wristband. The older sketches stay in `pulseira-queda/` (for example `fall_detector/`) and can be flashed again.
 - Do not commit `secrets.h`. The spike works without Wi-Fi (case C is then reported as `C(sem wifi)`); add a `secrets.h` next to the sketch only if you want case C with Wi-Fi on.
 - Use a USB cable that carries data. Wi-Fi must be 2.4 GHz.
@@ -42,7 +42,7 @@ Produces: a sketch that runs five cases (quiet baseline, beep while recording, b
 
 ```cpp
 // Spike S0: can the M5StickC Plus2 record from the microphone while the buzzer sounds,
-// with Wi-Fi on? The answer decides PAUSE_BEEPS_WHILE_RECORDING in firmware/wristband/config.h.
+// with Wi-Fi on? The answer informs the open decision about alarm beeps during a clip (see config.h).
 //
 // Throwaway code: it measures and prints, nothing else. Results appear on the screen and on the
 // USB serial port (115200). Press button A to run the cases again.
@@ -141,8 +141,8 @@ static void runAll() {
   Serial.println("CASE E beep played: did you hear it? (y/n)");
 
   bool ok = recordedSomething(a) && recordedSomething(b) && recordedSomething(c) && recordedSomething(d);
-  Serial.printf("VERDICT: %s\n", ok ? "microphone and buzzer coexist (if you heard every beep): PAUSE_BEEPS_WHILE_RECORDING can be 0"
-                                    : "problem: keep PAUSE_BEEPS_WHILE_RECORDING at 1");
+  Serial.printf("VERDICT: %s\n", ok ? "microphone and buzzer coexist (if you heard every beep): the wristband may keep the speaker on while a clip records"
+                                    : "problem: the alarm must stay quiet while a clip records");
   M5.Display.setTextColor(ok ? TFT_GREEN : TFT_RED, TFT_BLACK);
   M5.Display.println(ok ? "VEREDITO: convivem" : "VEREDITO: problema");
   M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
@@ -220,8 +220,8 @@ VERDICT: ...
 
 | Observation | Meaning |
 |---|---|
-| Every case has `started=1 finished=1` and a small `silent` share, and you heard **every** beep | The microphone and buzzer coexist: `PAUSE_BEEPS_WHILE_RECORDING` can be `0` |
-| A beep was missing, or a case shows `started=0`, `finished=0` or `silent` near 100%, or the wristband restarted | They conflict: keep `PAUSE_BEEPS_WHILE_RECORDING` at `1` (the alarm stays quiet while the clip records) |
+| Every case has `started=1 finished=1` and a small `silent` share, and you heard **every** beep | The microphone and buzzer coexist: the firmware may stop turning the speaker off while a clip records (the flag `PAUSE_BEEPS_WHILE_RECORDING` alone does not do this today) |
+| A beep was missing, or a case shows `started=0`, `finished=0` or `silent` near 100%, or the wristband restarted | They conflict: the alarm must stay quiet while the clip records, so choose a screen-only alarm or start the clip after the cancel window |
 | Case D (microphone after the buzzer) fails while B worked | The buzzer leaves the audio hardware in a state the microphone cannot use: keep `1`, and say so in the result |
 
 Note that the buzzer is loud next to the microphone, so `rms` in cases B and C is expected to be **higher** than in A. That is not a failure: what matters is that recording works, that the data is not silent, and that nothing crashes.
@@ -244,9 +244,9 @@ git commit -m "docs(firmware): result of spike S0 (microphone and buzzer)"
 - Modify (when it exists): `firmware/wristband/config.h`, `docs/11-decisions.md`
 
 **Interfaces:**
-Consumes: the decision from Task 2. Produces: `PAUSE_BEEPS_WHILE_RECORDING` set accordingly and the decision logged.
+Consumes: the decision from Task 2. Produces: the decision logged. Note: the clip code always turns the speaker off while recording, so changing `PAUSE_BEEPS_WHILE_RECORDING` alone does not make the alarm audible during a clip; making it audible also needs `clip.cpp` changed (gate `Speaker.end()`).
 
-- [ ] **Step 1: If they coexist (set the switch to 0)**
+- [ ] **Step 1: If they coexist (set the switch to 0 and stop the clip from turning the speaker off)**
 
 In `firmware/wristband/config.h` (created in P3 Task 4; if P3 is not done yet, do this when it is), change:
 
@@ -264,7 +264,7 @@ to:
 #endif
 ```
 
-If they conflict, leave the file as it is.
+Also gate or remove `M5.Speaker.end()` in `firmware/wristband/clip.cpp`; without that the beeps stay silent. If they conflict, leave the file as it is and choose between a screen-only alarm and starting the clip after the cancel window.
 
 - [ ] **Step 2: Log it**
 
@@ -273,13 +273,13 @@ Add one row to the *Decided* table of `docs/11-decisions.md`, using the number a
 If they coexist:
 
 ```
-| D12 | **S0 result: the microphone and the buzzer coexist** on the M5StickC Plus2. Recording worked in every case and every beep was heard (numbers in `docs/superpowers/spikes/2026-11-19-s0-mic-buzzer-result.md`). `PAUSE_BEEPS_WHILE_RECORDING` is 0. | Spike S0. |
+| D12 | **S0 result: the microphone and the buzzer coexist** on the M5StickC Plus2. Recording worked in every case and every beep was heard (numbers in `docs/superpowers/spikes/2026-11-19-s0-mic-buzzer-result.md`). `PAUSE_BEEPS_WHILE_RECORDING` is 0 and the speaker is no longer turned off while a clip records. | Spike S0. |
 ```
 
 If they conflict:
 
 ```
-| D12 | **S0 result: the microphone and the buzzer conflict** on the M5StickC Plus2 (what failed is in `docs/superpowers/spikes/2026-11-19-s0-mic-buzzer-result.md`). `PAUSE_BEEPS_WHILE_RECORDING` stays 1: the alarm is quiet while the clip records. | Spike S0. |
+| D12 | **S0 result: the microphone and the buzzer conflict** on the M5StickC Plus2 (what failed is in `docs/superpowers/spikes/2026-11-19-s0-mic-buzzer-result.md`). The alarm is quiet while the clip records (screen-only alarm, or clip after the cancel window: decide). | Spike S0. |
 ```
 
 Then close risk 1 in the spec, `docs/superpowers/specs/2026-11-19-fall-incident-system-design.md`, section 14 (the first row of the risks table): append `Resolved by S0: they coexist.` or `Resolved by S0: they conflict; the alarm is quiet while the clip records.`

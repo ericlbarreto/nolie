@@ -18,7 +18,7 @@ P1 -> P2 -> P4
 P3 (host tests anytime; the server checks need P2/P4)
 ```
 
-Suggested sequence: P1, P2, P4 on the API side while S0 and P3 are done with the wristband on the desk. Apply S0's result to P3's `config.h` (`PAUSE_BEEPS_WHILE_RECORDING`).
+Suggested sequence: P1, P2, P4 on the API side while S0 and P3 are done with the wristband on the desk. S0's result informs an open decision in P3: the clip code always turns the speaker off while recording, so alarm beeps are silent whenever Wi-Fi is up, and `PAUSE_BEEPS_WHILE_RECORDING` does not change that (screen-only alarm, clip after the cancel window, or gating `Speaker.end()` by S0's result).
 
 ## Not detailed yet
 

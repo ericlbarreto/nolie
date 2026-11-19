@@ -25,7 +25,7 @@
 - Sensor reading must never wait for the network: the network and the clip run in FreeRTOS tasks on core 0, the loop on core 1.
 - An event stays in the outbox until the server answers `{"type":"ack","id":...}`; it is resent on a new connection or after 3 s without an ack.
 - `secrets.h` (Wi-Fi, server, device id and token) is git-ignored and never committed or pasted in chat. Wi-Fi must be 2.4 GHz.
-- `PAUSE_BEEPS_WHILE_RECORDING` defaults to 1 until spike S0 proves the microphone and the buzzer coexist.
+- `PAUSE_BEEPS_WHILE_RECORDING` defaults to 1. Note (final review): the clip code always turns the speaker off while recording, so alarm beeps are silent whenever Wi-Fi is up and a clip records; the flag only skips the `tone()` call and is cosmetic for now. The real decision (screen-only alarm, clip after the cancel window, or gating `Speaker.end()` by spike S0) is open.
 - Host tests build with `c++ -std=c++17 -Wall -Wextra -Werror`; the sketch builds with Arduino CLI for `esp32:esp32:m5stack_stickc_plus2`.
 - Test with team voices and on soft surfaces only; flashing replaces the program on the wristband (the old firmware stays in `pulseira-queda/`).
 
@@ -1039,7 +1039,8 @@ constexpr uint32_t ACK_RETRY_MS = 3000;        // resend an event if the server 
 constexpr uint32_t LOOP_DELAY_MS = 8;          // about 100 samples per second
 
 // The alarm beeps and the microphone may not work together on this board (spike S0 finds out).
-// 1 = stay quiet while the clip is being recorded. Set to 0 only after S0 shows they coexist.
+// NOTE: clip.cpp always turns the speaker off while a clip records, so beeps are silent whenever Wi-Fi is up;
+// this flag only skips tone() and is cosmetic for now. The real decision is open (tied to spike S0).
 #ifndef PAUSE_BEEPS_WHILE_RECORDING
 #define PAUSE_BEEPS_WHILE_RECORDING 1
 #endif
@@ -1727,7 +1728,7 @@ Flashing replaces whatever program was on the wristband. The USB cable must carr
 
 ## Two switches (`config.h`)
 
-- `PAUSE_BEEPS_WHILE_RECORDING` (default `1`): stay quiet while the clip is recorded, because the microphone and the buzzer may not work together. Set it to `0` only after spike S0 shows they coexist.
+- `PAUSE_BEEPS_WHILE_RECORDING` (default `1`): currently cosmetic. The firmware always switches the speaker off while a clip records, so alarm beeps are silent whenever Wi-Fi is up and a clip records; the flag does not change that. The real decision is open and tied to spike S0. Offline, the local alarm works fully.
 - `ENABLE_SERIAL_SIM` (default `0`): accept `SIM_FALL` and `SIM_SOS` on the USB serial port, for bench tests. Build with it on, without editing the file:
 
 ```bash

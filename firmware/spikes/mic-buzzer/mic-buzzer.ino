@@ -1,5 +1,5 @@
 // Spike S0: can the M5StickC Plus2 record from the microphone while the buzzer sounds,
-// with Wi-Fi on? The answer decides PAUSE_BEEPS_WHILE_RECORDING in firmware/wristband/config.h.
+// with Wi-Fi on? The answer informs the open decision about alarm beeps during a clip (see config.h).
 //
 // Throwaway code: it measures and prints, nothing else. Results appear on the screen and on the
 // USB serial port (115200). Press button A to run the cases again.
@@ -98,8 +98,8 @@ static void runAll() {
   Serial.println("CASE E beep played: did you hear it? (y/n)");
 
   bool ok = recordedSomething(a) && recordedSomething(b) && recordedSomething(c) && recordedSomething(d);
-  Serial.printf("VERDICT: %s\n", ok ? "microphone and buzzer coexist (if you heard every beep): PAUSE_BEEPS_WHILE_RECORDING can be 0"
-                                    : "problem: keep PAUSE_BEEPS_WHILE_RECORDING at 1");
+  Serial.printf("VERDICT: %s\n", ok ? "microphone and buzzer coexist (if you heard every beep): the wristband may keep the speaker on while a clip records"
+                                    : "problem: the alarm must stay quiet while a clip records");
   M5.Display.setTextColor(ok ? TFT_GREEN : TFT_RED, TFT_BLACK);
   M5.Display.println(ok ? "VEREDITO: convivem" : "VEREDITO: problema");
   M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
