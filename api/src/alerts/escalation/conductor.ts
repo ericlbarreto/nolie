@@ -1,0 +1,299 @@
+import type { Repository } from "../../db/repository.js";
+import type { Escalation, EscalationStep, Incident, TimelineEntry } from "../../db/types.js";
+import { updateIncidentWithRetry } from "../../db/update.js";
+import type { Effect } from "../incident/state-machine.js";
+import type { AdapterRegistry, IncidentContext } from "./types.js";
+
+/** A step stuck in "sending" for this long is treated as failed (the server probably restarted). */
+export const SENDING_TIMEOUT_MS = 60_000;
+
+const DEFAULT_FAILURE_RETRY_S = 10;
+const DEFAULT_SAMU_AFTER_S = 120;
+
+export interface ConductorDeps {
+  repo: Repository;
+  adapters: AdapterRegistry;
+  /** Called after every stored change, so dashboards hear about it. */
+  publish: (incident: Incident, now: Date) => void;
+  clock?: () => Date;
+  /** Multiplies every wait. `0.05` makes a 120 s wait last 6 s, for rehearsals. Default 1. */
+  timeScale?: number;
+  logger?: { warn: (message: string) => void; error: (message: string) => void };
+}
+
+function entry(
+  at: Date,
+  kind: TimelineEntry["kind"],
+  text: string,
+  data?: Record<string, unknown>,
+  caregiver_id?: string,
+): TimelineEntry {
+  const result: TimelineEntry = { at, kind, actor: "system", text };
+  if (data) result.data = data;
+  if (caregiver_id) result.caregiver_id = caregiver_id;
+  return result;
+}
+
+/**
+ * Drives the escalation of incidents that are "escalating" (spec section 8): at each step it
+ * tells one caregiver through a channel adapter, waits, and moves on until someone acts.
+ * All state lives in the incident, so a restart continues where it stopped.
+ */
+export class EscalationConductor {
+  private timer?: NodeJS.Timeout;
+  private running = false;
+
+  constructor(private readonly deps: ConductorDeps) {}
+
+  private now(): Date {
+    return (this.deps.clock ?? (() => new Date()))();
+  }
+
+  private ms(seconds: number): number {
+    return seconds * 1000 * (this.deps.timeScale ?? 1);
+  }
+
+  /** The service calls this for every effect the state machine asks for. */
+  async handleEffect(effect: Effect, incident: Incident): Promise<Incident> {
+    if (effect.type === "start_escalation") return this.startEscalation(incident);
+    return incident;
+  }
+
+  /** Copies the person's policy into the incident (a snapshot) and makes the first step due now. */
+  async startEscalation(incident: Incident): Promise<Incident> {
+    const { repo } = this.deps;
+    const now = this.now();
+    const policy = await repo.getPolicy(incident.person_id);
+
+    const stored = await updateIncidentWithRetry(repo, incident.id, (current) => {
+      if (current.escalation) return undefined; // already started
+      const next = structuredClone(current);
+      next.updated_at = now;
+      if (!policy || policy.steps.length === 0) {
+        next.timeline.push(entry(now, "step_failed", "Sem política de escalonamento: ninguém foi avisado"));
+        return next;
+      }
+      next.escalation = {
+        started_at: now,
+        next_due_at: now,
+        failure_retry_s: policy.failure_retry_s,
+        samu_guidance_after_s: policy.samu_guidance_after_s,
+        steps: [...policy.steps]
+          .sort((a, b) => a.order - b.order)
+          .map((step) => ({ ...step, status: "pending" as const })),
+      };
+      next.timeline.push(entry(now, "escalation_started", "Avisando a família"));
+      return next;
+    });
+    return stored ?? incident;
+  }
+
+  /** Runs every escalation that is due. Returns how many incidents it worked on. */
+  async tick(): Promise<number> {
+    const now = this.now();
+    const due = await this.deps.repo.listDueEscalations(now);
+    for (const incident of due) {
+      try {
+        await this.processIncident(incident.id);
+      } catch (error) {
+        this.deps.logger?.error(`escalation of ${incident.id} failed: ${String(error)}`);
+      }
+    }
+    return due.length;
+  }
+
+  start(intervalMs = 1000): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => {
+      if (this.running) return;
+      this.running = true;
+      this.tick()
+        .catch((error) => this.deps.logger?.error(`escalation tick failed: ${String(error)}`))
+        .finally(() => {
+          this.running = false;
+        });
+    }, intervalMs);
+    this.timer.unref();
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  /** One unit of work: recover a stuck step, show the SAMU guidance, or send the next step. */
+  private async processIncident(incidentId: string): Promise<void> {
+    const { repo } = this.deps;
+    const now = this.now();
+    const incident = await repo.getIncident(incidentId);
+    if (!incident || incident.status !== "escalating" || !incident.escalation) return;
+    const escalation = incident.escalation;
+    if (!escalation.next_due_at || escalation.next_due_at.getTime() > now.getTime()) return;
+
+    const sending = escalation.steps.find((s) => s.status === "sending");
+    if (sending) {
+      const claimed = sending.claimed_at?.getTime() ?? 0;
+      if (now.getTime() - claimed < SENDING_TIMEOUT_MS) return; // another run is still on it
+      await this.finishStep(incident.id, sending.order, { status: "failed", detail: "Sem resposta do canal" }, now);
+      return;
+    }
+
+    const pending = escalation.steps.find((s) => s.status === "pending");
+    if (!pending) {
+      await this.showSamuGuidance(incident.id, now);
+      return;
+    }
+
+    await this.runStep(incident, pending, now);
+  }
+
+  private async runStep(incident: Incident, step: EscalationStep, now: Date): Promise<void> {
+    const { repo } = this.deps;
+
+    // 1. Claim the step, so two runs never send it twice.
+    const claimed = await updateIncidentWithRetry(repo, incident.id, (current) => {
+      const target = current.escalation?.steps.find((s) => s.order === step.order);
+      if (current.status !== "escalating" || !target || target.status !== "pending") return undefined;
+      const next = structuredClone(current);
+      const nextStep = next.escalation!.steps.find((s) => s.order === step.order)!;
+      nextStep.status = "sending";
+      nextStep.claimed_at = now;
+      return next;
+    });
+    if (!claimed) return;
+
+    const person = await repo.getPerson(incident.person_id);
+    const caregiver = await repo.getCaregiver(step.caregiver_id);
+    const membership = (await repo.listMemberships(incident.person_id)).find((m) => m.caregiver_id === step.caregiver_id);
+    if (!person || !caregiver || !membership) {
+      await this.finishStep(incident.id, step.order, { status: "failed", detail: "Cuidador não cadastrado" }, now);
+      return;
+    }
+
+    // 2. Consent: the channel must be listed, and an automated call needs `accepts_ai_calls`.
+    const isCall = step.channel === "phone_call" || step.channel === "whatsapp_call";
+    if (!membership.channels.includes(step.channel) || (isCall && !membership.accepts_ai_calls)) {
+      await this.finishStep(
+        incident.id,
+        step.order,
+        { status: "skipped", detail: `Sem consentimento de ${caregiver.name} para este canal` },
+        now,
+      );
+      return;
+    }
+
+    // 3. Send.
+    const adapter = this.deps.adapters[step.channel];
+    let result: { status: "sent" | "failed"; provider_ref?: string; detail?: string };
+    if (!adapter) {
+      result = { status: "failed", detail: "Canal não configurado" };
+    } else {
+      const context: IncidentContext = {
+        incident: claimed,
+        person,
+        caregiver,
+        membership,
+        at: now,
+        locationText: claimed.location?.room ? `na ${claimed.location.room}` : "local desconhecido",
+      };
+      try {
+        result = await adapter.send({ ...step, status: "sending", claimed_at: now }, context);
+      } catch (error) {
+        result = { status: "failed", detail: `Erro no canal: ${String(error)}` };
+      }
+    }
+    await this.finishStep(incident.id, step.order, result, this.now());
+  }
+
+  /** Records what happened to a step and sets when the next thing is due. */
+  private async finishStep(
+    incidentId: string,
+    order: number,
+    result: { status: "sent" | "failed" | "skipped"; provider_ref?: string; detail?: string },
+    at: Date,
+  ): Promise<void> {
+    const stored = await updateIncidentWithRetry(this.deps.repo, incidentId, (current) => {
+      const escalation = current.escalation;
+      const target = escalation?.steps.find((s) => s.order === order);
+      if (!escalation || !target || current.status !== "escalating") return undefined;
+      if (target.status !== "sending") return undefined; // someone else (an ack) already settled it
+      const next = structuredClone(current);
+      const nextEscalation = next.escalation!;
+      const nextStep = nextEscalation.steps.find((s) => s.order === order)!;
+      nextStep.status = result.status;
+      nextStep.detail = result.detail;
+      if (result.provider_ref) nextStep.provider_ref = result.provider_ref;
+      if (result.status === "sent") nextStep.sent_at = at;
+      next.updated_at = at;
+
+      const label = result.detail ?? "";
+      if (result.status === "sent") {
+        next.timeline.push(entry(at, "step_sent", label, { order, channel: nextStep.channel }, nextStep.caregiver_id));
+      } else if (result.status === "failed") {
+        next.timeline.push(entry(at, "step_failed", label, { order, channel: nextStep.channel }, nextStep.caregiver_id));
+      } else {
+        next.timeline.push(entry(at, "step_skipped", label, { order, channel: nextStep.channel }, nextStep.caregiver_id));
+      }
+      this.schedule(nextEscalation, nextStep, result.status, at);
+      return next;
+    });
+    if (stored) this.deps.publish(stored, at);
+  }
+
+  /** After a step: the next step is due after this step's wait (or soon after a failure or skip). */
+  private schedule(escalation: Escalation, step: EscalationStep, status: "sent" | "failed" | "skipped", at: Date): void {
+    const hasMore = escalation.steps.some((s) => s.status === "pending");
+    const retryS = escalation.failure_retry_s ?? DEFAULT_FAILURE_RETRY_S;
+    const samuS = escalation.samu_guidance_after_s ?? DEFAULT_SAMU_AFTER_S;
+
+    let waitMs: number;
+    if (status === "sent") waitMs = this.ms(step.wait_s);
+    else if (status === "failed") waitMs = this.ms(retryS);
+    else waitMs = 0;
+
+    const due = new Date(at.getTime() + waitMs);
+    if (hasMore) {
+      escalation.next_due_at = due;
+    } else {
+      // That was the last step: after its wait, plus the extra delay, the family is told to call SAMU 192.
+      const guidance = new Date(due.getTime() + this.ms(samuS));
+      escalation.samu_guidance_at = guidance;
+      escalation.next_due_at = guidance;
+    }
+  }
+
+  private async showSamuGuidance(incidentId: string, now: Date): Promise<void> {
+    const stored = await updateIncidentWithRetry(this.deps.repo, incidentId, (current) => {
+      const escalation = current.escalation;
+      if (!escalation || current.status !== "escalating" || escalation.samu_guidance_done) return undefined;
+      const next = structuredClone(current);
+      next.escalation!.samu_guidance_done = true;
+      next.escalation!.next_due_at = undefined;
+      next.updated_at = now;
+      next.timeline.push(entry(now, "samu_guidance", "Orientar ligar para o SAMU 192 (ninguém confirmou)"));
+      return next;
+    });
+    if (stored) this.deps.publish(stored, now);
+  }
+
+  /**
+   * Development only: a caregiver "answers" a step, as if they replied or picked up the call.
+   * Marks the step as answered and acknowledges the incident, which stops the rest of the chain.
+   */
+  async recordReply(incidentId: string, caregiverId: string): Promise<Incident | undefined> {
+    const now = this.now();
+    const stored = await updateIncidentWithRetry(this.deps.repo, incidentId, (current) => {
+      if (current.status !== "escalating" || !current.escalation) return undefined;
+      const step = current.escalation.steps.find((s) => s.caregiver_id === caregiverId && s.status === "sent");
+      if (!step) return undefined;
+      const next = structuredClone(current);
+      const nextStep = next.escalation!.steps.find((s) => s.order === step.order)!;
+      nextStep.status = "answered";
+      next.updated_at = now;
+      next.timeline.push(entry(now, "step_answered", "Respondeu ao aviso (simulado)", { order: step.order }, caregiverId));
+      return next;
+    });
+    if (stored) this.deps.publish(stored, now);
+    return stored;
+  }
+}
