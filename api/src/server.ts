@@ -19,6 +19,7 @@ const app = await buildApp({
   repository: repo,
 });
 app.log.info(`storage: ${kind}`);
+if (!config.DEMO_TOKEN) app.log.warn("DEMO_TOKEN is not set: incident routes are open");
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {

@@ -10,3 +10,16 @@ describe("DEMO_TOKEN", () => {
     expect(() => loadConfig({ DEMO_TOKEN: "short" })).toThrow();
   });
 });
+
+describe("empty optional variables", () => {
+  it("treats an empty MONGODB_URI as unset (in-memory repository)", () => {
+    expect(loadConfig({ MONGODB_URI: "" }).MONGODB_URI).toBeUndefined();
+  });
+  it("treats an empty LOCATION_TOKEN as unset", () => {
+    expect(loadConfig({ LOCATION_TOKEN: "" }).LOCATION_TOKEN).toBeUndefined();
+  });
+  it("still rejects a short non-empty LOCATION_TOKEN", () => {
+    expect(() => loadConfig({ LOCATION_TOKEN: "short" })).toThrow();
+    expect(loadConfig({ LOCATION_TOKEN: "location-secret" }).LOCATION_TOKEN).toBe("location-secret");
+  });
+});
