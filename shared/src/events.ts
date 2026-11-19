@@ -6,12 +6,18 @@ import { z } from "zod";
 
 /** Fields every message from a wristband carries. */
 const deviceBase = z.object({
-  /** Unique id so the server can ignore a duplicate after a reconnect. */
+  /** Unique id so the server can ignore a duplicate after a reconnect. Format: `<boot_id>-<seq>`. */
   id: z.string().min(1).optional(),
   device_id: z.string().min(1),
+  /** Random per boot; with `seq` it orders events that waited in the wristband's queue. */
+  boot_id: z.string().min(1).optional(),
+  seq: z.number().int().nonnegative().optional(),
   /** Wristband uptime in ms. The server stamps the real time itself. */
   device_ms: z.number().int().nonnegative().optional(),
 });
+
+/** The `id` of the `fall_detected` event of the same fall. Later events carry it. */
+const incidentRef = z.string().min(1).optional();
 
 /**
  * Events from the wristband. The fall fields mirror what the calibrated
@@ -33,6 +39,7 @@ export const deviceEventSchema = z.discriminatedUnion("type", [
   // Result of the 2 s observation that starts 1 s after the impact.
   deviceBase.extend({
     type: z.literal("fall_checked"),
+    incident_ref: incidentRef,
     /** Mean of |a| minus 1 g over the window (0 = perfectly still). */
     mad_g: z.number().nonnegative(),
     /** Median gyroscope rate over the window, in degrees per second. */
@@ -40,9 +47,15 @@ export const deviceEventSchema = z.discriminatedUnion("type", [
     /** True when the person is not vigorously active: the alarm starts. False: dismissed. */
     calm: z.boolean(),
   }),
-  deviceBase.extend({ type: z.literal("fall_confirmed"), impact_g: z.number() }),
-  deviceBase.extend({ type: z.literal("fall_cancelled") }),
+  deviceBase.extend({ type: z.literal("fall_confirmed"), incident_ref: incidentRef, impact_g: z.number() }),
+  deviceBase.extend({ type: z.literal("fall_cancelled"), incident_ref: incidentRef }),
   deviceBase.extend({ type: z.literal("sos") }),
+  // Stage 2 (triage on the wristband): the person's answer to "Você está bem?".
+  deviceBase.extend({
+    type: z.literal("triage_answer"),
+    incident_ref: incidentRef,
+    answer: z.enum(["ok", "help"]),
+  }),
   deviceBase.extend({
     type: z.literal("heartbeat"),
     battery: z.number().int().min(0).max(100),
@@ -118,12 +131,3 @@ export const clipReadySchema = z.object({
   bytes: z.number().int().nonnegative(),
 });
 export type ClipReady = z.infer<typeof clipReadySchema>;
-
-/** What the server pushes to dashboards. */
-export const liveMessageSchema = z.object({
-  source: z.enum(["device", "phone"]),
-  /** Server clock, ISO 8601. */
-  received_at: z.string().datetime(),
-  event: z.union([deviceEventSchema, phoneLocationSchema, clipReadySchema]),
-});
-export type LiveMessage = z.infer<typeof liveMessageSchema>;
