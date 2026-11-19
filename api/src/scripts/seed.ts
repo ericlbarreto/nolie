@@ -1,0 +1,10 @@
+// Loads the demo data into the configured database: `pnpm --filter @nolie/api seed`.
+import { loadConfig } from "../config.js";
+import { createRepository } from "../db/factory.js";
+import { seedDemoData } from "../db/seed.js";
+
+const config = loadConfig();
+const { repo, kind, close } = await createRepository(config.MONGODB_URI);
+await seedDemoData(repo);
+console.log(`Demo data loaded (${kind}).`);
+await close();

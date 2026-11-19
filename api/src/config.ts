@@ -7,6 +7,8 @@ const envSchema = z.object({
   WEB_ORIGIN: z.string().default("http://localhost:3000"),
   /** Optional demo secret for the location routes (at least 8 characters). */
   LOCATION_TOKEN: z.string().min(8).optional(),
+  /** MongoDB connection string. Empty = the in-memory repository (data is lost on restart). */
+  MONGODB_URI: z.string().min(1).optional(),
   /** Folder where the 30 s clips are saved (git-ignored). Empty = memory only. */
   CLIPS_DIR: z.string().default("data/clips"),
 });
