@@ -11,10 +11,12 @@ The server: receives events from the wristband and feeds the dashboard. Design a
 
 - `GET /health`
 - WebSocket: `/ws/device` (wristband events), `/ws/dashboard` (live messages), `/ws/phone` (location)
+- `POST` and `GET /api/persons/:personId/location`: the phone's last known location over plain HTTP (for an iPhone Shortcut). If the environment variable `LOCATION_TOKEN` is set (at least 8 characters), send `Authorization: Bearer <token>`. A demo-grade secret, not real authentication. See [`../docs/23-phone-connection.md`](../docs/23-phone-connection.md).
+- Audio clips after a fall: over `/ws/device` (`audio_start`, binary PCM frames, `audio_end`), then `GET /api/clips/:clipId` and `GET /api/clips/:clipId/audio.wav`. Saved to `data/clips/` (git-ignored; the folder is set by `CLIPS_DIR`), and the last 50 are also kept in memory. See [`../docs/24-api-contract-draft.md`](../docs/24-api-contract-draft.md).
 - An in-memory event bus in `src/services/bus.ts`
-- Tests in `test/ws.test.ts` (a fall from a fake wristband reaches a fake dashboard)
+- Tests in `test/` (a fall from a fake wristband reaches a fake dashboard; the 30 s audio clip; the location routes; the calibrated detector fields): 21 passing
 
-Not built: authentication, database, audio, REST routes, alert logic, the voice pipeline.
+Not built: authentication, database, speech-to-text, the incident REST routes, alert logic, the voice pipeline.
 
 ## Run it
 

@@ -40,6 +40,17 @@ The team's reasoning: **a message may go unseen, a phone call is the most active
 - Needs the family's phone numbers (`07-family-and-contacts.md`) and their **consent** to be called by an automated agent.
 - What it says must be factual and short. It must **not** invent a location or a medical state.
 
+## Update from the Paper UI *[Proposal, 2026-11-18]*
+
+The UI replaces the simple cancel window with a **triage** (`20-ui-to-api-map.md`):
+
+1. The wristband asks **"Você está bem?"** (on the screen, with beeps: it cannot speak) with a countdown ("X seconds to notify Maria") and two buttons, *Estou bem* and *Preciso de ajuda agora*, and records **30 s starting at the detection** (D11).
+2. The server runs speech-to-text and a classifier (`ok`, `needs_help`, `no_response`, `unclear`). "Estou bem" ends the incident; no answer after about **30 s** starts the escalation.
+3. Escalation: **WhatsApp** to the first caregiver (with where the person is) → no reply in **2 minutes** → **AI phone call** to the next → **guidance to call the SAMU 192**.
+4. A caregiver closes the incident as *Falso alarme* or *Resolvido*.
+
+The incident data model and the lifecycle are in `21-accounts-caregivers-incidents.md`; the work plan is in `22-fall-and-incident-plan.md`. Until the team decides (Q16), the firmware keeps the 20 s cancel window.
+
 ## Open
 
 - **[Open]** Notification channels for the first version (dashboard only, a messaging app, SMS, phone call).

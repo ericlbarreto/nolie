@@ -29,6 +29,7 @@ If the product **claims to detect or diagnose** a medical condition (for example
 - Passwords and tokens never in source control (`.gitignore` covers `.env` and `secrets.h`).
 - Dashboard login before real data (`07-family-and-contacts.md`).
 - Encrypt stored data and backups; define who can read the database.
+- The **30 s clips saved after a fall** are written to `api/data/clips/` on the machine running the server (git-ignored). Use only team members' voices in tests, delete the folder after demos, and define retention and access control before any real use.
 - Retention policy and a way to delete a person's data on request.
 - If an AI model processes transcripts, check what the provider stores and whether it trains on the data; prefer providers with zero-data-retention options *[Unverified: confirm per provider]*.
 

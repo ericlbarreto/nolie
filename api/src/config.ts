@@ -5,6 +5,10 @@ const envSchema = z.object({
   HOST: z.string().default("0.0.0.0"),
   /** Origin of the dashboard, for CORS. */
   WEB_ORIGIN: z.string().default("http://localhost:3000"),
+  /** Optional demo secret for the location routes (at least 8 characters). */
+  LOCATION_TOKEN: z.string().min(8).optional(),
+  /** Folder where the 30 s clips are saved (git-ignored). Empty = memory only. */
+  CLIPS_DIR: z.string().default("data/clips"),
 });
 
 export type Config = z.infer<typeof envSchema>;

@@ -20,6 +20,8 @@ Buttons: **A** cancels the alarm (hold 1.5 s = SOS); **B** simulates a fall for 
 
 ## The recorded data (basis of the thresholds)
 
+> **The raw recording was not kept** (it was saved in a temporary folder that was later cleaned). The numbers below come from the analysis made at the time. The detector is now covered by host tests on synthetic scenarios (`docs/superpowers/specs/2026-11-19-fall-incident-system-design.md`, section 11); recording a new session with the recorder sketch (`pulseira-queda/recorder`) is a later task.
+
 One session, one person, 9 marked phases, about 230 s at about 110 Hz. The sensor was in the hand or on the wrist *[Open: not recorded which]*; falls were simulated onto a mattress or cushions.
 
 | Situation | Peak `|a|` |
@@ -48,7 +50,7 @@ v1 used a 3 g impact threshold and a near-zero movement check. Taps reached 3 to
 
 1. Record more sessions: several people, falls in different directions, with the device **strapped on the wrist**, plus a longer log of everyday movement.
 2. Re-tune the thresholds on a training set and check on a separate test set.
-3. Send events over Wi-Fi (`09-architecture-and-data.md`) and log them for tuning.
+3. Send events over Wi-Fi and log them for tuning. The fields to send (impact, free-fall time, trigger, the stillness check, thresholds version) and the 30 s audio clip are in `24-api-contract-draft.md`.
 4. Make thresholds adjustable remotely from the dashboard.
 
 ## Ethics of testing
