@@ -66,11 +66,13 @@ export class EscalationConductor {
     const policy = await repo.getPolicy(incident.person_id);
 
     const stored = await updateIncidentWithRetry(repo, incident.id, (current) => {
-      if (current.escalation) return undefined; // already started
+      if (current.escalation || current.timeline.some((t) => t.kind === "samu_guidance")) return undefined; // already started
       const next = structuredClone(current);
       next.updated_at = now;
       if (!policy || policy.steps.length === 0) {
         next.timeline.push(entry(now, "step_failed", "Sem política de escalonamento: ninguém foi avisado"));
+        // Nobody will be told, so show the SAMU guidance now (information only; the system never calls SAMU).
+        next.timeline.push(entry(now, "samu_guidance", "Orientar ligar para o SAMU 192 (ninguém foi avisado)"));
         return next;
       }
       next.escalation = {
@@ -277,8 +279,9 @@ export class EscalationConductor {
   }
 
   /**
-   * Development only: a caregiver "answers" a step, as if they replied or picked up the call.
-   * Marks the step as answered and acknowledges the incident, which stops the rest of the chain.
+   * Development only: records that a caregiver "answered" the step they were sent, as if they
+   * replied or picked up the call. It only marks that step as answered; the caller is responsible
+   * for acknowledging the incident (which is what stops the rest of the chain).
    */
   async recordReply(incidentId: string, caregiverId: string): Promise<Incident | undefined> {
     const now = this.now();

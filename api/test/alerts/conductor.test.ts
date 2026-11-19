@@ -97,7 +97,10 @@ describe("starting the escalation", () => {
     await repo.upsertPolicy({ person_id: DEMO_PERSON_ID, triage_wait_s: 30, failure_retry_s: 10, samu_guidance_after_s: 120, steps: [] });
     const incident = await confirmFall();
     expect(incident.escalation).toBeUndefined();
-    expect(incident.timeline.at(-1)).toMatchObject({ kind: "step_failed" });
+    expect(incident.timeline.map((t) => t.kind)).toEqual(expect.arrayContaining(["step_failed", "samu_guidance"]));
+    expect(incident.timeline.at(-1)).toMatchObject({ kind: "samu_guidance" });
+    await conductor.startEscalation(incident);
+    expect((await current()).timeline.filter((t) => t.kind === "samu_guidance")).toHaveLength(1);
   });
 });
 
