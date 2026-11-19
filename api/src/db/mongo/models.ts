@@ -1,0 +1,99 @@
+import mongoose from "mongoose";
+import type { Model, Schema as MongooseSchema } from "mongoose";
+
+// mongoose is a CommonJS package: under Node's ESM loader only the default import is reliable,
+// so every value is taken from it (a named import such as `models` fails at runtime, while the tests still pass).
+const { model, models, Schema } = mongoose;
+
+// Business ids are used as `_id` (strings) so lookups are direct and upserts are simple.
+// Nested objects that the app owns are stored as Mixed: the TypeScript types in ../types.ts are the schema.
+const options = { versionKey: false, minimize: false } as const;
+
+const personSchema = new Schema({ _id: String, display_name: String, age: Number, phone: String, address: String, rooms: [String] }, options);
+
+const caregiverSchema = new Schema({ _id: String, name: String, phone: String }, options);
+
+const membershipSchema = new Schema(
+  {
+    _id: String,
+    person_id: { type: String, index: true },
+    caregiver_id: String,
+    label: String,
+    kind: String,
+    role: String,
+    channels: [String],
+    accepts_ai_calls: Boolean,
+    consented_at: Date,
+  },
+  options,
+);
+
+const deviceSchema = new Schema(
+  {
+    _id: String,
+    person_id: String,
+    token_hash: String,
+    last_seen_at: Date,
+    battery: Number,
+    wifi_rssi: Number,
+    firmware: String,
+    boot_id: String,
+  },
+  options,
+);
+
+const policySchema = new Schema(
+  {
+    _id: String,
+    triage_wait_s: Number,
+    failure_retry_s: Number,
+    samu_guidance_after_s: Number,
+    steps: [Schema.Types.Mixed],
+  },
+  options,
+);
+
+const deviceEventSchema = new Schema(
+  { device_id: String, event_id: String, type: String, received_at: Date, payload: Schema.Types.Mixed },
+  options,
+);
+deviceEventSchema.index({ device_id: 1, event_id: 1 }, { unique: true });
+
+const incidentSchema = new Schema(
+  {
+    _id: String,
+    key: { type: String, required: true, unique: true },
+    person_id: { type: String, index: true },
+    device_id: { type: String, index: true },
+    type: String,
+    status: String,
+    version: { type: Number, required: true },
+    opened_at: Date,
+    updated_at: Date,
+    closed_at: Date,
+    resolution: String,
+    resolved_by: String,
+    note: String,
+    sensor_trace: Schema.Types.Mixed,
+    clip: Schema.Types.Mixed,
+    location: Schema.Types.Mixed,
+    repeats: [Schema.Types.Mixed],
+    timeline: [Schema.Types.Mixed],
+    escalation: Schema.Types.Mixed,
+  },
+  options,
+);
+incidentSchema.index({ status: 1, "escalation.next_due_at": 1 });
+
+// `models.X ?? model(...)` keeps this safe when the module is imported twice (watch mode, tests).
+function define(name: string, schema: MongooseSchema): Model<any> {
+  return (models[name] ?? model(name, schema)) as unknown as Model<any>;
+}
+
+export const PersonModel = define("Person", personSchema);
+export const CaregiverModel = define("Caregiver", caregiverSchema);
+export const MembershipModel = define("Membership", membershipSchema);
+export const DeviceModel = define("Device", deviceSchema);
+export const PolicyModel = define("EscalationPolicy", policySchema);
+export const DeviceEventModel = define("DeviceEvent", deviceEventSchema);
+export const IncidentModel = define("Incident", incidentSchema);
