@@ -47,7 +47,12 @@ static bool emit(const EventHeader& h, const std::string& json, bool heartbeat =
     Serial.printf("ERRO: mensagem recusada pelo protocolo, descartada (seq %u)\n", (unsigned)h.seq);
     return false;
   }
-  netEnqueueEvent(eventId(h), json, heartbeat);
+  const std::string id = eventId(h);
+  if (id.empty()) {
+    Serial.printf("ERRO: id de evento vazio, mensagem descartada (seq %u)\n", (unsigned)h.seq);
+    return false;
+  }
+  netEnqueueEvent(id, json, heartbeat);
   Serial.println(json.c_str());
   return true;
 }
@@ -192,6 +197,17 @@ void setup() {
   }
 
   snprintf(bootId, sizeof(bootId), "%08lx", (unsigned long)esp_random());
+  // DEVICE_ID and the boot id go into every message: if either is invalid the protocol refuses all of them.
+  if (!detail::validId(DEVICE_ID) || !detail::validId(bootId)) {
+    Serial.printf("ERRO FATAL: DEVICE_ID (\"%s\") ou boot id (\"%s\") invalido: use so letras, numeros, _ e -\n",
+                  DEVICE_ID, bootId);
+    M5.Display.setTextSize(2);
+    M5.Display.setTextColor(TFT_RED, TFT_BLACK);
+    M5.Display.println("ERRO: DEVICE_ID");
+    M5.Display.println("invalido");
+    M5.Display.println("(veja secrets.h)");
+    while (true) delay(1000);
+  }
   netBegin(bootId);
   clipBegin(bootId);
 

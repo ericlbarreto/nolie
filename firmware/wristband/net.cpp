@@ -31,12 +31,15 @@ Outbox outbox(32);
 SemaphoreHandle_t outboxLock;
 QueueHandle_t streamQueue;
 volatile bool connected = false;
+volatile uint32_t streamEpoch = 0;  // bumped on connect, disconnect and failed stream send; see netStreamEpoch()
 char authHeader[160];
 
 void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
   switch (type) {
     case WStype_CONNECTED:
       connected = true;
+      streamEpoch = streamEpoch + 1;
+      xQueueReset(streamQueue);  // nothing queued before this connection may be sent on it
       xSemaphoreTake(outboxLock, portMAX_DELAY);
       outbox.resetSent();  // everything not acknowledged goes out again on the new connection
       xSemaphoreGive(outboxLock);
@@ -44,6 +47,8 @@ void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
       break;
     case WStype_DISCONNECTED:
       connected = false;
+      streamEpoch = streamEpoch + 1;
+      xQueueReset(streamQueue);  // drop the whole clip: no orphan binary frames for a later connection
       Serial.println("ws: disconnected");
       break;
     case WStype_TEXT: {
@@ -111,8 +116,13 @@ void netTask(void*) {
       // 2. One piece of the audio stream.
       static StreamItem item;
       if (xQueueReceive(streamQueue, &item, 0) == pdTRUE) {
-        if (item.is_text) ws.sendTXT((const char*)item.data, item.length);
-        else ws.sendBIN(item.data, item.length);
+        bool ok = item.is_text ? ws.sendTXT((const char*)item.data, item.length)
+                               : ws.sendBIN(item.data, item.length);
+        if (!ok) {  // the clip is now broken: cut the stream so the clip task aborts it (no audio_end)
+          streamEpoch = streamEpoch + 1;
+          xQueueReset(streamQueue);
+          Serial.println("ws: stream send failed, clip dropped");
+        }
       }
     } else {
       xQueueReset(streamQueue);  // a clip cannot be sent without a connection
@@ -140,6 +150,8 @@ void netBegin(const char*) {
 }
 
 bool netConnected() { return connected; }
+
+uint32_t netStreamEpoch() { return streamEpoch; }
 
 int netWifiRssi() { return WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0; }
 

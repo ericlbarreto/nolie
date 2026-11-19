@@ -15,6 +15,8 @@ constexpr uint32_t LOOP_DELAY_MS = 8;          // about 100 samples per second
 
 // The alarm beeps and the microphone may not work together on this board (spike S0 finds out).
 // 1 = stay quiet while the clip is being recorded. Set to 0 only after S0 shows they coexist.
+// NOTE: with the default (1) the buzzer is silent while a clip records, and the clip covers the whole
+// cancel window (30 s > CANCEL_MS) whenever Wi-Fi is up. Decision pending spike S0.
 #ifndef PAUSE_BEEPS_WHILE_RECORDING
 #define PAUSE_BEEPS_WHILE_RECORDING 1
 #endif

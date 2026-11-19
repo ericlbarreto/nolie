@@ -57,6 +57,15 @@ arduino-cli compile --fqbn esp32:esp32:m5stack_stickc_plus2 --build-property "co
 
 (Use `compiler.cpp.extra_flags`, not `build.extra_flags`: the latter replaces the board's own flags and the build fails.)
 
+## Clip limits
+
+The 30 s clip is best-effort; the alarm and the events never depend on it.
+
+- A second fall inside the 30 s of a clip starts no new clip.
+- If the socket is down at impact, no clip is started, and it is not retried on reconnect.
+- If the connection drops (or a send fails) mid-clip, the clip is aborted and no `audio_end` is sent (the server sees an incomplete clip). A 5 s deadline beyond the clip length also aborts it if the microphone does not deliver.
+- While recording, the speaker is switched off (the microphone and speaker share the I2S peripheral) and switched back on afterwards.
+
 ## Bench test
 
 With the server running and the wristband flashed with `ENABLE_SERIAL_SIM=1`:

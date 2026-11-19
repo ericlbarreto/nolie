@@ -21,6 +21,10 @@ int netWifiRssi();
 /// An empty `json` (a builder refused the message) is dropped and logged, never queued.
 void netEnqueueEvent(const std::string& id, const std::string& json, bool heartbeat);
 
+/// Counter that changes whenever the stream is cut: the socket connects or disconnects, or a send fails.
+/// The clip task compares it to the value it saw at audio_start and aborts the clip if it changed.
+uint32_t netStreamEpoch();
+
 /// Queues a control message of the audio stream (audio_start / audio_end), in order with the audio frames.
 /// Returns false if the stream queue is full or `json` is empty (the item was dropped).
 bool netEnqueueStreamText(const std::string& json);
