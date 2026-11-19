@@ -164,9 +164,10 @@ export class MongoRepository implements Repository {
 
   async replaceIncident(next: Incident): Promise<Incident | undefined> {
     const { id, ...fields } = next;
-    const doc = await IncidentModel.findOneAndUpdate(
+    // Whole-document replacement (not $set), so optional fields omitted from `next` are removed.
+    const doc = await IncidentModel.findOneAndReplace(
       { _id: id, version: next.version },
-      { $set: { ...fields, version: next.version + 1 } },
+      { ...fields, version: next.version + 1 },
       { returnDocument: "after", lean: true },
     );
     return incidentFromDoc(doc);

@@ -179,6 +179,20 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
       expect(await repo.getIncident(created.id)).toMatchObject({ status: "alarm", version: 1 });
     });
 
+    it("replaceIncident replaces the whole document: an omitted optional field is removed", async () => {
+      const created = await repo.createIncident(draftIncident());
+      const withFields = await repo.replaceIncident({ ...created, note: "temporary", closed_at: new Date("2026-11-19T12:10:00Z") });
+      expect(withFields).toMatchObject({ note: "temporary" });
+      const { note: _note, closed_at: _closedAt, ...without } = withFields!;
+      const replaced = await repo.replaceIncident(without);
+      expect(replaced?.version).toBe(2);
+      expect(replaced?.note).toBeUndefined();
+      expect(replaced?.closed_at).toBeUndefined();
+      const read = await repo.getIncident(created.id);
+      expect(read?.note).toBeUndefined();
+      expect(read?.closed_at).toBeUndefined();
+    });
+
     it("replaceIncident refuses a stale version", async () => {
       const created = await repo.createIncident(draftIncident());
       await repo.replaceIncident({ ...created, status: "alarm" });
