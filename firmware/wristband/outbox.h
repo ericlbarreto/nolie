@@ -19,21 +19,32 @@ struct OutboxEntry {
 
 class Outbox {
  public:
-  explicit Outbox(size_t capacity = 32) : capacity_(capacity) {}
+  // A capacity of 0 would make push() unable to store anything: clamp to at least 1.
+  explicit Outbox(size_t capacity = 32) : capacity_(capacity < 1 ? 1 : capacity) {}
 
-  /// Adds an event. When full, drops the oldest heartbeat, or else the oldest event.
-  /// Returns false if something had to be dropped.
+  /// Adds an event. An id that is already queued is ignored (existing entry and its sent state are
+  /// untouched; returns true). When full: a heartbeat replaces the oldest queued heartbeat, and if
+  /// there is none the INCOMING heartbeat is dropped (a low-priority message never evicts an event);
+  /// any other message drops the oldest heartbeat, or else the oldest event.
+  /// Returns false if anything was dropped or refused.
   bool push(const std::string& id, const std::string& json, bool heartbeat = false) {
     // protocol.h builders return "" for "do not send" (invalid id, overflow): never queue that.
     if (json.empty()) return false;
+    for (const auto& e : entries_) {
+      if (e.id == id) return true;
+    }
     bool dropped = false;
-    while (entries_.size() >= capacity_) {
-      size_t victim = 0;
+    if (entries_.size() >= capacity_) {
+      size_t victim = entries_.size();
       for (size_t i = 0; i < entries_.size(); i++) {
         if (entries_[i].heartbeat) {
           victim = i;
           break;
         }
+      }
+      if (victim == entries_.size()) {
+        if (heartbeat) return false;  // nothing replaceable: drop the incoming heartbeat
+        victim = 0;                   // all events: the oldest one goes
       }
       entries_.erase(entries_.begin() + victim);
       dropped = true;
@@ -56,7 +67,8 @@ class Outbox {
     }
   }
 
-  /// The oldest entry that was never sent, or was sent more than `retry_ms` ago. nullptr if none.
+  /// The oldest entry that was never sent, or was sent at least `retry_ms` ago. nullptr if none.
+  /// The returned pointer is invalidated by push() and ack(): call markSent() before any mutation.
   OutboxEntry* nextDue(uint32_t now_ms, uint32_t retry_ms) {
     for (auto& e : entries_) {
       if (!e.sent || (uint32_t)(now_ms - e.last_sent_ms) >= retry_ms) return &e;
