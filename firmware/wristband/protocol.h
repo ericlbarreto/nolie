@@ -22,7 +22,7 @@ struct EventHeader {
 
 /// The event id: "<boot_id>-<seq>".
 inline std::string eventId(const EventHeader& h) {
-  return std::string(h.boot_id) + "-" + std::to_string(h.seq);
+  return h.boot_id ? std::string(h.boot_id) + "-" + std::to_string(h.seq) : std::string();
 }
 
 namespace detail {
@@ -106,12 +106,15 @@ inline std::string jsonHeartbeat(const EventHeader& h, int battery, int wifi_rss
 
 inline std::string jsonAudioStart(const char* device_id, const std::string& clip_id, const std::string& incident_ref,
                                   uint32_t sample_rate, uint32_t post_ms) {
-  if (!detail::validId(device_id) || !detail::validId(clip_id) || !detail::validId(incident_ref)) return "";
+  // incident_ref is optional here (an SOS-triggered clip has none): empty omits it, invalid is rejected.
+  if (!detail::validId(device_id) || !detail::validId(clip_id) || (!incident_ref.empty() && !detail::validId(incident_ref)))
+    return "";
+  const std::string refField = incident_ref.empty() ? "" : detail::ref(incident_ref);
   char buf[400];
   const int n = snprintf(buf, sizeof(buf),
            "{\"type\":\"audio_start\",\"device_id\":\"%s\",\"clip_id\":\"%s\"%s,\"sample_rate\":%u,\"bits\":16,"
            "\"channels\":1,\"pre_ms\":0,\"post_ms\":%u}",
-           device_id, clip_id.c_str(), detail::ref(incident_ref).c_str(), (unsigned)sample_rate, (unsigned)post_ms);
+           device_id, clip_id.c_str(), refField.c_str(), (unsigned)sample_rate, (unsigned)post_ms);
   if (n < 0 || (size_t)n >= sizeof(buf)) return "";
   return buf;
 }
@@ -125,6 +128,7 @@ inline std::string jsonAudioEnd(const std::string& clip_id, uint32_t bytes) {
   return buf;
 }
 
+/// A deliberately simple substring parser for the server's compact ack JSON, not a general JSON parser.
 /// Reads the id out of the server's `{"type":"ack","id":"..."}`. Returns false for any other message.
 inline bool parseAckId(const std::string& message, std::string* id) {
   if (message.find("\"type\":\"ack\"") == std::string::npos) return false;

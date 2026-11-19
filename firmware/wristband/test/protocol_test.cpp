@@ -78,13 +78,22 @@ int main() {
   CHECK(jsonFallChecked(h2, "", 0.0f, 0.0f, true).empty());
   CHECK(jsonFallConfirmed(h3, "", 8.9f).empty());
   CHECK(jsonFallCancelled(h4, "").empty());
-  CHECK(jsonAudioStart("wristband-001", "clp_k7f3_1", "", 16000, 30000).empty());
+  // audio_start's incident_ref is optional: empty omits the field, invalid is rejected.
+  const std::string noRef = jsonAudioStart("wristband-001", "clp_k7f3_2", "", 16000, 30000);
+  CHECK(noRef ==
+        "{\"type\":\"audio_start\",\"device_id\":\"wristband-001\",\"clip_id\":\"clp_k7f3_2\",\"sample_rate\":16000,"
+        "\"bits\":16,\"channels\":1,\"pre_ms\":0,\"post_ms\":30000}");
+  CHECK(noRef.find("incident_ref") == std::string::npos);
+  CHECK(jsonAudioStart("wristband-001", "clp_k7f3_2", "bad ref", 16000, 30000).empty());
+  CHECK(jsonAudioStart("wristband-001", "clp_k7f3_2", id65, 16000, 30000).empty());
+  const EventHeader nullBoot = {"wristband-001", nullptr, 1, 0};
+  CHECK(eventId(nullBoot).empty());
+  CHECK(jsonSos(nullBoot).empty());
   CHECK(jsonFallCancelled(h4, "bad ref").empty());
   CHECK(jsonFallCancelled(h4, id65).empty());
   CHECK(!jsonFallCancelled(h4, id64).empty());
 
-  // The server's acknowledgement. parseAckId is a deliberately simple substring parser for the
-  // server's compact ack JSON, not a general JSON parser.
+  // The server's acknowledgement.
   std::string id;
   CHECK(parseAckId("{\"type\":\"ack\",\"id\":\"k7f3-1\"}", &id));
   CHECK(id == "k7f3-1");
