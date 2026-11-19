@@ -34,6 +34,10 @@ static char sentReason[12] = "";
 static uint32_t lastBeep = 0;
 static uint32_t lastDraw = 0;
 static uint32_t lastHeartbeat = 0;
+static uint32_t lastBanner = 0;
+// false when DEVICE_ID or the boot id is invalid: network, events and clips are then off, but the
+// detector and the local alarm keep working (the wristband must stay autonomous).
+static bool serverOk = true;
 
 static EventHeader nextHeader() {
   seq++;
@@ -43,6 +47,7 @@ static EventHeader nextHeader() {
 // The builders return an empty string when they refuse a message (invalid id, overflow):
 // drop it and log, never queue or send it. Returns true if the message was queued.
 static bool emit(const EventHeader& h, const std::string& json, bool heartbeat = false) {
+  if (!serverOk) return false;  // network is off (config error): nothing to send, alarm is unaffected
   if (json.empty()) {
     Serial.printf("ERRO: mensagem recusada pelo protocolo, descartada (seq %u)\n", (unsigned)h.seq);
     return false;
@@ -80,7 +85,7 @@ static void onImpact(float g, bool strong, uint32_t freeFallMs) {
   bool queued = emit(h, jsonFallDetected(h, g, strong, freeFallMs));
   // If fall_detected was dropped there is no incident on the server to attach the clip to:
   // record it without a reference (jsonAudioStart omits an empty incident_ref).
-  clipStart(queued ? incidentRef : std::string());  // 30 s of audio, streamed while recording
+  if (serverOk) clipStart(queued ? incidentRef : std::string());  // 30 s of audio, streamed while recording
   setMode(Mode::CHECKING);
 }
 
@@ -180,6 +185,16 @@ static void drawSent() {
   d.println("\nA: voltar a monitorar");
 }
 
+// Persistent banner on the bottom line, redrawn so the alarm screens (which clear the display) never hide it.
+static void drawConfigBanner() {
+  if (serverOk || millis() - lastBanner < 200) return;
+  lastBanner = millis();
+  M5.Display.setTextSize(1);
+  M5.Display.setTextColor(TFT_WHITE, TFT_RED);
+  M5.Display.setCursor(0, 125);
+  M5.Display.print("CONFIG ERR: server events off");
+}
+
 // ---- setup and loop ------------------------------------------------------------------------
 
 void setup() {
@@ -198,18 +213,16 @@ void setup() {
 
   snprintf(bootId, sizeof(bootId), "%08lx", (unsigned long)esp_random());
   // DEVICE_ID and the boot id go into every message: if either is invalid the protocol refuses all of them.
-  if (!detail::validId(DEVICE_ID) || !detail::validId(bootId)) {
-    Serial.printf("ERRO FATAL: DEVICE_ID (\"%s\") ou boot id (\"%s\") invalido: use so letras, numeros, _ e -\n",
+  // Do NOT halt: switch the server features off, keep detector and local alarm running.
+  serverOk = detail::validId(DEVICE_ID) && detail::validId(bootId);
+  if (serverOk) {
+    netBegin(bootId);
+    clipBegin(bootId);
+  } else {
+    Serial.printf("ERRO DE CONFIGURACAO: DEVICE_ID (\"%s\") ou boot id (\"%s\") invalido (so letras, numeros, _ e -). "
+                  "Eventos para o servidor DESLIGADOS; deteccao e alarme local continuam.\n",
                   DEVICE_ID, bootId);
-    M5.Display.setTextSize(2);
-    M5.Display.setTextColor(TFT_RED, TFT_BLACK);
-    M5.Display.println("ERRO: DEVICE_ID");
-    M5.Display.println("invalido");
-    M5.Display.println("(veja secrets.h)");
-    while (true) delay(1000);
   }
-  netBegin(bootId);
-  clipBegin(bootId);
 
   Serial.printf("Nolie pulseira iniciada, boot %s\n", bootId);
   beep(1000, 100);
@@ -247,7 +260,7 @@ void loop() {
   float gyro = sqrtf(gx * gx + gy * gy + gz * gz);
 
   // Heartbeat: battery and Wi-Fi, so the dashboard knows the wristband is alive.
-  if (now - lastHeartbeat >= HEARTBEAT_MS) {
+  if (serverOk && now - lastHeartbeat >= HEARTBEAT_MS) {
     lastHeartbeat = now;
     EventHeader h = nextHeader();
     emit(h, jsonHeartbeat(h, (int)M5.Power.getBatteryLevel(), netWifiRssi()), true);
@@ -306,5 +319,6 @@ void loop() {
       break;
   }
 
+  drawConfigBanner();
   delay(LOOP_DELAY_MS);
 }
