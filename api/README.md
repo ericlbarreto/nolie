@@ -40,6 +40,31 @@ pnpm test
 pnpm typecheck
 ```
 
+## Escalation demo
+
+The escalation runs on a timer. For a rehearsal, shrink the waits and turn on the development reply route:
+
+```bash
+DEV_ENDPOINTS=1 ESCALATION_TIME_SCALE=0.05 pnpm dev:api
+```
+
+The development reply route is unauthenticated, so `DEV_ENDPOINTS` must never be enabled in production.
+
+In another terminal send a fall that nobody cancels, and watch the incident:
+
+```bash
+pnpm --filter @nolie/api fake confirmed --clip-seconds 2
+curl -s http://127.0.0.1:4000/api/persons/person_seu_jose/incidents
+```
+
+With `ESCALATION_TIME_SCALE=0.05` the WhatsApp step is sent at once, the call to Pedro about 6 s later, and the SAMU 192 guidance about 12 s after that. To make a caregiver answer (which stops the rest), use the incident `id` from the JSON:
+
+```bash
+curl -s -X POST http://127.0.0.1:4000/api/dev/incidents/<id>/simulate-reply -H 'content-type: application/json' -d '{"caregiver_id":"cg_pedro"}'
+```
+
+Nothing is really sent: the channels are simulated (`src/alerts/escalation/adapters/simulated.ts`).
+
 ## Notes
 
 - `pnpm install` may print `ERR_PNPM_IGNORED_BUILDS` for `esbuild`. pnpm blocks install scripts by default. The tools (`tsx`, `vitest`) work without it, so **do not approve it unless something breaks**.
