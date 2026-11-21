@@ -1,10 +1,18 @@
 import type { FastifyInstance } from "fastify";
 import type { EscalationConductor } from "../alerts/escalation/conductor.js";
-import { verifyTwilio } from "../alerts/escalation/providers/signatures.js";
+import { verifyMeta, verifyTwilio } from "../alerts/escalation/providers/signatures.js";
 import type { IncidentService } from "../alerts/incident/service.js";
 
 export interface WebhookOptions {
   twilio?: { authToken: string; publicBaseUrl: string };
+  whatsapp?: { appSecret: string; verifyToken: string };
+}
+
+interface WhatsAppStatus {
+  id?: string;
+  status?: string;
+  biz_opaque_callback_data?: string;
+  errors?: { title?: string }[];
 }
 
 const twiml = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
@@ -25,7 +33,7 @@ export function registerWebhookRoutes(
       done(null, Object.fromEntries(new URLSearchParams(body as string)));
     });
 
-    const { twilio } = options;
+    const { twilio, whatsapp } = options;
 
     if (twilio) {
       const checked = (request: { url: string; body: unknown; headers: Record<string, unknown> }): Record<string, string> | undefined => {
@@ -67,6 +75,48 @@ export function registerWebhookRoutes(
           return reply.code(204).send();
         },
       );
+    }
+
+    if (whatsapp) {
+      // Meta checks the address once when the webhook is set up.
+      scope.get<{ Querystring: Record<string, string> }>("/api/webhooks/whatsapp", async (request, reply) => {
+        const q = request.query;
+        if (q["hub.mode"] === "subscribe" && q["hub.verify_token"] === whatsapp.verifyToken) {
+          return reply.type("text/plain").send(q["hub.challenge"] ?? "");
+        }
+        return reply.code(403).send({ error: "invalid verify token" });
+      });
+
+      // Delivery and read receipts of the template messages.
+      scope.post("/api/webhooks/whatsapp", async (request, reply) => {
+        const raw = typeof request.body === "string" ? request.body : "";
+        const header = request.headers["x-hub-signature-256"];
+        if (!verifyMeta(whatsapp.appSecret, raw, typeof header === "string" ? header : undefined)) {
+          return reply.code(403).send({ error: "invalid signature" });
+        }
+        let payload: unknown;
+        try {
+          payload = JSON.parse(raw);
+        } catch {
+          return reply.code(400).send({ error: "invalid JSON" });
+        }
+        const entries = (payload as { entry?: { changes?: { value?: { statuses?: WhatsAppStatus[] } }[] }[] }).entry ?? [];
+        for (const entry of entries) {
+          for (const change of entry.changes ?? []) {
+            for (const status of change.value?.statuses ?? []) {
+              const [incidentId, order] = (status.biz_opaque_callback_data ?? "").split(":");
+              if (!incidentId || !order) continue;
+              if (status.status === "delivered") await conductor.applyDelivery(incidentId, Number(order), "delivered");
+              else if (status.status === "read") await conductor.applyDelivery(incidentId, Number(order), "read");
+              else if (status.status === "failed") {
+                const detail = status.errors?.[0]?.title ?? "WhatsApp não conseguiu entregar";
+                await conductor.applyDelivery(incidentId, Number(order), "failed", detail);
+              }
+            }
+          }
+        }
+        return reply.code(200).send({ ok: true });
+      });
     }
   });
 }
