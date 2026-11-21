@@ -14,6 +14,7 @@ import { registerLocationRoutes } from "./routes/location.js";
 import { registerClipRoutes } from "./routes/clips.js";
 import { registerIncidentRoutes } from "./routes/incidents.js";
 import { registerDevRoutes } from "./routes/dev.js";
+import { registerWebhookRoutes, type WebhookOptions } from "./routes/webhooks.js";
 import { registerDeviceWs } from "./ws/device.js";
 import { registerDashboardWs } from "./ws/dashboard.js";
 import { registerPhoneWs } from "./ws/phone.js";
@@ -47,6 +48,8 @@ export interface AppOptions {
   startConductor?: boolean;
   /** Registers the development-only routes. */
   devEndpoints?: boolean;
+  /** Provider webhooks (Twilio, WhatsApp). Each one is registered only when its settings are given. */
+  webhooks?: WebhookOptions;
 }
 
 /** Builds the server without starting it (tests start it on a free port). */
@@ -94,6 +97,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   registerClipRoutes(app, clips);
   registerIncidentRoutes(app, incidents, { demoToken: options.demoToken, clock: options.clock });
   if (options.devEndpoints) registerDevRoutes(app, conductor, incidents);
+  if (options.webhooks) registerWebhookRoutes(app, conductor, incidents, options.webhooks);
 
   return app;
 }
