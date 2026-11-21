@@ -5,10 +5,14 @@ import { LogoMark } from "../components/brand";
 import { PageTransition, Stagger, StaggerItem, easeOutSoft } from "../components/motion";
 import { ComoFunciona } from "../features/entrada/como-funciona";
 import { QrModal } from "../features/entrada/qr-modal";
-import { AfterIntro, IntroBackdrop, useIntro } from "../features/entrada/intro";
+import { AfterIntro, IntroBackdrop, IntroEndToggle, readIntroEnd, useIntro } from "../features/entrada/intro";
 
-const HERO_DESKTOP = "/images/entrada/hero-desktop.jpg";
-const HERO_MOBILE = "/images/entrada/hero-mobile.jpg";
+/** Final hero photo per ending: the 2K photo, or the video's last frame. */
+const HERO = {
+  photo: { desktop: "/images/entrada/hero-desktop.jpg", mobile: "/images/entrada/hero-mobile.jpg" },
+  frame: { desktop: "/images/entrada/hero-desktop-quadro.jpg", mobile: "/images/entrada/hero-mobile-quadro.jpg" },
+} as const;
+const END_MODE = readIntroEnd();
 const INTRO_DESKTOP = "/images/entrada/intro-desktop.jpg";
 const INTRO_MOBILE = "/images/entrada/intro-mobile.jpg";
 const VIDEO_DESKTOP = "/video/abertura-desktop.mp4";
@@ -51,7 +55,8 @@ function DesktopHero({ onOpenQr, intro }: { onOpenQr: () => void; intro: ReturnT
       <IntroBackdrop
         phase={phase}
         startSrc={INTRO_DESKTOP}
-        endSrc={HERO_DESKTOP}
+        endSrc={HERO[END_MODE].desktop}
+        endMode={END_MODE}
         videoSrc={VIDEO_DESKTOP}
         onVideoEnd={intro.finish}
         startStyle={{ backgroundPosition: "50% 40%" }}
@@ -121,7 +126,8 @@ function MobileHero({ intro }: { intro: ReturnType<typeof useIntro> }) {
         <IntroBackdrop
           phase={phase}
           startSrc={INTRO_MOBILE}
-          endSrc={HERO_MOBILE}
+          endSrc={HERO[END_MODE].mobile}
+          endMode={END_MODE}
           videoSrc={VIDEO_MOBILE}
           onVideoEnd={intro.finish}
           startStyle={{ backgroundPosition: "50% 20%" }}
@@ -197,6 +203,7 @@ export default function Entrada() {
         </footer>
       </div>
       <QrModal open={qrOpen} onClose={closeQr} />
+      <IntroEndToggle value={END_MODE} />
     </PageTransition>
   );
 }

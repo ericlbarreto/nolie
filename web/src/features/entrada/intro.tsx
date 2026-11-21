@@ -12,6 +12,31 @@ import { easeOutSoft } from "../../components/motion";
  */
 export type IntroPhase = "look" | "turn" | "done";
 
+/**
+ * How the video ends, while we choose (temporary switch on the page):
+ * "frame" stays on the video's last frame; "photo" cross-fades to the 2K photo.
+ */
+export type IntroEnd = "frame" | "photo";
+const END_KEY = "nolie-intro-end";
+
+export function readIntroEnd(): IntroEnd {
+  try {
+    return localStorage.getItem(END_KEY) === "photo" ? "photo" : "frame";
+  } catch {
+    return "frame";
+  }
+}
+
+/** Saves the choice and reloads so the opening plays again with it. */
+export function chooseIntroEnd(end: IntroEnd) {
+  try {
+    localStorage.setItem(END_KEY, end);
+  } catch {
+    /* without storage the switch cannot persist; nothing else breaks */
+  }
+  window.location.reload();
+}
+
 const SEEN_KEY = "nolie-intro-seen";
 /** While we tune the intro it plays on every load. Set to true to play once per visit. */
 const ONCE_PER_SESSION = false;
@@ -97,6 +122,7 @@ export function IntroBackdrop({
   endStyle,
   videoSrc,
   onVideoEnd,
+  endMode = "frame",
 }: {
   phase: IntroPhase;
   startSrc: string;
@@ -105,6 +131,7 @@ export function IntroBackdrop({
   endStyle?: React.CSSProperties;
   videoSrc?: string;
   onVideoEnd?: () => void;
+  endMode?: IntroEnd;
 }) {
   const looking = phase === "look";
   // The video only plays when the page opens with the intro.
@@ -122,8 +149,8 @@ export function IntroBackdrop({
       />
 
       {withVideo ? (
-        /* Plays once, then cross-fades to the final photo (sharper than a
-           video frame). Skipped halfway, it fades out the same way. */
+        /* Plays once. "frame": stays on its last frame. "photo": cross-fades
+           to the 2K photo. Skipped halfway, it fades out to the photo. */
         <motion.video
           className="absolute inset-0 h-full w-full object-cover"
           style={endStyle?.backgroundPosition ? { objectPosition: String(endStyle.backgroundPosition) } : undefined}
@@ -140,7 +167,7 @@ export function IntroBackdrop({
           }}
           onError={onVideoEnd}
           initial={false}
-          animate={{ opacity: phase === "done" ? 0 : 1 }}
+          animate={{ opacity: phase === "done" && (endMode === "photo" || !ended) ? 0 : 1 }}
           transition={{ duration: ended ? 0.8 : 0.5, ease: easeOutSoft }}
         />
       ) : videoSrc ? null : (
@@ -185,5 +212,30 @@ export function AfterIntro({
     >
       {children}
     </motion.div>
+  );
+}
+
+/** Temporary switch to compare the two endings. Remove once one is chosen. */
+export function IntroEndToggle({ value }: { value: IntroEnd }) {
+  const options: { id: IntroEnd; label: string }[] = [
+    { id: "frame", label: "Último quadro" },
+    { id: "photo", label: "Foto 2K" },
+  ];
+  return (
+    <div className="fixed right-4 bottom-4 z-50 flex items-center gap-1 rounded-full bg-ink/90 p-1 pl-3 text-[13px] leading-[18px] text-white backdrop-blur">
+      <span className="pr-1 text-white/70">Final do vídeo</span>
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          onClick={() => o.id !== value && chooseIntroEnd(o.id)}
+          className={`rounded-full px-3 py-1.5 font-medium transition-colors ${
+            o.id === value ? "bg-white text-ink" : "text-white hover:bg-white/15"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   );
 }
