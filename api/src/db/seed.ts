@@ -15,9 +15,13 @@ export const DEMO_DEVICE_TOKEN = "wristband-001-demo-token";
 /**
  * Loads the demo data of the Paper UI: Seu José, his wristband, three caregivers
  * and the escalation policy (WhatsApp to Maria, then a call to Pedro, then SAMU guidance).
- * Safe to run many times: everything is an upsert. Phone numbers are fake on purpose.
+ * Safe to run many times: everything is an upsert. Phone numbers are fake unless `phones` gives real ones
+ * (the server reads them from DEMO_PHONE_MARIA, DEMO_PHONE_PEDRO and DEMO_PHONE_ANA).
  */
-export async function seedDemoData(repo: Repository): Promise<void> {
+export async function seedDemoData(
+  repo: Repository,
+  phones: Partial<Record<keyof typeof DEMO_CAREGIVERS, string>> = {},
+): Promise<void> {
   await repo.upsertPerson({
     person_id: DEMO_PERSON_ID,
     display_name: "Seu José",
@@ -26,9 +30,9 @@ export async function seedDemoData(repo: Repository): Promise<void> {
     rooms: ["sala", "cozinha", "quarto", "banheiro"],
   });
 
-  await repo.upsertCaregiver({ caregiver_id: DEMO_CAREGIVERS.maria, name: "Maria", phone: "+55 00 00000-0001" });
-  await repo.upsertCaregiver({ caregiver_id: DEMO_CAREGIVERS.pedro, name: "Pedro", phone: "+55 00 00000-0002" });
-  await repo.upsertCaregiver({ caregiver_id: DEMO_CAREGIVERS.ana, name: "Ana", phone: "+55 00 00000-0003" });
+  await repo.upsertCaregiver({ caregiver_id: DEMO_CAREGIVERS.maria, name: "Maria", phone: phones.maria ?? "+55 00 00000-0001" });
+  await repo.upsertCaregiver({ caregiver_id: DEMO_CAREGIVERS.pedro, name: "Pedro", phone: phones.pedro ?? "+55 00 00000-0002" });
+  await repo.upsertCaregiver({ caregiver_id: DEMO_CAREGIVERS.ana, name: "Ana", phone: phones.ana ?? "+55 00 00000-0003" });
 
   await repo.upsertMembership({
     person_id: DEMO_PERSON_ID,

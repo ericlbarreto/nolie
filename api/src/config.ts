@@ -18,6 +18,29 @@ const envSchema = z.object({
   ESCALATION_TIME_SCALE: z.coerce.number().positive().default(1),
   /** MongoDB connection string. Empty = the in-memory repository (data is lost on restart). */
   MONGODB_URI: emptyAsUnset(z.string().min(1).optional()),
+  /** Public address of this server (https://..., no trailing slash). Twilio and Meta call it back. */
+  PUBLIC_BASE_URL: emptyAsUnset(z.string().url().optional()),
+  /** Twilio account for the real phone call. All three, or the call stays simulated. */
+  TWILIO_ACCOUNT_SID: emptyAsUnset(z.string().min(1).optional()),
+  TWILIO_AUTH_TOKEN: emptyAsUnset(z.string().min(1).optional()),
+  /** The Twilio number the call comes from, in international format. */
+  TWILIO_FROM: emptyAsUnset(z.string().min(1).optional()),
+  /** WhatsApp Cloud API. Token and phone number id, or the message stays simulated. */
+  WHATSAPP_ACCESS_TOKEN: emptyAsUnset(z.string().min(1).optional()),
+  WHATSAPP_PHONE_NUMBER_ID: emptyAsUnset(z.string().min(1).optional()),
+  /** Needed for the webhook that reports delivered and read. */
+  WHATSAPP_APP_SECRET: emptyAsUnset(z.string().min(1).optional()),
+  WHATSAPP_VERIFY_TOKEN: emptyAsUnset(z.string().min(8).optional()),
+  WHATSAPP_API_VERSION: z.string().default("v21.0"),
+  WHATSAPP_TEMPLATE_FALL: z.string().default("queda_detectada"),
+  WHATSAPP_TEMPLATE_SYMPTOM: z.string().default("sintoma_detectado"),
+  WHATSAPP_TEMPLATE_WEEKLY: z.string().default("resumo_semanal"),
+  /** Secret for the internal notification routes (at least 8 characters). Unset = the routes do not exist. */
+  INTERNAL_TOKEN: emptyAsUnset(z.string().min(8).optional()),
+  /** Real phone numbers for the demo caregivers, international format. Unset = the fake seed numbers. */
+  DEMO_PHONE_MARIA: emptyAsUnset(z.string().optional()),
+  DEMO_PHONE_PEDRO: emptyAsUnset(z.string().optional()),
+  DEMO_PHONE_ANA: emptyAsUnset(z.string().optional()),
   /** Folder where the 30 s clips are saved (git-ignored). Empty = memory only. */
   CLIPS_DIR: z.string().default("data/clips"),
 });
