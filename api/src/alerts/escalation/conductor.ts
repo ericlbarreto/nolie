@@ -292,11 +292,11 @@ export class EscalationConductor {
   }
 
   /**
-   * Development only: records that a caregiver "answered" the step they were sent, as if they
-   * replied or picked up the call. It only marks that step as answered; the caller is responsible
-   * for acknowledging the incident (which is what stops the rest of the chain).
+   * Records that a caregiver answered the step they were sent (they replied, or pressed 1 during the
+   * call). It only marks that step as answered; the caller acknowledges the incident, which is what
+   * stops the rest of the chain.
    */
-  async recordReply(incidentId: string, caregiverId: string): Promise<Incident | undefined> {
+  async markAnswered(incidentId: string, caregiverId: string, text: string): Promise<Incident | undefined> {
     const now = this.now();
     const stored = await updateIncidentWithRetry(this.deps.repo, incidentId, (current) => {
       if (current.status !== "escalating" || !current.escalation) return undefined;
@@ -306,7 +306,44 @@ export class EscalationConductor {
       const nextStep = next.escalation!.steps.find((s) => s.order === step.order)!;
       nextStep.status = "answered";
       next.updated_at = now;
-      next.timeline.push(entry(now, "step_answered", "Respondeu ao aviso (simulado)", { order: step.order }, caregiverId));
+      next.timeline.push(entry(now, "step_answered", text, { order: step.order }, caregiverId));
+      return next;
+    });
+    if (stored) this.deps.publish(stored, now);
+    return stored;
+  }
+
+  /** Development only: answers as if the caregiver had replied. */
+  async recordReply(incidentId: string, caregiverId: string): Promise<Incident | undefined> {
+    return this.markAnswered(incidentId, caregiverId, "Respondeu ao aviso (simulado)");
+  }
+
+  /**
+   * A provider reports what happened to a step after it was sent (delivered, read, failed).
+   * A step only moves forward (sent, delivered, read) and an answered step is never changed.
+   * This does not touch the timers: the next step was already scheduled when this one was sent.
+   */
+  async applyDelivery(
+    incidentId: string,
+    order: number,
+    status: "delivered" | "read" | "failed",
+    detail?: string,
+  ): Promise<Incident | undefined> {
+    const now = this.now();
+    const rank: Record<string, number> = { sent: 1, delivered: 2, read: 3 };
+    const stored = await updateIncidentWithRetry(this.deps.repo, incidentId, (current) => {
+      const step = current.escalation?.steps.find((s) => s.order === order);
+      if (!step) return undefined;
+      const from = rank[step.status];
+      if (from === undefined) return undefined; // pending, sending, answered, skipped, failed: leave it
+      if (status === "failed" ? step.status !== "sent" : rank[status]! <= from) return undefined;
+      const next = structuredClone(current);
+      const nextStep = next.escalation!.steps.find((s) => s.order === order)!;
+      nextStep.status = status;
+      next.updated_at = now;
+      const kind = status === "delivered" ? "step_delivered" : status === "read" ? "step_read" : "step_failed";
+      const text = detail ?? (status === "delivered" ? "Entregue" : status === "read" ? "Lida" : "Falhou depois do envio");
+      next.timeline.push(entry(now, kind, text, { order, channel: nextStep.channel }, nextStep.caregiver_id));
       return next;
     });
     if (stored) this.deps.publish(stored, now);
