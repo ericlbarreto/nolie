@@ -2241,7 +2241,7 @@ Expected: no type errors and the whole suite passes (**239 tests**).
 - [ ] **Step 17: Commit**
 
 ```bash
-git add api/src
+git add api/src api/test/providers
 git commit -m "feat(api): turn on the real channels from configuration, real demo phone numbers"
 ```
 

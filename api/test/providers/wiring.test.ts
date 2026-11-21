@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { buildProviders } from "../../src/alerts/escalation/providers/registry.js";
+import { loadConfig } from "../../src/config.js";
+import { InMemoryRepository } from "../../src/db/memory.js";
+import { DEMO_CAREGIVERS, seedDemoData } from "../../src/db/seed.js";
+
+describe("buildProviders", () => {
+  it("keeps every channel simulated with no settings", () => {
+    const providers = buildProviders(loadConfig({}));
+    expect(providers.real).toEqual([]);
+    expect(providers.webhooks).toEqual({});
+    expect(providers.whatsapp).toBeUndefined();
+  });
+
+  it("turns on the real call only when all four Twilio settings are present", () => {
+    const partial = buildProviders(loadConfig({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t", TWILIO_FROM: "+15005550006" }));
+    expect(partial.real).toEqual([]);
+    const full = buildProviders(
+      loadConfig({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t", TWILIO_FROM: "+15005550006", PUBLIC_BASE_URL: "https://x.example" }),
+    );
+    expect(full.real).toEqual(["phone_call (Twilio)"]);
+    expect(full.webhooks.twilio).toEqual({ authToken: "t", publicBaseUrl: "https://x.example" });
+  });
+
+  it("turns on WhatsApp with a token and a phone number id, and the webhook only with the app secret", () => {
+    const sending = buildProviders(loadConfig({ WHATSAPP_ACCESS_TOKEN: "T", WHATSAPP_PHONE_NUMBER_ID: "1055" }));
+    expect(sending.real).toEqual(["whatsapp_message (WhatsApp Cloud API)"]);
+    expect(sending.webhooks.whatsapp).toBeUndefined();
+    expect(sending.whatsapp).toBeDefined();
+    const full = buildProviders(
+      loadConfig({ WHATSAPP_ACCESS_TOKEN: "T", WHATSAPP_PHONE_NUMBER_ID: "1055", WHATSAPP_APP_SECRET: "s", WHATSAPP_VERIFY_TOKEN: "verify-123" }),
+    );
+    expect(full.webhooks.whatsapp).toEqual({ appSecret: "s", verifyToken: "verify-123" });
+  });
+
+  it("treats empty settings as not set", () => {
+    expect(buildProviders(loadConfig({ TWILIO_ACCOUNT_SID: "", WHATSAPP_ACCESS_TOKEN: "" })).real).toEqual([]);
+  });
+});
+
+describe("seed phones", () => {
+  it("uses the given real numbers and keeps the fake one for the rest", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoData(repo, { maria: "+55 11 90000-0001", ana: "+55 11 90000-0003" });
+    expect((await repo.getCaregiver(DEMO_CAREGIVERS.maria))!.phone).toBe("+55 11 90000-0001");
+    expect((await repo.getCaregiver(DEMO_CAREGIVERS.pedro))!.phone).toBe("+55 00 00000-0002");
+  });
+});
