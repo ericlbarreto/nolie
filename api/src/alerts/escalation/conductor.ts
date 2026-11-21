@@ -197,7 +197,19 @@ export class EscalationConductor {
       return;
     }
 
-    // 3. Send.
+    // 3. A caregiver may have acted while this step was being claimed: never call or write after that.
+    const latest = await repo.getIncident(incident.id);
+    if (!latest || latest.status !== "escalating") {
+      await this.finishStep(
+        incident.id,
+        step.order,
+        { status: "skipped", detail: "Não enviado: alguém já respondeu ao incidente" },
+        this.now(),
+      );
+      return;
+    }
+
+    // 4. Send.
     const adapter = this.deps.adapters[step.channel];
     let result: { status: "sent" | "failed"; provider_ref?: string; detail?: string };
     if (!adapter) {
@@ -230,8 +242,11 @@ export class EscalationConductor {
     const stored = await updateIncidentWithRetry(this.deps.repo, incidentId, (current) => {
       const escalation = current.escalation;
       const target = escalation?.steps.find((s) => s.order === order);
-      if (!escalation || !target || current.status !== "escalating") return undefined;
-      if (target.status !== "sending") return undefined; // someone else (an ack) already settled it
+      if (!escalation || !target) return undefined;
+      if (target.status !== "sending") return undefined; // someone else already settled it
+      // The incident may have been acknowledged while the message or call was going out. The result
+      // is still recorded (a call was placed, and its id is needed), but nothing more is scheduled.
+      const stillEscalating = current.status === "escalating";
       const next = structuredClone(current);
       const nextEscalation = next.escalation!;
       const nextStep = nextEscalation.steps.find((s) => s.order === order)!;
@@ -249,7 +264,7 @@ export class EscalationConductor {
       } else {
         next.timeline.push(entry(at, "step_skipped", label, { order, channel: nextStep.channel }, nextStep.caregiver_id));
       }
-      this.schedule(nextEscalation, nextStep, result.status, at);
+      if (stillEscalating) this.schedule(nextEscalation, nextStep, result.status, at);
       return next;
     });
     if (stored) this.deps.publish(stored, at);
