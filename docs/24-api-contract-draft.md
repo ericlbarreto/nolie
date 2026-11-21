@@ -57,7 +57,9 @@ The server answers `{ "type": "ack", "id": ... }` for events that carry an `id`,
 
 **Continuous listening ("24/7") is Mateus's area** (`05-voice-and-listening.md`), not part of the fall clip. Eric's part is only this: **save the 30 seconds that follow the detection**, so the UI and the voice pipeline can fetch them. `pre_ms` stays at 0 (no audio from before the fall).
 
-## 3. Server → wristband (commands) *[Proposal; ⬜ not implemented]*
+## 3. Server → wristband (commands) *[✅ `show_message` and `ring` (P6); the rest is not planned]*
+
+Implemented in P6: the server sends `{ "type":"command", "id", "name", "args", "expires_at" }`, valid for 60 s, and the wristband answers `{ "type":"command_ack", "device_id", "id" }`. `ask_triage` was dropped: the wristband asks "Você está bem?" by itself when the alarm starts, so the question does not depend on the network. The table below is the original proposal.
 
 | Command | Fields | Use |
 |---|---|---|

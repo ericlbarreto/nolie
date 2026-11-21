@@ -4,7 +4,10 @@
 // New: every step is also SENT to the server (net.h, protocol.h) and the 30 s after an impact are
 // recorded and streamed (clip.h).
 //
-// Buttons: A (front) cancels the alarm; hold A for 1.5 s = SOS. B (right side) simulates a fall.
+// Stage 2 (triage): while the alarm counts down the screen asks "Voce esta bem?": A = "estou bem" (cancels),
+// B = "preciso de ajuda" (alerts the family at once). The server can show a short message (who was told) and
+// make the wristband beep.
+// Buttons in MONITOR: hold A for 1.5 s = SOS; B (right side) simulates a fall.
 // Optional: with ENABLE_SERIAL_SIM=1, the serial commands SIM_FALL and SIM_SOS do the same.
 
 #include <M5Unified.h>
@@ -30,6 +33,11 @@ static uint32_t seq = 0;
 static std::string incidentRef;  // id of the fall_detected event of the current fall
 static float impactG = 0;
 static char sentReason[12] = "";
+
+// A short message from the server (who was told, who answered), shown at the bottom of the screen for a while.
+static char visorText[64] = "";
+static uint32_t visorUntil = 0;
+static uint32_t lastVisorDraw = 0;
 
 static uint32_t lastBeep = 0;
 static uint32_t lastDraw = 0;
@@ -158,14 +166,16 @@ static void drawAlarm() {
   d.fillScreen(bg);
   d.setTextColor(TFT_WHITE, bg);
   d.setTextSize(2);
-  d.setCursor(4, 8);
-  d.println("QUEDA DETECTADA");
+  d.setCursor(4, 6);
+  d.println("Voce esta bem?");
   d.setTextSize(4);
-  d.setCursor(90, 50);
+  d.setCursor(90, 34);
   d.printf("%d", left);
   d.setTextSize(2);
-  d.setCursor(4, 105);
+  d.setCursor(4, 86);
   d.println("A: estou bem");
+  d.setCursor(4, 108);
+  d.println("B: preciso de ajuda");
 }
 
 static void drawSent() {
@@ -193,6 +203,33 @@ static void drawConfigBanner() {
   M5.Display.setTextColor(TFT_WHITE, TFT_RED);
   M5.Display.setCursor(0, 125);
   M5.Display.print("CONFIG ERR: server events off");
+}
+
+// ---- messages from the server ----------------------------------------------------------------
+
+static void handleCommand(const ServerCommand& c) {
+  if (c.name == "show_message") {
+    snprintf(visorText, sizeof(visorText), "%s", c.text.c_str());
+    visorUntil = millis() + (uint32_t)c.seconds * 1000;
+    lastVisorDraw = 0;
+  } else if (c.name == "ring") {
+    beep(2000, c.seconds * 1000);
+  }
+}
+
+// The bottom of the screen shows the server's message while it is fresh. The alarm screen clears the whole
+// display on its own, so this is drawn on the monitor and sent screens only. The font has no accents.
+static void drawServerMessage() {
+  if (millis() - lastVisorDraw < 500) return;
+  lastVisorDraw = millis();
+  auto& d = M5.Display;
+  const bool active = visorText[0] != '\0' && (int32_t)(visorUntil - millis()) > 0;
+  d.fillRect(0, 84, d.width(), 50, TFT_BLACK);
+  if (!active) return;
+  d.setTextSize(2);
+  d.setTextColor(TFT_CYAN, TFT_BLACK);
+  d.setCursor(0, 86);
+  d.print(visorText);
 }
 
 // ---- setup and loop ------------------------------------------------------------------------
@@ -270,6 +307,9 @@ void loop() {
   readSerialCommands();
 #endif
 
+  ServerCommand command;
+  while (serverOk && netPopCommand(&command)) handleCommand(command);
+
   switch (mode) {
     case Mode::MONITOR:
     case Mode::CHECKING: {
@@ -282,7 +322,10 @@ void loop() {
       if (mode == Mode::MONITOR) {
         if (M5.BtnA.pressedFor(SOS_HOLD_MS)) sendSos();
         else if (M5.BtnB.wasPressed()) simulateFall();
-        else drawMonitor(mag);
+        else {
+          drawMonitor(mag);
+          drawServerMessage();
+        }
       } else if (mode == Mode::CHECKING) {
         drawChecking();
       }
@@ -295,12 +338,18 @@ void loop() {
         beep(2200, 250);
       }
       drawAlarm();
-      if (M5.BtnA.wasPressed()) {
+      if (M5.BtnA.wasPressed()) {  // "estou bem"
         EventHeader h = nextHeader();
-        emit(h, jsonFallCancelled(h, incidentRef));
+        emit(h, jsonTriageAnswer(h, incidentRef, true));
         beep(1200, 150);
         detector.reset();
         setMode(Mode::MONITOR);
+      } else if (M5.BtnB.wasPressed()) {  // "preciso de ajuda": no need to wait for the countdown
+        EventHeader h = nextHeader();
+        emit(h, jsonTriageAnswer(h, incidentRef, false));
+        snprintf(sentReason, sizeof(sentReason), "PEDIU AJUDA");
+        beep(1500, 800);
+        setMode(Mode::SENT);
       } else if (now - modeSince >= CANCEL_MS) {
         EventHeader h = nextHeader();
         emit(h, jsonFallConfirmed(h, incidentRef, impactG));
@@ -312,6 +361,7 @@ void loop() {
 
     case Mode::SENT:
       drawSent();
+      drawServerMessage();
       if (M5.BtnA.wasPressed()) {
         detector.reset();
         setMode(Mode::MONITOR);

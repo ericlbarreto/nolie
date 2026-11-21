@@ -26,10 +26,19 @@ struct StreamItem {
   uint8_t data[kMaxItem];
 };
 
+// A server command, copied into fixed buffers so it can cross the FreeRTOS queue.
+struct CommandItem {
+  char id[48];
+  char name[16];
+  char text[64];
+  int seconds;
+};
+
 WebSocketsClient ws;
 Outbox outbox(32);
 SemaphoreHandle_t outboxLock;
 QueueHandle_t streamQueue;
+QueueHandle_t commandQueue;
 volatile bool connected = false;
 volatile uint32_t streamEpoch = 0;  // bumped on connect, disconnect and failed stream send; see netStreamEpoch()
 char authHeader[160];
@@ -59,7 +68,19 @@ void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
         outbox.ack(id);
         xSemaphoreGive(outboxLock);
       } else {
-        Serial.printf("ws: server said %s\n", message.c_str());
+        ServerCommand command;
+        if (parseCommand(message, &command)) {
+          const std::string ack = jsonCommandAck(DEVICE_ID, command.id);
+          if (!ack.empty()) ws.sendTXT(ack.c_str(), ack.size());  // "received", before the main loop shows it
+          CommandItem item = {};
+          snprintf(item.id, sizeof(item.id), "%s", command.id.c_str());
+          snprintf(item.name, sizeof(item.name), "%s", command.name.c_str());
+          snprintf(item.text, sizeof(item.text), "%s", command.text.c_str());
+          item.seconds = command.seconds;
+          xQueueSend(commandQueue, &item, 0);  // a full queue drops it: it is only a message for the screen
+        } else {
+          Serial.printf("ws: server said %s\n", message.c_str());
+        }
       }
       break;
     }
@@ -146,10 +167,21 @@ bool enqueueStream(bool isText, const uint8_t* data, size_t length) {
 void netBegin(const char*) {
   outboxLock = xSemaphoreCreateMutex();
   streamQueue = xQueueCreate(kStreamDepth, sizeof(StreamItem));
+  commandQueue = xQueueCreate(4, sizeof(CommandItem));
   xTaskCreatePinnedToCore(netTask, "net", 10240, nullptr, 1, nullptr, 0);
 }
 
 bool netConnected() { return connected; }
+
+bool netPopCommand(ServerCommand* out) {
+  CommandItem item;
+  if (!commandQueue || xQueueReceive(commandQueue, &item, 0) != pdTRUE) return false;
+  out->id = item.id;
+  out->name = item.name;
+  out->text = item.text;
+  out->seconds = item.seconds;
+  return true;
+}
 
 uint32_t netStreamEpoch() { return streamEpoch; }
 

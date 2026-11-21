@@ -6,6 +6,8 @@
 
 #include <string>
 
+#include "protocol.h"
+
 namespace nolie {
 
 /// Starts the network task. `boot_id` identifies this boot in event ids.
@@ -20,6 +22,10 @@ int netWifiRssi();
 /// Queues an event for delivery. It is resent until the server acknowledges `id`. Thread-safe.
 /// An empty `json` (a builder refused the message) is dropped and logged, never queued.
 void netEnqueueEvent(const std::string& id, const std::string& json, bool heartbeat);
+
+/// The next command from the server (a message to show, a ring), if one arrived. Called from the main loop.
+/// The network task has already confirmed it with `command_ack`.
+bool netPopCommand(ServerCommand* out);
 
 /// Counter that changes whenever the stream is cut: the socket connects or disconnects, or a send fails.
 /// The clip task compares it to the value it saw at audio_start and aborts the clip if it changed.
