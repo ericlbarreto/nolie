@@ -20,6 +20,7 @@ data/
 *.wav
 *.mp3
 *.mp4
+!web/public/video/*.mp4
 
 # OS and editor
 .DS_Store
