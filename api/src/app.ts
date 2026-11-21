@@ -5,6 +5,7 @@ import { EscalationConductor } from "./alerts/escalation/conductor.js";
 import { createSimulatedAdapters } from "./alerts/escalation/adapters/simulated.js";
 import type { AdapterRegistry } from "./alerts/escalation/types.js";
 import { IncidentService } from "./alerts/incident/service.js";
+import { CommandBus } from "./commands/command-bus.js";
 import { createLocator } from "./alerts/incident/location.js";
 import { InMemoryRepository } from "./db/memory.js";
 import type { Repository } from "./db/repository.js";
@@ -29,6 +30,7 @@ declare module "fastify" {
     repository: Repository;
     incidents: IncidentService;
     conductor: EscalationConductor;
+    commands: CommandBus;
   }
 }
 
@@ -65,6 +67,7 @@ export interface AppOptions {
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false });
   const bus = new EventBus();
+  const commands = new CommandBus({ clock: options.clock });
   const repository = options.repository ?? new InMemoryRepository();
   const clips = new ClipStore(options.clipsDir || undefined);
   const locations = new LocationStore();
@@ -90,6 +93,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   app.decorate("repository", repository);
   app.decorate("incidents", incidents);
   app.decorate("conductor", conductor);
+  app.decorate("commands", commands);
   app.addHook("onClose", async () => {
     conductor.stop();
   });
@@ -101,7 +105,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
 
   app.get("/health", async () => ({ status: "ok" }));
 
-  registerDeviceWs(app, bus, clips, incidents);
+  registerDeviceWs(app, bus, clips, incidents, commands);
   registerDashboardWs(app, bus);
   registerPhoneWs(app, bus);
   registerLocationRoutes(app, bus, locations, options.locationToken);
