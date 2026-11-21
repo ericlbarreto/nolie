@@ -9,13 +9,16 @@ Design: [`../specs/2026-11-19-fall-incident-system-design.md`](../specs/2026-11-
 | [P2](2026-11-19-p2-incident-core.md) | Event protocol, incident state machine, WebSocket, REST, fake wristband | P1 | no |
 | [P3](2026-11-19-p3-firmware-stage-1.md) | Wristband firmware: detector, outbox, link, 30 s clip | host tests: nothing; server cross-check and bench: P2 and P4 | on-device tasks only |
 | [P4](2026-11-19-p4-escalation.md) | Escalation conductor with simulated channels, dev reply route | P1, P2 | no |
+| [P5](2026-11-21-p5-incident-location.md) | The incident records where the person is; the family's messages say so | P1 to P4, P7 | no |
+| [P8](2026-11-21-p8-dashboard-reads-and-policy.md) | Dashboard reads: overview, day timeline, read and change the escalation policy | P5 | no |
+| [P6](2026-11-21-p6-triage-and-wristband-messages.md) | "Voce esta bem?" on the wristband, messages to it, and the voice hook (advisory triage) | P5, P8; Tasks 5 and 6 need the wristband | tasks 5 (compile) and 6 |
 | [P7](2026-11-21-p7-real-channels.md) | Real phone call (Twilio), real WhatsApp message (Cloud API), symptom alert and weekly summary | P1, P2, P4; Task 8 needs Twilio and Meta accounts | no |
 
 ## Order
 
 ```
 S0 (anytime, independent)
-P1 -> P2 -> P4 -> P7
+P1 -> P2 -> P4 -> P7 -> P5 -> P8 -> P6
 P3 (host tests anytime; the server checks need P2/P4)
 ```
 
@@ -23,4 +26,4 @@ Suggested sequence: P1, P2, P4 on the API side while S0 and P3 are done with the
 
 ## Not detailed yet
 
-P5 (clip playback and incident feed for the UI) and P6 (commands to the wristband, triage screen) exist only as outlines in the spec, section 12. P7 is detailed above (it grew from "real WhatsApp message" to the real call and the family notifications). They are detailed after P1 to P4 are green.
+Everything in the spec's work packages is detailed above. P5, P6 and P8 were scoped with Eric: no pairing, no login, no caregiver CRUD, a 20 s answer window. P7 grew from "real WhatsApp message" to the real call and the family notifications. They are detailed after P1 to P4 are green.
