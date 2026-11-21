@@ -63,6 +63,15 @@ export const incidentViewSchema = z.object({
       .optional(),
   }),
   clip: z.object({ clip_id: z.string(), seconds: z.number(), url: z.string(), received_at: iso }).optional(),
+  /** What the voice side made of the clip: advisory, "Triagem, não diagnóstico". */
+  triage: z
+    .object({
+      verdict: z.enum(["ok", "needs_help", "no_response", "unclear"]),
+      transcript: z.string().optional(),
+      explanation: z.string().optional(),
+      at: iso,
+    })
+    .optional(),
   location: z
     .object({
       source: z.enum(["phone", "registered"]),

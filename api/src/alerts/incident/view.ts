@@ -27,6 +27,7 @@ export function toIncidentView(incident: Incident, clipUrl: (clipId: string) => 
           received_at: iso(incident.clip.received_at),
         }
       : undefined,
+    triage: incident.triage ? { ...incident.triage, at: iso(incident.triage.at) } : undefined,
     location: incident.location
       ? { ...incident.location, captured_at: iso(incident.location.captured_at) }
       : undefined,

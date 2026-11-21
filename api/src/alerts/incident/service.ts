@@ -189,9 +189,10 @@ export class IncidentService {
     }
   }
 
-  async attachClip(clip: ClipRef): Promise<void> {
+  /** Attaches the clip to its incident and returns that incident (or nothing if there is none). */
+  async attachClip(clip: ClipRef): Promise<Incident | undefined> {
     const target = await this.findTarget({ device_id: clip.device_id, incident_ref: clip.incident_ref });
-    if (!target) return;
+    if (!target) return undefined;
     const now = this.now();
     const stored = await updateIncidentWithRetry(this.deps.repo, target.id, (current) => {
       const next = structuredClone(current);
@@ -207,6 +208,7 @@ export class IncidentService {
       return next;
     });
     if (stored) this.publishIncident(stored, now);
+    return stored;
   }
 
   async caregiverAction(incidentId: string, action: CaregiverAction): Promise<ActionOutcome> {

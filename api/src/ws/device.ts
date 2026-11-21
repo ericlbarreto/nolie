@@ -3,6 +3,7 @@ import type { RawData } from "ws";
 import { deviceMessageSchema, type AudioStart } from "@nolie/shared";
 import type { IncidentService } from "../alerts/incident/service.js";
 import type { CommandBus } from "../commands/command-bus.js";
+import type { TriageService } from "../triage/service.js";
 import type { EventBus } from "../services/bus.js";
 import { ClipStore, MAX_CLIP_BYTES, clipSeconds } from "../services/clips.js";
 
@@ -33,6 +34,7 @@ export function registerDeviceWs(
   clips: ClipStore,
   incidents: IncidentService,
   commands: CommandBus,
+  triage?: TriageService,
 ): void {
   app.get("/ws/device", { websocket: true }, (socket) => {
     let active: ActiveClip | undefined;
@@ -119,13 +121,15 @@ export function registerDeviceWs(
             bytes: clip.pcm.length,
           },
         });
-        await incidents.attachClip({
+        const attached = await incidents.attachClip({
           clip_id: clip.clip_id,
           device_id: clip.device_id,
           incident_ref: clip.incident_ref,
           seconds: clipSeconds(clip),
         });
         send({ type: "ack", id: clip.clip_id });
+        // Listening to the clip can take long: the wristband already has its ack.
+        if (attached) void triage?.onClip(attached.id, clip).catch(() => undefined);
         return;
       }
 

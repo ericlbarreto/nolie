@@ -7,6 +7,8 @@ import type { AdapterRegistry } from "./alerts/escalation/types.js";
 import { IncidentService } from "./alerts/incident/service.js";
 import { CommandBus } from "./commands/command-bus.js";
 import { VisorNotifier } from "./commands/visor.js";
+import type { TriageClassifier } from "./triage/classifier.js";
+import { TriageService } from "./triage/service.js";
 import { createLocator } from "./alerts/incident/location.js";
 import { InMemoryRepository } from "./db/memory.js";
 import type { Repository } from "./db/repository.js";
@@ -56,6 +58,8 @@ export interface AppOptions {
   startConductor?: boolean;
   /** Registers the development-only routes. */
   devEndpoints?: boolean;
+  /** Listens to the clip of each incident (the hook for the voice work). Without one there is no triage. */
+  classifier?: TriageClassifier;
   /** Provider webhooks (Twilio, WhatsApp). Each one is registered only when its settings are given. */
   webhooks?: WebhookOptions;
   /** Sends symptom alerts and weekly summaries. Needs `internalToken` as well. */
@@ -91,6 +95,15 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     timeScale: options.escalationTimeScale,
     logger: { warn: (message) => app.log.warn(message), error: (message) => app.log.error(message) },
   });
+  const triage = options.classifier
+    ? new TriageService({
+        repo: repository,
+        classifier: options.classifier,
+        publish: (incident, now) => incidents.publishIncident(incident, now),
+        clock: options.clock,
+        logger: { warn: (message) => app.log.warn(message) },
+      })
+    : undefined;
   app.decorate("repository", repository);
   app.decorate("incidents", incidents);
   app.decorate("conductor", conductor);
@@ -108,7 +121,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
 
   app.get("/health", async () => ({ status: "ok" }));
 
-  registerDeviceWs(app, bus, clips, incidents, commands);
+  registerDeviceWs(app, bus, clips, incidents, commands, triage);
   registerDashboardWs(app, bus);
   registerPhoneWs(app, bus);
   registerLocationRoutes(app, bus, locations, options.locationToken);

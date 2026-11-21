@@ -88,7 +88,7 @@ describe("wristband ack contract", () => {
   it("acks a clip only after attachClip has completed", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    const spy = vi.spyOn(app.incidents, "attachClip").mockImplementation(() => gate);
+    const spy = vi.spyOn(app.incidents, "attachClip").mockImplementation(() => gate.then(() => undefined));
 
     const pcm = Buffer.alloc(3200);
     device.send(

@@ -40,6 +40,7 @@ export type TimelineKind =
   | "confirmed"
   | "sos"
   | "clip_attached"
+  | "triage"
   | "repeat"
   | "escalation_started"
   | "step_sent"
@@ -80,6 +81,16 @@ export interface IncidentClip {
   clip_id: string;
   seconds: number;
   received_at: Date;
+}
+
+export type TriageVerdict = "ok" | "needs_help" | "no_response" | "unclear";
+
+/** What the voice side made of the clip. Advisory: it never changes the status. */
+export interface IncidentTriage {
+  verdict: TriageVerdict;
+  transcript?: string;
+  explanation?: string;
+  at: Date;
 }
 
 export interface IncidentLocation {
@@ -134,6 +145,7 @@ export interface Incident {
   note?: string;
   sensor_trace: SensorTrace;
   clip?: IncidentClip;
+  triage?: IncidentTriage;
   location?: IncidentLocation;
   repeats: { at: Date; impact_g?: number }[];
   timeline: TimelineEntry[];
