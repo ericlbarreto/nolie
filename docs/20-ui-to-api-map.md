@@ -1,6 +1,6 @@
 # 20. UI to API map
 
-> Status: **[Verified]** against the Paper file as read on 2026-11-18 (the file is view-only public; the screens are in Brazilian Portuguese and marked "Dados sintéticos"). The API side is a **[Proposal]**. Last updated: 2026-11-18.
+> Status: **[Verified]** against the Paper file as read on 2026-11-18 (the file is view-only public; the screens are in Brazilian Portuguese and marked "Dados sintéticos"). The API side is a **[Proposal]**. Last updated: 2026-11-21.
 > Source: the Paper file linked in `17-ui-references.md`. The two Claude documents mentioned there were not readable.
 
 ## What the UI shows (inventory)
@@ -24,7 +24,7 @@ The UI is the primary description of the product flow. Screens (page "Telas" in 
 4. **Escalation until someone answers**: WhatsApp to the first caregiver (with where the person is) → if no reply in **2 minutes**, an **AI phone call** to the next → then guidance to call the **SAMU 192**.
 5. **Resolution**: a caregiver marks *Falso alarme* or *Marcar como resolvido* (for example "Maria confirmed on site that he is fine").
 
-Outside incidents, the UI has the person tap the wristband and **talk** ("o remédio tá acabando"), and the **agent** notes it, notifies the family, creates a **task** and suggests nearby pharmacies. **Push-to-talk was dropped on 2026-11-18 (D10)**; where the messages ("recados") come from is now **open** (Mateus, `05-voice-and-listening.md`).
+Outside incidents, the UI has the person tap the wristband and **talk** ("o remédio tá acabando"), and the **agent** notes it, notifies the family, creates a **task** and suggests nearby pharmacies. **Push-to-talk was dropped on 2026-11-18 (D10)**. **Update 2026-11-21 (D13): the wristband listens all the time**, so the messages ("recados") come from continuous listening; how is Q21 (Mateus, `05-voice-and-listening.md`).
 
 ## Screen → data → API
 
@@ -32,7 +32,7 @@ All paths are **[Proposal]**. WebSocket messages use the endpoints in `19-api-de
 
 | Screen | Needs | API |
 |---|---|---|
-| **Entrada / QR** | In the UI: a QR that opens the virtual wristband on a phone. **Not planned** (D8). A pairing flow is still needed to link the **real wristband** to a person | `POST /api/devices/pair { code }` *[Proposal]* |
+| **Entrada / QR** | A QR that opens the virtual wristband on a phone: **planned again for the jury (D12)**. A pairing flow is still needed to link the **real wristband** to a person | `POST /api/devices/pair { code }` *[Proposal]* |
 | **Painel** (header) | Person name, age, wristband online, battery | `GET /api/persons/:id/overview`; live via `/ws/dashboard` (`heartbeat`, `device_status`) |
 | **Painel: active alert card** | Active incident: time, room, "did not answer", escalation steps with status, *Ver detalhes*, *Falso alarme* | `GET /api/persons/:id/incidents?status=open`; `POST /api/incidents/:id/false-alarm`; live `incident_updated` |
 | **Painel: "O dia do Seu José"** | A timeline mixing incidents, near-falls, messages and routine events | `GET /api/persons/:id/timeline?date=` |
@@ -56,7 +56,7 @@ All paths are **[Proposal]**. WebSocket messages use the endpoints in `19-api-de
 |---|---|---|
 | Devices, incidents, escalation, triage trigger, wristband commands | **Eric** | `21-accounts-caregivers-incidents.md`, `22-fall-and-incident-plan.md` |
 | Messages ("recados"), triage speech-to-text and classification, agent, insights, conversations, doctor summary | **Mateus** | Needs audio from Eric's wristband flow |
-| Every screen above | **Roberto** | Builds from fixtures matching these shapes |
+| Every screen above | **Robério** | Builds from fixtures matching these shapes |
 | Auth, accounts, members, pairing | **[Open]** | Not assigned in `14-work-split.md`; propose Eric for pairing and devices, and one person for auth |
 
 ## Where the UI and the current work do not match
@@ -71,5 +71,5 @@ These must be resolved by the team. Each is also recorded in `11-decisions.md`.
 6. **Room names ("sala", "cozinha", "banheiro").** The UI shows the room of a fall and of near-falls. That needs room location (`08-location.md`) or a static/simulated room for the demo.
 7. **Near-fall ("quase-queda") and routine ("saiu da cama").** **Near-falls were dropped (D10).** "Left the bed on time" was never designed or tested and stays **Nice / open** (Q20).
 8. **"Agente deixou a detecção de queda mais sensível hoje".** The UI has the agent changing the fall sensitivity. That is a safety-relevant change made by an AI; it needs limits and a log (`22-fall-and-incident-plan.md`).
-9. **Listening mode.** The UI shows push-to-talk and a 15 s clip after a fall. **Eric dropped push-to-talk and asked for 30 s recorded from the detection (D10, D11)**; what "24/7" means is Q21. The audio protocol is in `24-api-contract-draft.md`.
-10. **Phone as wristband.** The UI includes a *virtual wristband* in a phone browser ("Testar no celular" and the *Pulseira* states). **The team decided to use the real wristband** (D8 in `11-decisions.md`), so this part of the UI is **not planned**. The *Visor* screens (the real 135 x 240 display) are the ones to build. Location from a phone, if wanted, comes from a different path (`23-phone-connection.md`).
+9. **Listening mode.** *(Update 2026-11-21, D13: always listening, no push-to-talk; the Paper wristband screens must be redrawn.)* The UI shows push-to-talk and a 15 s clip after a fall. **Eric dropped push-to-talk and asked for 30 s recorded from the detection (D10, D11)**; what "24/7" means is Q21. The audio protocol is in `24-api-contract-draft.md`.
+10. **Phone as wristband.** *(Update 2026-11-21, D12: the jury tests with the virtual wristband; this item is reversed. Detail in `26-features-and-frontend.md`.)* The UI includes a *virtual wristband* in a phone browser ("Testar no celular" and the *Pulseira* states). **The team decided to use the real wristband** (D8 in `11-decisions.md`), so this part of the UI is **not planned**. The *Visor* screens (the real 135 x 240 display) are the ones to build. Location from a phone, if wanted, comes from a different path (`23-phone-connection.md`).

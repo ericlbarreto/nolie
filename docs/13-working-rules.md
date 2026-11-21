@@ -30,7 +30,7 @@ Each folder has one owner (`14-work-split.md`). **Edit only your folders.** If y
 ## Data rules
 
 - Only **fictional or team-member data** in tests and demos. No real elderly person's data without written consent (`10-privacy-lgpd-security.md`).
-- Simulated data always carries a visible "simulated data" badge.
+- Only synthetic data; the UI footer says so ("Dados sintéticos. Não substitui o 192.", D14).
 
 ## Testing and demo discipline
 

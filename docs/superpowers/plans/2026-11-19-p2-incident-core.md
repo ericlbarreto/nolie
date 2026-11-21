@@ -2288,7 +2288,7 @@ git commit -m "feat(api): incident routes and wristband events handled by the in
 
 **Interfaces:**
 Consumes: the running server (Task 4).
-Produces: `class FakeWristband` with `connect()`, `close()`, `send(fields, id?)`, `heartbeat(battery?)`, `sendClip({ seconds, incidentRef? })`, `fall("confirmed" | "cancelled" | "dismissed", { clipSeconds? })`, `sos()`; and the script `pnpm --filter @nolie/api fake <scenario>`. Roberto and Mateus use it to build without hardware.
+Produces: `class FakeWristband` with `connect()`, `close()`, `send(fields, id?)`, `heartbeat(battery?)`, `sendClip({ seconds, incidentRef? })`, `fall("confirmed" | "cancelled" | "dismissed", { clipSeconds? })`, `sos()`; and the script `pnpm --filter @nolie/api fake <scenario>`. Robério and Mateus use it to build without hardware.
 
 - [ ] **Step 1: Create `api/test/incident-flow.test.ts`**
 

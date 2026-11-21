@@ -4,7 +4,7 @@
 
 ## Decision that shapes this document
 
-**The demo uses the real wristband** (`11-decisions.md`, D8). The "virtual wristband in a phone browser" drawn in the Paper UI is **not planned**. Location is **nice to have**; the stage demo can work without it (D6). If we want it, we want a **quick win**. The iPhone Shortcut is only an **example** of a quick win (Eric), not a requirement.
+**Update 2026-11-21 (D12): the jury tests with a virtual wristband in the phone browser**; the real wristband is for the video and the final. The text below predates that decision. **The demo uses the real wristband** (`11-decisions.md`, D8). The "virtual wristband in a phone browser" drawn in the Paper UI is **not planned**. Location is **nice to have**; the stage demo can work without it (D6). If we want it, we want a **quick win**. The iPhone Shortcut is only an **example** of a quick win (Eric), not a requirement.
 
 ## Two different needs
 

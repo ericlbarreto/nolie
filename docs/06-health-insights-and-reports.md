@@ -1,6 +1,6 @@
 # 06. Health insights and reports
 
-> Status: **[Proposal]** from the team conversation. Nothing built yet. Last updated: 2026-11-18. Owner: Mateus (extraction) and Roberto (display).
+> Status: **[Proposal]** from the team conversation. Nothing built yet. Last updated: 2026-11-18. Owner: Mateus (extraction) and Robério (display).
 
 ## The idea (from the team conversation)
 

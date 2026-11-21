@@ -39,7 +39,7 @@ Wristband firmware (firmware/wristband)                  Server (api/)
 └───────────────────────────────┘                       │ db/ (Repository: Mongo + in-memory twin)  │
                                                         └───────────────┬───────────────────────────┘
                                          /ws/dashboard (incident_updated, device_status)
-                                         REST /api/... (ack, resolve, reads)   ──►  Roberto's web
+                                         REST /api/... (ack, resolve, reads)   ──►  Robério's web
                                          /api/clips/... (audio)                ──►  web and Mateus
 ```
 
@@ -214,7 +214,7 @@ Detection runs on the default core; `net` and `clip` run in a separate FreeRTOS 
 
 A compile-time option `ENABLE_SERIAL_SIM` adds a serial command `SIM_FALL` that triggers the same path as button B. A script on the Mac sends it over USB and checks that the incident appears on the server.
 
-## 10. API surface (Roberto's contract)
+## 10. API surface (Robério's contract)
 
 | Method and path | Purpose | Auth |
 |---|---|---|
@@ -238,7 +238,7 @@ Existing endpoints (`/ws/device`, location, clips) keep working. Audio clips and
 | State machine | Table-driven unit tests of `applyDeviceEvent`: every event in every state, duplicates, repeats, final states, unknown incident. |
 | Repository | A shared contract suite run against the **in-memory twin** always, and against **MongoDB** when `MONGODB_URI` is set. |
 | Conductor | The clock and the tick are injected; "two minutes passed" is a test with no waiting. Covers success, failure, consent skip, ack stopping the chain, restart in the middle. |
-| Fake wristband | `api/tools/fake-wristband.ts` plays scenarios over `/ws/device`: confirmed, cancelled, dismissed, SOS, reconnect with duplicates, a clip with a synthetic tone. Used by tests and by Roberto and Mateus to build without hardware. |
+| Fake wristband | `api/tools/fake-wristband.ts` plays scenarios over `/ws/device`: confirmed, cancelled, dismissed, SOS, reconnect with duplicates, a clip with a synthetic tone. Used by tests and by Robério and Mateus to build without hardware. |
 | Detector regression | **The raw calibration recording was not kept** (it lived in a temporary folder and was lost), so a replay of it is not possible now. Instead the detector is a pure class with **host tests on synthetic scenarios** (strong impact, free fall + medium impact, a 6.9 g tap, a short free fall, the exact threshold edges, vigorous vs gentle movement afterwards, a second impact while checking, monitoring again). A replay of a real session returns as a later task, after a new session is recorded with the recorder sketch (`pulseira-queda/recorder`). |
 | Message contract | A **golden file** of the messages the firmware builds (`firmware/wristband/test/golden/events.jsonl`): the firmware's host test checks the builder against it, and an API test feeds the same lines to the server's schemas. |
 | Bench | `SIM_FALL` over serial, then check the incident on the server. |
@@ -259,7 +259,7 @@ Each becomes its own implementation plan (`docs/superpowers/plans/`).
 | **P7** | Real WhatsApp message adapter, webhook, consent | M | Should, needs a Meta account |
 | P8+ | Real call stage; caregiver CRUD and login; `set_thresholds` with limits; more detection data | | Later |
 
-Order: S0, then P1 and P2 and P3 in parallel (the current server already receives events and clips, so P3 can start before P2 is done), then P4. **Cut line for 1 to 2 weeks: S0 and P1 to P4.** P5 to P7 only if there is time. Handoffs: Roberto gets the `incident_updated` shape and the fake wristband after P2; Mateus gets clips with `incident_ref` and a `TriageClassifier` interface (stage 2).
+Order: S0, then P1 and P2 and P3 in parallel (the current server already receives events and clips, so P3 can start before P2 is done), then P4. **Cut line for 1 to 2 weeks: S0 and P1 to P4.** P5 to P7 only if there is time. Handoffs: Robério gets the `incident_updated` shape and the fake wristband after P2; Mateus gets clips with `incident_ref` and a `TriageClassifier` interface (stage 2).
 
 **Server-to-wristband commands** (`ring`, `show_message`, `ask_triage`, the command queue with its 60 s expiry) belong to **P6**, with the triage screen; the first plans do not need them.
 

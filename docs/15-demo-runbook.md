@@ -46,5 +46,5 @@ The presenter wears the wristband on stage and falls (simulated). The audience s
 
 ## Open
 
-- **[Open]** Venue, date and time, and the available network (Q1 in `11-decisions.md`).
+- Dates (D16): submission 30 Nov, 23h59; final on 12 Dec in São Paulo; venue and times come by email to finalists. **[Open]** the available network.
 - **[Open]** Whether the dashboard should play an alert sound.
