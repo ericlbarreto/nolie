@@ -15,6 +15,8 @@ import { registerClipRoutes } from "./routes/clips.js";
 import { registerIncidentRoutes } from "./routes/incidents.js";
 import { registerDevRoutes } from "./routes/dev.js";
 import { registerWebhookRoutes, type WebhookOptions } from "./routes/webhooks.js";
+import { registerNotificationRoutes } from "./routes/notifications.js";
+import type { Notifier } from "./notifications/notifier.js";
 import { registerDeviceWs } from "./ws/device.js";
 import { registerDashboardWs } from "./ws/dashboard.js";
 import { registerPhoneWs } from "./ws/phone.js";
@@ -50,6 +52,10 @@ export interface AppOptions {
   devEndpoints?: boolean;
   /** Provider webhooks (Twilio, WhatsApp). Each one is registered only when its settings are given. */
   webhooks?: WebhookOptions;
+  /** Sends symptom alerts and weekly summaries. Needs `internalToken` as well. */
+  notifier?: Notifier;
+  /** Secret for the internal notification routes. */
+  internalToken?: string;
 }
 
 /** Builds the server without starting it (tests start it on a free port). */
@@ -98,6 +104,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   registerIncidentRoutes(app, incidents, { demoToken: options.demoToken, clock: options.clock });
   if (options.devEndpoints) registerDevRoutes(app, conductor, incidents);
   if (options.webhooks) registerWebhookRoutes(app, conductor, incidents, options.webhooks);
+  if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
 
   return app;
 }
