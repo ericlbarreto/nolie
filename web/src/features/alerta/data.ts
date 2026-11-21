@@ -1,0 +1,232 @@
+/**
+ * Fixture for "Detalhe do alerta". Shaped as the server's IncidentView
+ * (shared/src/incident.ts) so the screen can switch to the real API later.
+ * Seu José, Maria, Pedro and Ana are fictional; all data is synthetic.
+ */
+import type { IncidentView } from "@nolie/shared";
+
+type Resolution = NonNullable<IncidentView["resolution"]>;
+
+const day = "2026-11-21";
+/** Fixture times are São Paulo local (UTC−03:00). */
+const at = (hms: string) => `${day}T${hms}.000-03:00`;
+
+export const caregiverNames: Record<string, string> = {
+  cg_maria: "Maria",
+  cg_pedro: "Pedro",
+  cg_ana: "Ana",
+};
+
+/** Triage clip length (D11). */
+export const CLIP_SECONDS = 30;
+
+const base: IncidentView = {
+  id: "inc_demo_1432",
+  person_id: "person_seu_jose",
+  device_id: "dev_pulseira_01",
+  type: "fall",
+  status: "escalating",
+  opened_at: at("14:32:07"),
+  updated_at: at("14:35:40"),
+  sensor_trace: {
+    thresholds_version: "d9-2026-11",
+    trigger: "free_fall_impact",
+    // Calibrated detector (D9): impact ≥ 7.5 g, or ≥ 5 g after free fall.
+    impact_g: 8.9,
+    free_fall_ms: 520,
+    checked: { mad_g: 0.04, gyro_median_dps: 1.8, calm: true },
+  },
+  clip: {
+    clip_id: "clip_demo_1432",
+    seconds: CLIP_SECONDS,
+    url: "",
+    received_at: at("14:32:44"),
+  },
+  location: { source: "registered", room: "Sala", captured_at: at("14:32:07"), age_s_at_open: 0 },
+  repeats: [],
+  timeline: [
+    { at: at("14:32:07"), kind: "detected", actor: "device" },
+    {
+      at: at("14:32:12"),
+      kind: "triage_prompt",
+      actor: "device",
+      text: 'Pulseira perguntou "Você está bem?"',
+      data: {
+        transcript: '[gemido] … [silêncio] … "ai…" [silêncio]',
+        verdict: "no_response",
+        reading:
+          "A IA ouviu um gemido e nenhuma frase. Por isso tratou como sem resposta e começou a avisar a família.",
+      },
+    },
+  ],
+  escalation: {
+    started_at: at("14:33:00"),
+    next_due_at: at("14:37:00"),
+    samu_guidance_at: at("14:37:00"),
+    steps: [
+      {
+        order: 1,
+        caregiver_id: "cg_maria",
+        channel: "whatsapp_message",
+        wait_s: 120,
+        status: "delivered",
+        sent_at: at("14:33:00"),
+        detail: "Entregue, não lido em 2 min",
+      },
+      {
+        order: 2,
+        caregiver_id: "cg_pedro",
+        channel: "phone_call",
+        wait_s: 120,
+        status: "sending",
+        sent_at: at("14:35:00"),
+        detail: "Chamando há 40 s, ligação com IA",
+      },
+    ],
+  },
+};
+
+export function getIncident(state: "active" | "resolved", resolution: Resolution = "ok_confirmed"): IncidentView {
+  if (state === "active") return base;
+  const falseAlarm = resolution === "false_alarm";
+  const steps = base.escalation!.steps.map((s) =>
+    s.caregiver_id === "cg_pedro"
+      ? falseAlarm
+        ? { ...s, status: "skipped" as const, detail: "Encerrada antes de ele atender" }
+        : { ...s, status: "answered" as const, detail: "Disse que a Maria já estava a caminho" }
+      : s,
+  );
+  return {
+    ...base,
+    status: falseAlarm ? "dismissed" : "resolved",
+    updated_at: at("14:41:00"),
+    closed_at: at("14:41:00"),
+    resolution,
+    resolved_by: "cg_maria",
+    note: falseAlarm ? undefined : "Ele escorregou, já está sentado e bem.",
+    escalation: { ...base.escalation!, next_due_at: undefined, samu_guidance_at: undefined, steps },
+  };
+}
+
+/** "14h32" in São Paulo time. */
+export function hhmm(iso: string): string {
+  const parts = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date(iso));
+  const h = parts.find((p) => p.type === "hour")?.value ?? "00";
+  const m = parts.find((p) => p.type === "minute")?.value ?? "00";
+  return `${h}h${m}`;
+}
+
+export type RowState = "done" | "current" | "upcoming" | "resolved";
+export interface EscalationRow {
+  id: string;
+  time: string;
+  title: string;
+  detail: string;
+  state: RowState;
+}
+
+const channelTitle: Record<string, (name: string, status: string) => string> = {
+  whatsapp_message: (n) => `WhatsApp para a ${n}`,
+  whatsapp_call: (n, s) => (s === "answered" ? `${n} atendeu no WhatsApp` : `Ligando no WhatsApp para ${n}`),
+  phone_call: (n, s) =>
+    s === "answered" ? `${n} atendeu a ligação` : s === "skipped" ? `Ligação para o ${n} encerrada` : `Ligando para o ${n}`,
+};
+
+/** The "Quem já foi avisado" list, derived from the incident. */
+export function escalationRows(inc: IncidentView): EscalationRow[] {
+  const rows: EscalationRow[] = [];
+  const prompt = inc.timeline.find((t) => t.kind === "triage_prompt");
+  if (prompt) {
+    rows.push({
+      id: "triage",
+      time: hhmm(prompt.at),
+      title: prompt.text ?? "",
+      detail: "Sem resposta em 30 s",
+      state: "done",
+    });
+  }
+  for (const s of inc.escalation?.steps ?? []) {
+    const name = caregiverNames[s.caregiver_id] ?? "família";
+    const live = s.status === "pending" || s.status === "sending";
+    rows.push({
+      id: `step-${s.order}`,
+      time: s.sent_at ? hhmm(s.sent_at) : "",
+      title: channelTitle[s.channel]!(name, s.status),
+      detail: s.detail ?? "",
+      state: live ? "current" : "done",
+    });
+  }
+  if (inc.escalation?.samu_guidance_at && !inc.closed_at) {
+    rows.push({
+      id: "samu",
+      time: hhmm(inc.escalation.samu_guidance_at),
+      title: "Orientar ligar para o SAMU 192",
+      detail: "Se ninguém confirmar até lá",
+      state: "upcoming",
+    });
+  }
+  if (inc.closed_at) {
+    const who = caregiverNames[inc.resolved_by ?? ""] ?? "Família";
+    const falseAlarm = inc.resolution === "false_alarm";
+    rows.push({
+      id: "resolution",
+      time: hhmm(inc.closed_at),
+      title: falseAlarm ? `${who} marcou como falso alarme` : `${who} confirmou no local`,
+      detail: falseAlarm ? "Ninguém precisou ir até lá" : `"${inc.note ?? ""}"`,
+      state: "resolved",
+    });
+  }
+  return rows;
+}
+
+/** Header subtitle after the place. */
+export function resolvedSummary(inc: IncidentView): string {
+  const who = caregiverNames[inc.resolved_by ?? ""] ?? "A família";
+  return inc.resolution === "false_alarm"
+    ? `${who} marcou como falso alarme`
+    : `${who} confirmou no local que ele está bem`;
+}
+
+/* ---------- Motion chart ---------- */
+
+/** Window shown in the chart: 14h31min58s to 14h32min20s (22 s). */
+export const traceWindow = { start: at("14:31:58"), ms: 22_000 };
+
+/**
+ * Synthetic acceleration magnitude, [ms from window start, g].
+ * Walking (≈1 g), free fall (→0 g), impact spike (8,9 g), then stillness.
+ */
+export const traceSamples: ReadonlyArray<readonly [number, number]> = [
+  [0, 1.0], [289, 1.34], [579, 0.87], [1013, 1.47], [1447, 0.82], [2026, 1.2], [2605, 0.92],
+  [3184, 1.61], [3763, 0.87], [4342, 1.2], [4921, 0.95], [5500, 1.41], [5992, 1.0], [6224, 0.47],
+  [6513, 0.08], [6803, 0.03], [6976, 0.13], [7121, 7.41], [7237, 8.9], [7411, 3.36], [7584, 0.61],
+  [7758, 2.01], [7989, 0.87], [8221, 1.2], [8539, 0.97], [9263, 1.07], [10421, 0.97], [11579, 1.07],
+  [12737, 0.97], [13895, 1.07], [15053, 0.97], [16211, 1.07], [17368, 0.97], [18526, 1.07],
+  [19684, 0.97], [20842, 1.07], [22000, 1.0],
+];
+
+/** Phases shaded behind the line, in ms from window start. */
+export const tracePhases = {
+  freeFall: [5992, 6995] as const,
+  impact: [6995, 7671] as const,
+  still: [7989, 22000] as const,
+};
+
+/** Axis labels as in the design. */
+export const traceTicks = [
+  { ms: 0, label: "14h31:58" },
+  { ms: 6_224, label: "14h32:05" },
+  { ms: 22_000, label: "14h32:20" },
+];
+
+export const traceRangeLabel = "14h31min58s a 14h32min20s";
+
+/** "8,9 g" */
+export function formatG(g: number): string {
+  return `${g.toFixed(1).replace(".", ",")} g`;
+}

@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+/* Design tokens from the Paper file "Nolie", page "Tokens + Marca". */
+@theme {
+  --color-bg: #ffffff;
+  --color-paper: #f8f6fb;
+  --color-ink: #1d1729;
+  --color-ink-muted: #5a5466;
+  --color-rule: #e6e2ec;
+  --color-on-primary: #ffffff;
+  --color-primary: #b79cf0;
+  --color-primary-soft: #efeaf8;
+  --color-primary-strong: #4a2c82;
+  --color-urgent: #c4281c;
+  --color-urgent-soft: #fdedeb;
+  --color-resolved: #2f7d4f;
+  --color-resolved-soft: #eef6f0;
+  --color-pending: #8a5200;
+  --color-pending-soft: #fff6e5;
+
+  --font-sans: "Onest", system-ui, sans-serif;
+  --font-display: "Onest", system-ui, sans-serif;
+
+  --text-xs: 13px;
+  --text-sm: 15px;
+  --text-base: 17px;
+  --text-lg: 22px;
+  --text-xl: 28px;
+  --text-2xl: 32px;
+  --text-3xl: 40px;
+  --text-4xl: 56px;
+  --text-display: 72px;
+
+  --tracking-tight: -0.03em;
+  --leading-display: 1.04;
+  --leading-tight: 1.15;
+  --leading-normal: 1.45;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --breakpoint-sm: 390px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1440px;
+
+  --spacing-touch: 48px;
+  --spacing-touch-elder: 64px;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+::selection {
+  background: var(--color-primary-soft);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary-strong);
+  outline-offset: 2px;
+}
+
+/* Live status dot: a soft ring that breathes. */
+@keyframes nolie-ping {
+  0% { transform: scale(1); opacity: 0.55; }
+  80%, 100% { transform: scale(2.6); opacity: 0; }
+}
+.dot-ping::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: currentColor;
+  animation: nolie-ping 1.8s var(--ease-out-soft) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
