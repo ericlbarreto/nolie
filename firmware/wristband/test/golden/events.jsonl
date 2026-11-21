@@ -7,3 +7,6 @@
 {"type":"audio_start","device_id":"wristband-001","clip_id":"clp_k7f3_1","incident_ref":"k7f3-1","sample_rate":16000,"bits":16,"channels":1,"pre_ms":0,"post_ms":30000}
 {"type":"audio_end","clip_id":"clp_k7f3_1","bytes":960000}
 {"type":"fall_detected","id":"k7f3-1","device_id":"wristband-001","boot_id":"k7f3","seq":1,"device_ms":5000,"impact_g":9.99,"trigger":"strong","free_fall_ms":0,"thresholds_version":"v2"}
+{"type":"triage_answer","id":"k7f3-7","device_id":"wristband-001","boot_id":"k7f3","seq":7,"device_ms":150000,"incident_ref":"k7f3-1","answer":"ok"}
+{"type":"triage_answer","id":"k7f3-8","device_id":"wristband-001","boot_id":"k7f3","seq":8,"device_ms":151000,"incident_ref":"k7f3-1","answer":"help"}
+{"type":"command_ack","device_id":"wristband-001","id":"cmd_a1b2c3d4"}
