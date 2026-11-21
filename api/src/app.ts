@@ -6,6 +6,7 @@ import { createSimulatedAdapters } from "./alerts/escalation/adapters/simulated.
 import type { AdapterRegistry } from "./alerts/escalation/types.js";
 import { IncidentService } from "./alerts/incident/service.js";
 import { CommandBus } from "./commands/command-bus.js";
+import { VisorNotifier } from "./commands/visor.js";
 import { createLocator } from "./alerts/incident/location.js";
 import { InMemoryRepository } from "./db/memory.js";
 import type { Repository } from "./db/repository.js";
@@ -94,8 +95,10 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   app.decorate("incidents", incidents);
   app.decorate("conductor", conductor);
   app.decorate("commands", commands);
+  const stopVisor = new VisorNotifier({ bus, commands, repo: repository }).start();
   app.addHook("onClose", async () => {
     conductor.stop();
+    stopVisor();
   });
   if (options.startConductor) conductor.start();
 
@@ -113,7 +116,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   registerIncidentRoutes(app, incidents, { demoToken: options.demoToken, clock: options.clock });
   registerDashboardRoutes(app, repository, incidents, { demoToken: options.demoToken, clock: options.clock });
   registerPolicyRoutes(app, repository, options.demoToken);
-  if (options.devEndpoints) registerDevRoutes(app, conductor, incidents);
+  if (options.devEndpoints) registerDevRoutes(app, conductor, incidents, commands);
   if (options.webhooks) registerWebhookRoutes(app, conductor, incidents, options.webhooks);
   if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
 
