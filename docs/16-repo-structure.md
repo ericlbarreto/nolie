@@ -1,13 +1,13 @@
 # 16. Repository structure
 
-> Status: **[Decision]** for the layout (2026-11-18), **[Proposal]** for the tooling. Last updated: 2026-11-18.
+> Status: **[Decision]** for the layout (2026-11-18), **[Proposal]** for the tooling. Last updated: 2026-11-21.
 > A deliberately **simple** version of the Mento reference repo's monorepo: three people, one hackathon.
 
 ## Layout
 
 ```
 nolie/
-├─ web/          Next.js front end: family dashboard                    (Roberto)
+├─ web/          Vite + React front end: dashboard, agent, virtual wristband (Robério)
 ├─ api/          Server: receives wristband events, feeds the web
 │  ├─ alerts/      fall and alarm logic, escalation                     (Eric)
 │  └─ voice/       audio, speech, insights, voice agent                 (Mateus)
@@ -40,7 +40,7 @@ nolie/
 
 ## Tooling *[Proposal]*
 
-A **pnpm workspace** (`pnpm-workspace.yaml`) with two packages today: `api/` (`@nolie/api`) and `shared/` (`@nolie/shared`). `web/` joins the workspace when Roberto creates it (add `"web"` to `pnpm-workspace.yaml`).
+A **pnpm workspace** (`pnpm-workspace.yaml`) with two packages today: `api/` (`@nolie/api`) and `shared/` (`@nolie/shared`). `web/` joins the workspace when Robério creates it (add `"web"` to `pnpm-workspace.yaml`).
 
 Installed on 2026-11-18 (versions resolved by pnpm 12.16.1, Node 24.20.0 on Eric's machine; `engines` says `>=22`):
 
@@ -55,7 +55,7 @@ Installed on 2026-11-18 (versions resolved by pnpm 12.16.1, Node 24.20.0 on Eric
 | `vitest` | ^5.1.0 | Tests (`pnpm test`) |
 | `ws`, `@types/ws`, `@types/node` | ^8.23.0, ^8.18.2, ^26.6.6 | WebSocket client for tests, types |
 
-Firmware is Arduino C++ with the Arduino CLI (`02-wristband-hardware.md`). Next.js for `web/` is still a **[Proposal]**.
+Firmware is Arduino C++ with the Arduino CLI (`02-wristband-hardware.md`). `web/` uses Vite + React (D15, `26-features-and-frontend.md`).
 
 ## Growing later
 

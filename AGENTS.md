@@ -16,7 +16,7 @@
 ## Current context (important)
 
 - **Stage:** hackathon prototype. The scope and the schedule are in `docs/01-scope.md` and `docs/14-work-split.md`.
-- **Team and areas:** Roberto = front end (`web/`); Eric = fall detection and alarms (`firmware/`, `api/alerts/`); Mateus = voice (`api/voice/`).
+- **Team and areas:** Robério = front end (`web/`); Eric = fall detection and alarms (`firmware/`, `api/alerts/`); Mateus = voice (`api/voice/`).
 - **Hardware limits are real** and shape the scope: 200 mAh battery, passive buzzer (beeps only, no speech), no GPS, no cellular, Wi-Fi 2.4 GHz only. Read `docs/02-wristband-hardware.md` before promising a feature.
 - There are **no** customers, no proven efficacy and no regulatory approval. Never present them as facts.
 
@@ -42,6 +42,8 @@ Read in this order. Always read 1 to 4.
    - Caregivers, accounts, incidents, escalation policy → `docs/21-accounts-caregivers-incidents.md`
    - Eric's task plan (fall detection, incidents, escalation) → `docs/22-fall-and-incident-plan.md`
    - Connecting the phone (location, Bluetooth) → `docs/23-phone-connection.md`
+   - **Product overview and hackathon rules** → `docs/25-product-and-hackathon.md`
+   - **Features, screens and front-end architecture** → `docs/26-features-and-frontend.md`
    - **API contract draft (events from the calibrated detector, the 30 s audio clip, commands, REST)** → `docs/24-api-contract-draft.md`
    - Privacy, LGPD, security → `docs/10-privacy-lgpd-security.md`
    - Vocabulary → `docs/12-glossary.md`
@@ -57,7 +59,7 @@ When done studying, answer with: (a) product summary, (b) scope, (c) open decisi
 
 ```
 AGENTS.md  CLAUDE.md  README.md
-web/         Next.js front end (Roberto)
+web/         Vite + React front end (Robério)
 api/         Server (shared composition point)
   alerts/      fall and alarm logic (Eric)
   voice/       audio, speech, insights (Mateus)
@@ -77,7 +79,7 @@ package.json  pnpm-workspace.yaml  tsconfig.base.json   (pnpm workspace: api, sh
 4. **Report, never diagnose.** No medical diagnosis, no psychological inference.
 5. **Privacy.** Audio and health data of elderly people are sensitive. Only fictional or team-member data in demos and tests. No real person's data without consent.
 6. **Secrets never go in the repo.** Wi-Fi passwords, API keys and tokens live in git-ignored files.
-7. **Simulated data carries a visible badge** ("simulated data").
+7. **Synthetic data only.** Screens carry the footer "Dados sintéticos. Não substitui o 192."; no extra "simulated data" badge (D14).
 8. **Document decisions.** Changed something relevant? Update `docs/11-decisions.md` and the topic doc.
 
 ## How to respond in this project

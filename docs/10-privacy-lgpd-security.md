@@ -17,7 +17,7 @@ Nolie handles **health-related information** and **voice recordings of elderly p
 7. **Traceability**: every extracted item points to its source (time and short excerpt) so a human can check it.
 8. **Access control**: only authorized family members see reports and audio; log who accessed what *[Proposal]*.
 9. **Secrets** (Wi-Fi password, API keys, tokens) live only in git-ignored files. Never paste them in chat or commit them.
-10. **Simulated data** shows a visible "simulated data" badge in the UI.
+10. **Synthetic data** is stated in the footer "Dados sintéticos. Não substitui o 192." on every screen; no extra badge (D14).
 
 ## Regulatory caution *[Open: needs checking]*
 

@@ -1,6 +1,6 @@
 # 07. Family and contacts
 
-> Status: **[Proposal]**. Nothing built yet. Last updated: 2026-11-18. Owner: Roberto (screens) with the API.
+> Status: **[Proposal]**. Nothing built yet. Last updated: 2026-11-18. Owner: Robério (screens) with the API.
 
 ## Why
 

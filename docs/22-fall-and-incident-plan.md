@@ -46,7 +46,7 @@ Do **Must** before anything else (`01-scope.md`). Each package says what "done" 
 - **Sensor trace**: the wristband sends the phases (free fall duration, impact g, stillness numbers) with `fall_detected`, to fill "O que a pulseira sentiu" with **real** values.
 - REST: `GET /api/persons/:id/incidents`, `GET /api/incidents/:id`, `POST /api/incidents/:id/resolve`, `POST /api/incidents/:id/false-alarm`.
 - Live: `incident_updated` on `/ws/dashboard`.
-- **Done when:** Roberto's screen, fed only by these messages, shows an active alert and its timeline; resolving it clears it.
+- **Done when:** Robério's screen, fed only by these messages, shows an active alert and its timeline; resolving it clears it.
 
 ### P3. Triage flow (Must for the UI story, L)
 
@@ -71,7 +71,7 @@ Do **Must** before anything else (`01-scope.md`). Each package says what "done" 
 
 ### P6. Phone location quick win (Should, S)
 
-The team uses the **real wristband**; the virtual wristband in a phone browser is **not planned** (D8). For location, the quick win is an **iPhone Shortcut** that posts the current location over HTTP (`23-phone-connection.md`).
+*(Update 2026-11-21: the virtual wristband is planned for the jury, D12.)* The team uses the **real wristband**; the virtual wristband in a phone browser is **not planned** (D8). For location, the quick win is an **iPhone Shortcut** that posts the current location over HTTP (`23-phone-connection.md`).
 
 - ✅ **Server side exists**: `POST /api/persons/:personId/location` and `GET` (with the age), an optional `LOCATION_TOKEN`, and a push to the dashboard; covered by automated tests and by real HTTP calls.
 - ⬜ **To do:** build and **test the Shortcut on a real iPhone** (the steps are untested); decide how the phone reaches the server (same Wi-Fi, or a tunnel with HTTPS); decide the freshness threshold.
@@ -115,7 +115,7 @@ P1 → P2 → (P3 buttons-only) → P4 → P10     ← the demo's spine
 
 | From | What | For |
 |---|---|---|
-| **Roberto** | The exact fields each screen needs (`20-ui-to-api-map.md`), and a test client or screen | P2, P4 |
+| **Robério** | The exact fields each screen needs (`20-ui-to-api-map.md`), and a test client or screen | P2, P4 |
 | **Mateus** | Speech-to-text and a triage classifier that returns `ok / needs_help / no_response / unclear`, and a WhatsApp/call adapter or a spec for it | P3, P4 |
 | **Team** | Decisions on Q3 (providers), Q15 to Q19 in `11-decisions.md` | P3, P4, P8 |
 

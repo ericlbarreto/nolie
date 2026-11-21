@@ -50,6 +50,8 @@ The UI does **not** show 24/7 listening. It shows two moments where the micropho
 1. **Push-to-talk**: the wristband says "Toque para falar"; the display shows "Microfone ligado, Gravando…" and **stops by itself** when the person finishes. The result is a **message ("recado")** such as "o remédio tá acabando": the agent notes it, notifies the family and creates a task.
 2. **After a possible fall**: the wristband asks "Você está bem?" and records **15 seconds** for triage.
 
+**Update 2026-11-21 (Robério, D13):** the product behaviour is **always listening, with no tap to talk**: the person just speaks and the agent picks up what matters. How the real wristband does it is Q21 (Mateus). The 30 s clip after a fall (D11) stays.
+
 **Update 2026-11-18 (Eric):** push-to-talk (mode D) is **dropped**. The wanted behaviour is a clip of **30 seconds recorded from the moment a fall is detected**, to play on the alert screen (mode B). **24/7 listening is Mateus's area** (Eric, 2026-11-18). Eric's part is only the 30 s clip after a fall, saved so the UI and this pipeline can fetch it (`24-api-contract-draft.md`). The continuous mode (A) still needs the hardware and privacy decision described above (Q21).
 
 ## Open questions

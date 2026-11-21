@@ -1,0 +1,250 @@
+# 26. Features and front end
+
+> Status: **[Decision]** by Robério for the screens and the front-end stack; items marked **[Open]** still need the team. Source: the Claude document "Nolie — features e frontend", brought into the repo on 2026-11-21 and updated with the decisions of that day (`11-decisions.md`, D12 to D16). Last updated: 2026-11-21. Owner: Robério (`web/`).
+> Product overview and hackathon rules: [`25-product-and-hackathon.md`](25-product-and-hackathon.md). Server as built: [`09-architecture-and-data.md`](09-architecture-and-data.md). Screen-to-endpoint map: [`20-ui-to-api-map.md`](20-ui-to-api-map.md).
+
+## Features
+
+The demo needs features 1 to 4 without failures. Feature 4 is Nolie's second differentiator, next to the escalation, and weighs the same in the demo and the video. Feature 5 comes in if there is time.
+
+| # | Feature | What it does | Priority |
+|---|---|---|---|
+| 1 | AI triage after a fall | The wristband beeps and asks on screen whether everything is fine. The microphone records **30 s from the detection** (D11) and the AI classifies the answer: "tô bem", a call for help, a moan, or silence | Demo |
+| 2 | Agentic escalation | WhatsApp to the first contact with a summary. No confirmation in 2 min: a call to the next contact. Then guidance to call the SAMU (192) | Demo |
+| 3 | Caregiver dashboard | Wristband status, alerts, timeline, and scenarios so the jury can test without the wristband | Demo |
+| 4 | Family agent and insights | The wristband **listens all the time** (D13); when the person says something relevant, the agent acts, tells the family and organises it on the Agente screen, with practical help and the week's insights | Demo (core) |
+| 5 | Unusual routine alert | Warns when the person breaks their pattern, for example has not left bed by 11h | If there is time |
+
+## Family agent and insights
+
+The wristband listens continuously. When the person says something relevant, the agent understands the request, acts, tells the family and records everything on the Agente screen, with practical help next to it and the week's insights. This is what turns Nolie from an alarm into a day-to-day companion. In the demo it weighs as much as the fall: the dashboard shows, next to the alert, the agent card and the week's insights, and the video shows a spoken message turning into an action.
+
+**There is no "tap to talk"** (D13). How the real wristband listens all the time (always-on microphone, on-device voice detection, rolling buffer or continuous upload) is Mateus's decision (Q21, `05-voice-and-listening.md`). The virtual wristband listens while its page is open.
+
+### What the agent does with each kind of message
+
+| Category | Example from the person | What the agent does | Help shown in the insights |
+|---|---|---|---|
+| Medication | "O remédio da pressão tá acabando" | Adds it to the shopping list and tells the caregiver | Pharmacies near the person, with address, distance, phone and a route link |
+| Appointment | "Minha consulta no Hospital X ficou pra quinta às três" | Creates the calendar event and asks the group who takes him | The hospital mentioned, with address, phone and a route link; who takes him |
+| Health report | "Tô meio tonta hoje" | Records the report and tells the caregiver. **[Open, Q18]** whether it may also make fall detection more sensitive that day | The report next to the wristband's activity, and "levar para a próxima consulta" |
+| General request | "Preciso de alguém pra trocar a lâmpada" | Tells the family group | Who answered and the status of the request |
+
+If a report has urgent signs, such as chest pain or shortness of breath, the agent tells the caregiver at once and the card shows the shortcut to the SAMU (192).
+
+### Agent rules
+
+- **Never diagnoses or recommends medication.** It records what the person said and helps the family act. Medication help shows where to buy, never what to take.
+- **Shows what it understood.** The wristband displays "Anotei: consulta qui 15h". If the agent is unsure, the card appears as "precisa de confirmação" for the family.
+- **Everything is traceable.** Each card keeps the audio, the transcript and the actions the agent took.
+- **Fictional data only in the demo.** Seu José has a fictional address; pharmacies and hospitals are real public places near it.
+
+## Screens
+
+Five screens in one responsive web app. Fewer screens, better made. The final design is in Paper, file **Nolie**, page **Telas**, in this order (`17-ui-references.md`).
+
+| # | Screen | Route | Designed for |
+|---|---|---|---|
+| 1 | Entry with QR code | `/` | Computer; on a phone it opens the wristband |
+| 2 | Wristband: virtual and physical display | `/pulseira` and firmware | Phone; 135 × 240 display |
+| 3 | Caregiver dashboard: is he fine right now? | `/painel` | Computer and phone |
+| 4 | Family agent: tasks, messages, insights and conversation | `/agente` | Computer only for now |
+| 5 | Alert detail | `/alerta/:id` | Computer and phone |
+
+Left out: "Preparar a demo"; a separate conversation screen (the conversation with the agent is a modal inside the Agente screen); and settings (Seu José's contacts and address come ready in the demo data). The dashboard shows only an agent summary card and an insights card, with a shortcut to the Agente screen.
+
+**[Open]** The phone layout of the dashboard has a bottom tab "Agente", but the Agente screen has no phone design yet. Until it does, that tab opens the desktop layout.
+
+### 1. Entry with QR code
+
+Goal: the juror understands the product in 10 seconds and starts testing.
+
+- Headline "Ninguém fica sozinho no chão." and one line explaining Nolie
+- Full photo of Seu José with the real wristband (M5StickC Plus2) on his wrist
+- "Como funciona" in 3 steps: detects the fall, asks whether everything is fine, tells the family until someone answers
+- Buttons "Testar no celular" (opens the QR code) and "Como funciona"; "Ver painel do cuidador" at the top right
+- Fixed footer: "Dados sintéticos. Não substitui o 192."
+- States: default; QR code modal. On a phone the main button becomes "Usar este celular como pulseira".
+
+### 2. Virtual wristband
+
+Goal: the juror's phone becomes the wristband, with the same display, large and simple (D12).
+
+| State | What appears |
+|---|---|
+| Permissions | A short explanation and the "Começar" button (motion sensor and microphone in the same tap) |
+| In-app browser | "Abra no Safari ou no Chrome", with a copy-link button |
+| Ready | Time, battery, "Ouvindo" (listening) indicator, "Simular queda" and "conectado ao painel" |
+| Hearing speech | A sound wave while the person talks; it stops by itself after a pause |
+| Noted | What the agent understood, for example "Anotei: consulta qui 15h" |
+| Possible fall | "Você está bem?", a countdown and a huge "Estou bem" button |
+| Help on the way | "Avisamos a Maria" and the next steps |
+| Background | "Mantenha esta tela aberta" |
+
+**[Open: Paper]** The Paper screens still show "Toque para falar", "Gravando" and "Parar". They must be redrawn for continuous listening before this screen is built.
+
+### 2b. Physical wristband display (135 × 240)
+
+Goal: the person understands everything from one word.
+
+| State | What appears |
+|---|---|
+| Normal | Time, battery and a listening indicator |
+| Hearing speech | A short beep and "Ouvindo…" |
+| Noted | What the agent understood, for example "Anotei: consulta qui 15h" |
+| Possible fall | "Você está bem?" with a countdown; one press answers "sim" |
+| Help on the way | "Avisamos a Maria" |
+| No connection | Offline icon; the event waits in the queue |
+
+The display is firmware (Eric). What the firmware can show today is in `firmware/wristband/README.md`.
+
+### 3. Dashboard: overview
+
+Goal: the caregiver knows at a glance whether the person is fine.
+
+- Header: a white bar with the logo, the Painel and Agente tabs and, at the right, the profile of who is viewing (Maria, Seu José's daughter); below, "Boa tarde, Maria" with the date and the wristband status (online, battery)
+- With an alert: a dark card at the top with the time, what happened, the escalation steps as text without tags, and the buttons "Ver detalhes" and "Falso alarme". No "Estou indo"
+- Without an alert: a "Tudo bem" card with the day's summary written by the agent
+- "O dia do Seu José": today's timeline with falls, messages and routine. **Near-falls are out** (D10)
+- Agent card: how many messages today, the last message, tasks with their owner, and the buttons "Abrir agente" and "Conversar"
+- "Insights da semana" card: the highlight of the week (for example, dizziness 3 times), the medication running out and the routine; "Ver todos" leads to the Agente screen
+- On a phone, the same order in one column, with Painel and Agente tabs at the bottom
+- States: active alert and all fine, drawn for computer and phone. Wristband offline and no history come later.
+
+### 4. Family agent
+
+Goal: everything the person said to the wristband, organised, with practical help so the family can act.
+
+- Computer only for now; the phone version comes later
+- At the top, the week's summary written by the agent, for example "Esta semana o Seu José mandou 7 recados. Disse 3 vezes que estava tonto...", and the "Conversar com o agente" button
+- "Precisa de alguém": the tasks, each with category, the original message, the practical help (table below) and the buttons "Eu cuido disso" and "Pedir para alguém". Tasks in progress show who owns them, "Passar para outra pessoa" and "Marcar como feito"; finished tasks turn green, with who did it and when
+- "Recados": what Seu José said and what the agent did with each message, with category and status. A switch toggles between Hoje and Semana
+- Week view: a strip with the 7 days and how many messages each had (today highlighted), and below, the messages grouped by day
+- "Insights da semana", below the messages: the agent crosses the messages with what the wristband measured. An amber highlight ("Ele falou de tontura 3 vezes esta semana") with a chart per day and the actions "Levar para a consulta de quinta" and "Ver recados"; two smaller cards, medication and routine; and the notice "Não é diagnóstico: leve as dúvidas ao médico"
+- Side column: "Quem cuida do quê" and "Conversas com o agente"
+
+Practical help by category:
+
+| Category | What the card shows |
+|---|---|
+| Medication | Pharmacies near the person with name, address, distance, phone and a "Ver rota" button |
+| Appointment | The hospital or clinic mentioned, with address, phone and "Ver rota"; date and time; who takes him |
+| Health | Timeline of the report next to what the wristband measured that day; a "levar para a próxima consulta" marker; a shortcut to 192 if there are urgent signs |
+| General request | Who in the group answered, and the status |
+
+States: no requests yet; list with tasks; "precisa de confirmação" card (the agent did not understand well); urgent card; place not found (shows only what the person said).
+
+**One owner per task.** Whoever taps "Eu cuido disso" becomes the owner, and the card shows the name and when they took it. "Pedir para alguém" lists the family (Pedro, son; Ana, granddaughter) with what each already has open, plus "Perguntar no grupo da família", where whoever answers first becomes the owner. Also "Passar para outra pessoa" and "Marcar como feito". A side column "Quem cuida do quê" shows what each person has.
+
+**Conversation with the agent.** "Conversar com o agente" opens a modal: at the left, the saved conversations grouped by day and by who asked; at the right, the current conversation with ready-made suggestions. Agent answers can carry actions, such as "Eu compro o remédio", that take the task. Each conversation can be deleted, with a confirmation; deleting a conversation does not delete messages or tasks.
+
+### 5. Alert detail
+
+Goal: show what happened and what the system already did.
+
+- "Possível queda às 14h32" and the status
+- Motion chart: free fall, impact, still. **The values come from the detector** (D9): impact ≥ 7.5 g, or ≥ 5 g with free fall; never fixed sample numbers
+- Triage: audio player for the 30 s clip, transcript and the AI reading, with the notice "não é diagnóstico"
+- Step-by-step escalation: WhatsApp sent, no answer in 2 min, call, confirmed
+- Actions: "Falso alarme" and "Marcar como resolvido" (on a phone, "Resolvido"). No "Estou indo"
+- States: in progress and resolved on a computer; in progress on a phone. False alarm and uncertain AI come later.
+
+### Visual rules for every screen
+
+- White base, dark purple for text and buttons, and a very light lilac ("paper") for card backgrounds. The brand lilac only in the logo, the avatar and the wristband
+- One font family, **Onest**, with few sizes and headings at weight 600. Status as coloured text, without tags or pills, and nothing in capitals. No sidebar: at the top, logo, Painel and Agente tabs and the profile
+- Text in dark purple, because light lilac on white usually fails the minimum contrast
+- Red only for urgency; green only for "resolvido"; amber for "vale ficar de olho" and "sem responsável", never for urgent
+- Buttons at least 64 px tall on the person's screens and the virtual wristband
+- "Possível queda" and "triagem", never diagnostic language
+- The viewer's profile (Maria, Seu José's daughter) at the top right of every family screen; Entrada and the wristband have no profile
+- Footer "Dados sintéticos. Não substitui o 192." on every screen
+
+The design tokens (colours, type scale, spacing, radius) are on the Paper **Tokens** page and become the Tailwind theme in `web/`.
+
+## Front-end architecture
+
+One React app serves the juror, the caregiver and the virtual wristband. It talks to the server only through the shapes in `shared/` (`@nolie/shared`), so it can be built from fixtures before every endpoint exists.
+
+### Stack (D15)
+
+| Layer | Choice | Why |
+|---|---|---|
+| Base | React + Vite + TypeScript | A stack the team knows; fast build; a static app |
+| Routes | React Router | Simple routes, no server rendering needed |
+| Server data | TanStack Query | Cache, refetch, and updates when live events arrive |
+| Local state | `useState` and Context; Zustand only if needed | Little global state: the demo session and the virtual wristband state |
+| Style | Tailwind CSS + shadcn/ui components | Speed, accessible components, central colour tokens |
+| Validation | Zod, from `@nolie/shared` | The same schemas validate forms and server answers |
+| Signal chart | Own SVG or uPlot | Light; it is one chart |
+| Maps | Links to a route in the maps app | No map library; the card shows the address and "Ver rota" |
+
+### Folders
+
+The app lives in `web/` (package `@nolie/web`, added to `pnpm-workspace.yaml`), organised by feature:
+
+| Folder | Contents |
+|---|---|
+| `web/src/routes` | One folder per screen (entrada, pulseira, painel, agente, alerta) |
+| `web/src/features/alertas` | Alert card, step-by-step escalation, signal chart |
+| `web/src/features/agente` | Week summary, filters, task card, help cards (pharmacies, appointment place, health) |
+| `web/src/features/conversa` | Chat with the agent and the simulated WhatsApp |
+| `web/src/features/pulseira` | Sensor reading, listening, display and states; the phone's fall detector and its tests |
+| `web/src/features/demo` | Anonymous session, QR code, scenarios, restart demo |
+| `web/src/components/ui` | Base components with Nolie's tokens |
+| `web/src/lib/api` | Server client; switches between fixtures and the real server |
+| `shared/` | Zod shapes shared with the server (already exists) |
+
+### Real time
+
+The dashboard and the agent screens subscribe to `/ws/dashboard` (`incident_updated`, `device_status`). Each event updates the TanStack Query cache and the screen re-renders. On reconnect, or when the tab becomes visible again, the app refetches everything.
+
+## Data the front end needs
+
+Shapes that **exist** in `shared/src/` (incident view, timeline, escalation steps, device status, live messages): use them as they are.
+
+Shapes that **do not exist yet** and must be agreed in `shared/` (additive PR, `14-work-split.md`): messages ("recados"), tasks, insights, practical help (places), week summary, agent conversations and their messages. Their content:
+
+| Entity | Main fields | Used in |
+|---|---|---|
+| Message (recado) | id, created at, category (medication, appointment, health, request), audio, transcript, agent actions, help, status, owner, confidence | Agente, Painel |
+| Task | id, message id, category, owner, status (open, in progress, done), taken at, done at | Agente, Painel |
+| Help | kind (pharmacies, appointment place, health, urgent) and a list of places: name, address, distance, phone, route link | Message card |
+| Week summary | agent text, counts by category, open tasks | Agente, Painel |
+| Conversation message | id, author (caregiver or agent), text, time, action buttons | Conversation modal |
+
+### Actions the front end sends
+
+- Create a demo session and register the juror's WhatsApp number
+- Send a virtual wristband event (fall, speech) and its audio
+- Answer "Estou bem" on the virtual wristband
+- "Falso alarme" and "Marcar como resolvido" on an alert (exists: `POST /api/incidents/:id/false-alarm`, `/resolve`)
+- "Eu cuido disso", "Pedir para alguém", "Marcar como feito" on a task
+- Send a message in the conversation with the agent
+- Trigger a scenario and restart the demo
+
+## Virtual wristband: technical notes
+
+The virtual wristband is the riskiest part of the front end, because it depends on the sensor, the microphone and each browser's permissions. Test on a real iPhone and a real Android early.
+
+| Topic | How to solve it |
+|---|---|
+| Permissions | The "Começar" button asks for the motion sensor (`DeviceMotionEvent.requestPermission()` on iPhone) and the microphone (`getUserMedia`) in the same tap. HTTPS only |
+| In-app browser | Detect from the user agent whether the link opened inside WhatsApp or Instagram and show "Abra no Safari ou no Chrome" with a copy-link button |
+| Sensor reading | Listen to `devicemotion`, keep the last seconds in a ring buffer and pass them to the detector. The rate varies by phone, so the algorithm uses each sample's real time |
+| Detection | Same idea as the wristband: free fall, impact and stillness. A phone in the hand has its own thresholds, separate from the wristband's (`03-fall-detection.md`) |
+| Simulate fall | The button injects a synthetic signal into the same path as the sensor, so the rest of the flow is identical |
+| Listening | The microphone stays open while the page is open; voice activity detection cuts a clip when the person speaks. `MediaRecorder` with the format chosen by `isTypeSupported`: MP4 (AAC) on Safari, WebM (Opus) on Chrome; the format travels with the file. After a fall, 30 s are recorded for the triage |
+| Beep and vibration | Beep through the Web Audio API, unlocked on the first tap. `navigator.vibrate` only works on Android |
+| Screen on | Screen Wake Lock API, requested again when the tab becomes visible. In the background the sensor and microphone stop, so the screen says "Mantenha esta tela aberta" |
+| No connection | The event stays in the page's memory and is resent on reconnect; the screen shows the offline state |
+
+**[Open]** How the phone reaches the server: as a device on `/ws/device` (same protocol as the wristband; a device `kind` such as `virtual_phone` is proposed in `21-accounts-caregivers-incidents.md` but not built) or over its own endpoint. Proposal: `/ws/device`, so the server does not care where the fall came from.
+
+## Development, tests and deploy
+
+- **Start from fixtures.** The client in `web/src/lib/api` has two modes, fixtures and the real server, switched by an environment variable. In fixture mode a layer such as MSW answers with Seu José's synthetic data and simulates live events. For incidents, the real server already runs locally with the fake wristband (`api/README.md`).
+- **The server's CORS** allows `WEB_ORIGIN` (default `http://localhost:3000`). Vite serves on `5173`, so set `WEB_ORIGIN=http://localhost:5173` in development.
+- **Tests:** the phone's fall detector with unit tests (Vitest) on sample signals of a fall, a false alarm and normal movement; one end-to-end test (Playwright) from the entry page until the alert appears on the dashboard; a manual run on an iPhone and an Android before each video recording.
+- **Deploy:** the app is static, so any host with HTTPS works, with a preview link per pull request. The final link must stay online during the whole evaluation. **[Open]** the host (Q6).
+- **Out of scope:** PWA, dark theme, other languages, several people per caregiver.

@@ -1,6 +1,6 @@
 # 08. Location
 
-> Status: design **[Proposal]**; nothing built or tested. Last updated: 2026-11-18. Owner: Eric (wristband and alerts), Roberto (map screen).
+> Status: design **[Proposal]**; nothing built or tested. Last updated: 2026-11-18. Owner: Eric (wristband and alerts), Robério (map screen).
 
 ## The need
 

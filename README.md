@@ -24,7 +24,7 @@ Elderly people often live alone, and nobody notices when they fall or how they h
 ## Repository layout
 
 ```
-web/        Front end: family dashboard and alerts          (Roberto)
+web/        Front end: family dashboard and alerts          (Robério)
 api/        Server: receives wristband events, feeds the web
   alerts/     Fall and alarm logic, escalation              (Eric)
   voice/      Audio, speech and health insights             (Mateus)
@@ -63,6 +63,6 @@ More in [`api/README.md`](api/README.md) and [`docs/19-api-design.md`](docs/19-a
 
 | Person | Area |
 |---|---|
-| Roberto | Front end |
+| Robério | Front end |
 | Eric | Fall detection and alarms (wristband firmware and alert logic) |
 | Mateus | Voice (listening, speech, insights) |
