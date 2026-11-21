@@ -24,4 +24,4 @@ Executed on branch `feat/incident-system` with a fresh subagent per task, a revi
 3. **Wristband buttons**: in ALARM any press of A cancels (a held SOS gesture cancels its own alert); in SENT the detector stays off until A is pressed.
 4. **Detector**: a strong second impact during the 2 s check is swallowed (characterized in a test).
 5. **`/ws/device` is unauthenticated** (the device already sends a token); do it before a demo on a shared network. The seed also runs on every start and overwrites the policy.
-6. Real channels (P7) must re-check `escalating` before `adapter.send` and record a late result (a late result is currently discarded).
+6. Real channels (P7) must re-check `escalating` before `adapter.send` and record a late result (a late result is currently discarded). **Planned in P7 Task 2** (written and tested on a draft, not yet applied to the code).

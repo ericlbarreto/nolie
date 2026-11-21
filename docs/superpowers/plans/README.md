@@ -9,12 +9,13 @@ Design: [`../specs/2026-11-19-fall-incident-system-design.md`](../specs/2026-11-
 | [P2](2026-11-19-p2-incident-core.md) | Event protocol, incident state machine, WebSocket, REST, fake wristband | P1 | no |
 | [P3](2026-11-19-p3-firmware-stage-1.md) | Wristband firmware: detector, outbox, link, 30 s clip | host tests: nothing; server cross-check and bench: P2 and P4 | on-device tasks only |
 | [P4](2026-11-19-p4-escalation.md) | Escalation conductor with simulated channels, dev reply route | P1, P2 | no |
+| [P7](2026-11-21-p7-real-channels.md) | Real phone call (Twilio), real WhatsApp message (Cloud API), symptom alert and weekly summary | P1, P2, P4; Task 8 needs Twilio and Meta accounts | no |
 
 ## Order
 
 ```
 S0 (anytime, independent)
-P1 -> P2 -> P4
+P1 -> P2 -> P4 -> P7
 P3 (host tests anytime; the server checks need P2/P4)
 ```
 
@@ -22,4 +23,4 @@ Suggested sequence: P1, P2, P4 on the API side while S0 and P3 are done with the
 
 ## Not detailed yet
 
-P5 (clip playback and incident feed for the UI), P6 (commands to the wristband, triage screen) and P7 (real WhatsApp message) exist only as outlines in the spec, section 12. They are detailed after P1 to P4 are green.
+P5 (clip playback and incident feed for the UI) and P6 (commands to the wristband, triage screen) exist only as outlines in the spec, section 12. P7 is detailed above (it grew from "real WhatsApp message" to the real call and the family notifications). They are detailed after P1 to P4 are green.
