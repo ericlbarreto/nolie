@@ -1,6 +1,7 @@
 import type { Repository } from "../../db/repository.js";
 import type { Escalation, EscalationStep, Incident, TimelineEntry } from "../../db/types.js";
 import { updateIncidentWithRetry } from "../../db/update.js";
+import { describeLocation } from "../incident/location.js";
 import type { Effect } from "../incident/state-machine.js";
 import type { AdapterRegistry, IncidentContext } from "./types.js";
 
@@ -215,13 +216,15 @@ export class EscalationConductor {
     if (!adapter) {
       result = { status: "failed", detail: "Canal não configurado" };
     } else {
+      const place = describeLocation(claimed.location);
       const context: IncidentContext = {
         incident: claimed,
         person,
         caregiver,
         membership,
         at: now,
-        locationText: claimed.location?.room ? `na ${claimed.location.room}` : "local desconhecido",
+        locationText: place.text,
+        locationLink: place.link,
       };
       try {
         result = await adapter.send({ ...step, status: "sending", claimed_at: now }, context);

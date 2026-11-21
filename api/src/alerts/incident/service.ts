@@ -10,6 +10,7 @@ import {
   type CaregiverAction,
   type Effect,
 } from "./state-machine.js";
+import type { Locator } from "./location.js";
 import { toIncidentView } from "./view.js";
 
 /** A wristband counts as online if it reported within the last 3 minutes (three heartbeats). */
@@ -30,6 +31,8 @@ export interface IncidentServiceDeps {
    */
   onEffect?: (effect: Effect, incident: Incident) => Promise<Incident>;
   clipUrl?: (clipId: string) => string;
+  /** Finds where the person is when an incident opens. Default: unknown. */
+  locate?: Locator;
   logger?: { warn: (message: string) => void };
 }
 
@@ -127,8 +130,11 @@ export class IncidentService {
     const createNew = async (): Promise<Incident | undefined> => {
       const transition = applyDeviceEvent(null, event, ctx);
       if (transition.kind !== "create") return undefined;
+      const draft = { ...transition.draft };
+      const location = await this.locate(device.person_id, now);
+      if (location) draft.location = location;
       try {
-        const created = await repo.createIncident(transition.draft);
+        const created = await repo.createIncident(draft);
         effects = transition.effects;
         return created;
       } catch (error) {
@@ -170,6 +176,16 @@ export class IncidentService {
       } catch (error) {
         this.deps.logger?.warn(`effect ${effect.type} failed: ${error instanceof Error ? error.message : String(error)}`);
       }
+    }
+  }
+
+  /** The location is useful, never essential: a failing locator must not stop an alert from being created. */
+  private async locate(personId: string, now: Date) {
+    try {
+      return await this.deps.locate?.(personId, now);
+    } catch (error) {
+      this.deps.logger?.warn(`locating ${personId} failed: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
     }
   }
 

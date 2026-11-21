@@ -5,6 +5,7 @@ import { EscalationConductor } from "./alerts/escalation/conductor.js";
 import { createSimulatedAdapters } from "./alerts/escalation/adapters/simulated.js";
 import type { AdapterRegistry } from "./alerts/escalation/types.js";
 import { IncidentService } from "./alerts/incident/service.js";
+import { createLocator } from "./alerts/incident/location.js";
 import { InMemoryRepository } from "./db/memory.js";
 import type { Repository } from "./db/repository.js";
 import { EventBus } from "./services/bus.js";
@@ -64,6 +65,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   const bus = new EventBus();
   const repository = options.repository ?? new InMemoryRepository();
   const clips = new ClipStore(options.clipsDir || undefined);
+  const locations = new LocationStore();
   // The service asks the conductor to start escalations, and the conductor asks the service to
   // tell the dashboards: each gets the other through a closure.
   let conductor!: EscalationConductor;
@@ -72,6 +74,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     bus,
     clock: options.clock,
     onEffect: (effect, incident) => conductor.handleEffect(effect, incident),
+    locate: createLocator({ store: locations, repo: repository }),
     logger: { warn: (message) => app.log.warn(message) },
   });
   conductor = new EscalationConductor({
@@ -99,7 +102,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   registerDeviceWs(app, bus, clips, incidents);
   registerDashboardWs(app, bus);
   registerPhoneWs(app, bus);
-  registerLocationRoutes(app, bus, new LocationStore(), options.locationToken);
+  registerLocationRoutes(app, bus, locations, options.locationToken);
   registerClipRoutes(app, clips);
   registerIncidentRoutes(app, incidents, { demoToken: options.demoToken, clock: options.clock });
   if (options.devEndpoints) registerDevRoutes(app, conductor, incidents);

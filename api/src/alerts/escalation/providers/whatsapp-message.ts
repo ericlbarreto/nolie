@@ -20,7 +20,11 @@ export function createWhatsAppMessageAdapter(options: WhatsAppMessageOptions): C
         to: context.caregiver.phone,
         template: options.template,
         language: options.language ?? "pt_BR",
-        params: [context.person.display_name, context.locationText, clock(context.at)],
+        params: [
+          context.person.display_name,
+          context.locationLink ? `${context.locationText} ${context.locationLink}` : context.locationText,
+          clock(context.at),
+        ],
         callbackData: `${context.incident.id}:${step.order}`,
       });
       if (!result.ok) {
