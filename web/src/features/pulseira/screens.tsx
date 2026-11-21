@@ -1,0 +1,313 @@
+import { useEffect, useRef, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import { easeOutSoft } from "../../components/motion";
+import { COUNTDOWN_SECONDS } from "./machine";
+import { formatTime } from "./chrome";
+
+/* Body (middle area) of each wristband state. */
+
+function MicIcon() {
+  return (
+    <svg width="48" height="48" viewBox="0 0 24 24" aria-hidden className="shrink-0">
+      <g fill="none" stroke="#4A2C82" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="9" y="2" width="6" height="12" rx="3" />
+        <path d="M5 11a7 7 0 0 0 14 0" />
+        <path d="M12 18v4" />
+        <path d="M8 22h8" />
+      </g>
+    </svg>
+  );
+}
+
+/**
+ * Passive listening indicator (D13: always listening). Same visual as the
+ * Paper "Toque para falar" circle, but not a button. A long press on it is a
+ * hidden dev shortcut for "speech detected".
+ */
+export function ProntaBody({ onDevSpeech }: { onDevSpeech: () => void }) {
+  const reduce = useReducedMotion();
+  const timer = useRef<number | undefined>(undefined);
+  const startPress = () => {
+    timer.current = window.setTimeout(onDevSpeech, 700);
+  };
+  const endPress = () => window.clearTimeout(timer.current);
+  useEffect(() => endPress, []);
+
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-5 p-6">
+      <div
+        className="relative size-60 shrink-0 select-none"
+        role="status"
+        aria-label="A pulseira está ouvindo"
+        onPointerDown={startPress}
+        onPointerUp={endPress}
+        onPointerLeave={endPress}
+        onPointerCancel={endPress}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{ WebkitTouchCallout: "none" }}
+      >
+        {!reduce && (
+          <>
+            <motion.span
+              aria-hidden
+              className="absolute inset-0 rounded-full border-2 border-primary"
+              animate={{ scale: [1, 1.14], opacity: [0.6, 0] }}
+              transition={{ duration: 3, ease: "easeOut", repeat: Infinity }}
+            />
+            <motion.span
+              aria-hidden
+              className="absolute inset-0 rounded-full border-2 border-primary"
+              animate={{ scale: [1, 1.14], opacity: [0.6, 0] }}
+              transition={{ duration: 3, ease: "easeOut", repeat: Infinity, delay: 1.5 }}
+            />
+          </>
+        )}
+        <motion.div
+          className="relative flex size-full flex-col items-center justify-center gap-3 rounded-full border-2 border-primary bg-primary-soft"
+          animate={reduce ? undefined : { scale: [1, 1.02, 1] }}
+          transition={{ duration: 3, ease: "easeInOut", repeat: Infinity }}
+        >
+          <MicIcon />
+          <div className="text-center text-[24px] leading-[28px] font-semibold text-[#4A2C82]">
+            Estou
+            <br />
+            ouvindo
+          </div>
+        </motion.div>
+      </div>
+      <p className="m-0 max-w-[300px] text-center text-lg leading-normal text-ink-muted">
+        Conte um recado para a família, como uma consulta ou um remédio acabando.
+      </p>
+    </div>
+  );
+}
+
+const bars: { h: number; strong: boolean }[] = [
+  { h: 20, strong: false },
+  { h: 44, strong: false },
+  { h: 64, strong: true },
+  { h: 36, strong: false },
+  { h: 56, strong: true },
+  { h: 72, strong: true },
+  { h: 40, strong: false },
+  { h: 60, strong: true },
+  { h: 28, strong: false },
+  { h: 48, strong: false },
+  { h: 16, strong: false },
+];
+
+export function GravandoBody() {
+  const reduce = useReducedMotion();
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-4">
+      <h2 className="m-0 text-2xl leading-[40px] font-bold text-ink">Gravando…</h2>
+      <div className="flex h-[72px] shrink-0 items-center gap-1.5" aria-hidden>
+        {bars.map((b, i) => (
+          <motion.span
+            key={i}
+            className={`block w-1.5 shrink-0 rounded-[3px] ${b.strong ? "bg-primary-strong" : "bg-primary"}`}
+            style={{ height: b.h }}
+            animate={reduce ? undefined : { scaleY: [1, 0.35 + ((i * 7) % 5) / 10, 1] }}
+            transition={{ duration: 0.7 + ((i * 3) % 5) * 0.12, ease: "easeInOut", repeat: Infinity, delay: i * 0.05 }}
+          />
+        ))}
+      </div>
+      <p className="m-0 text-center text-lg leading-[28px] text-ink-muted">Para sozinho quando você terminar de falar.</p>
+    </div>
+  );
+}
+
+export function AnotadoBody() {
+  const reduce = useReducedMotion();
+  const item = (delay: number) => ({
+    initial: reduce ? false : ({ opacity: 0, y: 12 } as const),
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.4, ease: easeOutSoft, delay },
+  });
+  return (
+    <div className="flex flex-1 flex-col justify-center gap-6 p-6">
+      <motion.h2 className="m-0 text-2xl leading-[40px] font-bold text-ink" {...item(0)}>
+        Anotei:
+      </motion.h2>
+      <motion.div className="flex flex-col gap-3 rounded-lg bg-paper p-6" {...item(0.1)}>
+        <div className="flex items-baseline gap-3">
+          <div className="font-display text-3xl leading-display font-semibold text-ink">Qui 15h</div>
+        </div>
+        <div className="text-xl leading-tight font-bold text-ink">Consulta no Hospital Santa Clara</div>
+        <div className="text-lg leading-normal text-ink">"Minha consulta ficou pra quinta às três"</div>
+      </motion.div>
+      <motion.p className="m-0 text-lg leading-normal text-ink" {...item(0.22)}>
+        Avisei a família e perguntei quem vai levar você.
+      </motion.p>
+    </div>
+  );
+}
+
+/** Seconds left until `deadline`, ticking a few times per second. */
+function useSecondsLeft(deadline: number) {
+  const [left, setLeft] = useState(() => Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+  useEffect(() => {
+    const id = window.setInterval(() => setLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000))), 200);
+    return () => window.clearInterval(id);
+  }, [deadline]);
+  return left;
+}
+
+const RING = 128;
+const STROKE = 4;
+const R = (RING - STROKE) / 2;
+const C = 2 * Math.PI * R;
+
+export function QuedaBody({ startedAt, deadline, onOk }: { startedAt: number; deadline: number; onOk: () => void }) {
+  const reduce = useReducedMotion();
+  const left = useSecondsLeft(deadline);
+  const total = deadline - startedAt;
+  const elapsedAtMount = useRef(Math.min(1, Math.max(0, (Date.now() - startedAt) / total)));
+  const remainingMs = Math.max(0, deadline - Date.now());
+
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6">
+      <h2 className="m-0 text-center text-[40px] leading-tight font-bold text-ink">Você está bem?</h2>
+      <div className="flex flex-col items-center gap-1">
+        <div className="relative flex items-center justify-center" style={{ width: RING, height: RING }}>
+          <svg width={RING} height={RING} className="absolute inset-0 -rotate-90" aria-hidden>
+            <circle cx={RING / 2} cy={RING / 2} r={R} fill="none" stroke="var(--color-urgent-soft)" strokeWidth={STROKE} />
+            <motion.circle
+              cx={RING / 2}
+              cy={RING / 2}
+              r={R}
+              fill="none"
+              stroke="var(--color-urgent)"
+              strokeWidth={STROKE}
+              strokeLinecap="round"
+              strokeDasharray={C}
+              initial={{ strokeDashoffset: C * elapsedAtMount.current }}
+              animate={{ strokeDashoffset: reduce ? C * elapsedAtMount.current : C }}
+              transition={{ duration: remainingMs / 1000, ease: "linear" }}
+            />
+          </svg>
+          <div
+            className="font-display text-4xl leading-display font-semibold text-urgent tabular-nums"
+            aria-live="off"
+          >
+            {left}
+          </div>
+        </div>
+        <p className="m-0 max-w-[340px] text-center text-lg leading-normal text-ink" aria-live="polite">
+          segundos para avisar a Maria
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onOk}
+        className="flex h-[120px] w-full shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-strong font-sans text-2xl leading-[40px] font-bold text-on-primary transition-opacity active:opacity-90"
+      >
+        Estou bem
+      </button>
+      <span className="sr-only">{`${left} de ${COUNTDOWN_SECONDS} segundos`}</span>
+    </div>
+  );
+}
+
+type Step = {
+  time: string;
+  timeSize: "xl" | "18";
+  timeMuted?: boolean;
+  marker: "done" | "pending" | "next";
+  title: string;
+  titleTone: "ink" | "pending" | "muted";
+  detail: string;
+};
+
+function Marker({ kind }: { kind: Step["marker"] }) {
+  const reduce = useReducedMotion();
+  if (kind === "done")
+    return (
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary-strong">
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden>
+          <motion.path
+            d="M5 12l5 5 9-10"
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            initial={reduce ? false : { pathLength: 0 }}
+            animate={{ pathLength: 1 }}
+            transition={{ duration: 0.45, ease: easeOutSoft, delay: 0.25 }}
+          />
+        </svg>
+      </span>
+    );
+  if (kind === "pending")
+    return (
+      <motion.span
+        className="block size-6 shrink-0 rounded-full border-[3px] border-pending"
+        animate={reduce ? undefined : { opacity: [1, 0.45, 1] }}
+        transition={{ duration: 2, ease: "easeInOut", repeat: Infinity }}
+      />
+    );
+  return <span className="block size-6 shrink-0 rounded-full border-2 border-dashed border-rule" />;
+}
+
+export function AjudaBody({ at }: { at: number }) {
+  const reduce = useReducedMotion();
+  const steps: Step[] = [
+    {
+      time: formatTime(new Date(at)),
+      timeSize: "xl",
+      marker: "done",
+      title: "Mensagem enviada para a Maria",
+      titleTone: "ink",
+      detail: "Pelo WhatsApp, com onde você está",
+    },
+    {
+      time: "agora",
+      timeSize: "18",
+      marker: "pending",
+      title: "Esperando a Maria responder",
+      titleTone: "pending",
+      detail: "Se ela não responder em 2 minutos, ligamos para o próximo",
+    },
+    {
+      time: formatTime(new Date(at + 2 * 60_000)),
+      timeSize: "xl",
+      timeMuted: true,
+      marker: "next",
+      title: "Ligação para o Pedro",
+      titleTone: "muted",
+      detail: "Depois, orientamos chamar o SAMU 192",
+    },
+  ];
+  const titleTone = { ink: "text-ink font-bold", pending: "text-pending font-bold", muted: "text-ink-muted font-semibold" };
+
+  return (
+    <div className="flex flex-1 flex-col gap-4 px-6 pt-6 pb-4">
+      <h2 className="m-0 text-2xl leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
+      <ol className="m-0 flex list-none flex-col p-0">
+        {steps.map((s, i) => (
+          <motion.li
+            key={s.title}
+            className={`flex items-start gap-4 py-4 ${i < steps.length - 1 ? "border-b border-primary-soft" : ""}`}
+            initial={reduce ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, ease: easeOutSoft, delay: 0.1 + i * 0.08 }}
+          >
+            <div
+              className={`w-16 shrink-0 font-display leading-tight font-bold whitespace-pre ${
+                s.timeSize === "xl" ? "text-xl" : "text-[18px]"
+              } ${s.timeMuted ? "text-ink-muted" : "text-ink"}`}
+            >
+              {s.time}
+            </div>
+            <Marker kind={s.marker} />
+            <div className="flex flex-1 flex-col gap-0.5">
+              <div className={`text-lg leading-[28px] ${titleTone[s.titleTone]}`}>{s.title}</div>
+              <div className="text-base leading-[22px] text-ink-muted">{s.detail}</div>
+            </div>
+          </motion.li>
+        ))}
+      </ol>
+    </div>
+  );
+}

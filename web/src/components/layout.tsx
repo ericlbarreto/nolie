@@ -1,0 +1,133 @@
+import { NavLink, Outlet, useLocation } from "react-router";
+import { motion } from "motion/react";
+import { Avatar, Logo } from "./brand";
+import { PageTransition, easeOutSoft } from "./motion";
+
+const tabs = [
+  { to: "/painel", label: "Painel" },
+  { to: "/agente", label: "Agente" },
+];
+
+function isActive(pathname: string, to: string) {
+  if (to === "/painel") return pathname.startsWith("/painel") || pathname.startsWith("/alerta");
+  return pathname.startsWith(to);
+}
+
+/** Desktop top bar: logo, Painel/Agente tabs (active = dark pill), Maria's profile. */
+export function TopNav() {
+  const { pathname } = useLocation();
+  return (
+    <header className="flex items-center gap-10 border-b border-rule px-16 py-[18px]">
+      <NavLink to="/" aria-label="Início">
+        <Logo />
+      </NavLink>
+      <nav className="flex grow gap-1.5" aria-label="Seções">
+        {tabs.map((t) => {
+          const active = isActive(pathname, t.to);
+          return (
+            <NavLink
+              key={t.to}
+              to={t.to}
+              className={`relative rounded-full px-3.5 py-2 text-[15px] leading-5 font-medium transition-colors duration-200 ${
+                active ? "text-white" : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="nav-pill"
+                  className="absolute inset-0 rounded-full bg-ink"
+                  transition={{ duration: 0.35, ease: easeOutSoft }}
+                />
+              )}
+              <span className="relative">{t.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
+      <div className="flex items-center gap-2.5">
+        <Avatar />
+        <div className="flex flex-col">
+          <span className="text-[14px] leading-[18px] font-medium text-ink">Maria</span>
+          <span className="text-[12px] leading-4 text-ink-muted">Filha do Seu José</span>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/** Phone top bar: logo and avatar. */
+export function MobileTopBar() {
+  return (
+    <header className="flex items-center justify-between border-b border-rule px-5 pt-2 pb-4">
+      <NavLink to="/" aria-label="Início">
+        <Logo size={24} textSize={19} />
+      </NavLink>
+      <Avatar />
+    </header>
+  );
+}
+
+/** Phone bottom tabs. */
+export function MobileTabs() {
+  const { pathname } = useLocation();
+  return (
+    <nav
+      className="sticky bottom-0 z-20 flex justify-center gap-2 border-t border-rule bg-white px-5 pt-2.5 pb-7"
+      aria-label="Seções"
+    >
+      {tabs.map((t) => {
+        const active = isActive(pathname, t.to);
+        return (
+          <NavLink
+            key={t.to}
+            to={t.to}
+            className={`relative flex h-11 flex-1 basis-0 items-center justify-center rounded-full text-[15px] leading-5 font-medium ${
+              active ? "text-white" : "text-ink-muted"
+            }`}
+          >
+            {active && (
+              <motion.span
+                layoutId="tab-pill"
+                className="absolute inset-0 rounded-full bg-ink"
+                transition={{ duration: 0.35, ease: easeOutSoft }}
+              />
+            )}
+            <span className="relative">{t.label}</span>
+          </NavLink>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function Footer({ className = "" }: { className?: string }) {
+  return (
+    <footer className={`border-t border-rule px-5 py-[18px] md:px-16 ${className}`}>
+      <p className="text-[14px] leading-[18px] text-ink-muted">Dados sintéticos. Não substitui o 192.</p>
+    </footer>
+  );
+}
+
+/** Layout for the family screens (Painel, Agente, Detalhe do alerta). */
+export function FamilyLayout() {
+  const { pathname } = useLocation();
+  return (
+    <div className="flex min-h-dvh flex-col bg-white">
+      <div className="hidden md:block">
+        <TopNav />
+      </div>
+      <div className="md:hidden">
+        <MobileTopBar />
+      </div>
+      <main className="flex-1">
+        <PageTransition key={pathname}>
+          <Outlet />
+        </PageTransition>
+      </main>
+      <Footer />
+      <div className="md:hidden">
+        <MobileTabs />
+      </div>
+    </div>
+  );
+}
