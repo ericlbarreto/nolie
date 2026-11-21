@@ -122,8 +122,8 @@ export function IntroBackdrop({
       />
 
       {withVideo ? (
-        /* Plays once and stays on its last frame, which is the final photo.
-           Skipped halfway, it fades out to that photo instead. */
+        /* Plays once, then cross-fades to the final photo (sharper than a
+           video frame). Skipped halfway, it fades out the same way. */
         <motion.video
           className="absolute inset-0 h-full w-full object-cover"
           style={endStyle?.backgroundPosition ? { objectPosition: String(endStyle.backgroundPosition) } : undefined}
@@ -140,8 +140,8 @@ export function IntroBackdrop({
           }}
           onError={onVideoEnd}
           initial={false}
-          animate={{ opacity: phase === "done" && !ended ? 0 : 1 }}
-          transition={{ duration: 0.5, ease: easeOutSoft }}
+          animate={{ opacity: phase === "done" ? 0 : 1 }}
+          transition={{ duration: ended ? 0.8 : 0.5, ease: easeOutSoft }}
         />
       ) : videoSrc ? null : (
         /* First frame: he looks at the wristband, with a slow push-in. */
