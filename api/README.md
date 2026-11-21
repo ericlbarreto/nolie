@@ -26,7 +26,7 @@ The server: receives events from the wristband and feeds the dashboard. Design a
 - A seed script: `pnpm --filter @nolie/api seed` loads the demo data into the configured database.
 - Tests in `test/`: 184 passing (with the MongoDB tests, see below).
 
-Not built: real authentication, speech-to-text, real message and call channels, the voice pipeline.
+Not built: real authentication, speech-to-text, the voice pipeline. The real phone call (Twilio) and WhatsApp message exist but stay off until configured (see Real channels).
 
 ## Environment variables
 
@@ -43,6 +43,14 @@ Read only in `src/config.ts`. An empty value counts as not set.
 | `CLIPS_DIR` | `data/clips` | Where the 30 s clips are saved (git-ignored) |
 | `DEV_ENDPOINTS` | `0` | `1` registers the development-only routes. Never in production |
 | `ESCALATION_TIME_SCALE` | `1` | Multiplies every escalation wait; `0.05` makes 120 s last 6 s |
+| `PUBLIC_BASE_URL` | unset | Public https address of this server, no trailing slash (Twilio and Meta call it back) |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | unset | Real phone call. All three plus `PUBLIC_BASE_URL`, or the call stays simulated |
+| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | unset | Real WhatsApp message. Both, or the message stays simulated |
+| `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | unset | Needed for the delivered and read receipts webhook (the token has at least 8 characters) |
+| `WHATSAPP_API_VERSION` | `v21.0` | Graph API version |
+| `WHATSAPP_TEMPLATE_FALL`, `WHATSAPP_TEMPLATE_SYMPTOM`, `WHATSAPP_TEMPLATE_WEEKLY` | `queda_detectada`, `sintoma_detectado`, `resumo_semanal` | Names of the approved templates |
+| `INTERNAL_TOKEN` | unset | Secret (at least 8 characters) for the internal notification routes. Unset = those routes do not exist |
+| `DEMO_PHONE_MARIA`, `DEMO_PHONE_PEDRO`, `DEMO_PHONE_ANA` | fake numbers | Real numbers (international format, `+55...`) for the demo caregivers |
 
 ## Run it
 
@@ -73,6 +81,18 @@ Without it the in-memory repository tests run and the MongoDB ones are skipped.
 ```bash
 pnpm typecheck
 ```
+
+## Real channels
+
+By default every channel is simulated. A real channel turns on only when its settings are complete (see the table above); the server logs which ones are real at startup.
+
+- **Phone call** (Twilio): the call plays a message in Portuguese and asks the caregiver to press 1. Pressing 1 marks the step answered and acknowledges the incident, which stops the rest of the chain. A call that ends unanswered marks the step failed.
+- **WhatsApp message** (Cloud API): a template message with the person, the place and the time. Delivered and read receipts come back to `POST /api/webhooks/whatsapp` and appear in the timeline.
+- **Symptom alert and weekly summary**: `POST /api/internal/notifications/symptom` and `POST /api/internal/notifications/weekly-summary`, with `Authorization: Bearer <INTERNAL_TOKEN>`. They go to caregivers who list WhatsApp as a channel.
+- Twilio and Meta call back to `PUBLIC_BASE_URL`, so the server needs a public https address (for a demo, a tunnel such as ngrok). Every webhook checks the provider's signature.
+- Put the settings in `api/.env.real` (git-ignored by `.env.*`) and load them with `set -a; source api/.env.real; set +a`. Never commit tokens.
+
+Step by step: [`../docs/superpowers/plans/2026-11-21-p7-real-channels.md`](../docs/superpowers/plans/2026-11-21-p7-real-channels.md), Task 8.
 
 ## Escalation demo
 

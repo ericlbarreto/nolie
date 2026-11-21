@@ -8,6 +8,7 @@
 #pragma once
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <string>
 
@@ -139,6 +140,72 @@ inline bool parseAckId(const std::string& message, std::string* id) {
   size_t end = message.find('"', start);
   if (end == std::string::npos || end == start) return false;
   *id = message.substr(start, end - start);
+  return true;
+}
+
+/// Stage 2: the person's answer to "Voce esta bem?". `ok` means "estou bem"; otherwise "preciso de ajuda".
+inline std::string jsonTriageAnswer(const EventHeader& h, const std::string& incident_ref, bool ok) {
+  const std::string head = detail::head("triage_answer", h);
+  if (head.empty() || !detail::validId(incident_ref)) return "";
+  return head + detail::ref(incident_ref) + (ok ? ",\"answer\":\"ok\"}" : ",\"answer\":\"help\"}");
+}
+
+/// Confirms that a server command arrived. Not an event: it has no id of its own and is not resent.
+inline std::string jsonCommandAck(const char* device_id, const std::string& command_id) {
+  if (!detail::validId(device_id) || !detail::validId(command_id)) return "";
+  return std::string("{\"type\":\"command_ack\",\"device_id\":\"") + device_id + "\",\"id\":\"" + command_id + "\"}";
+}
+
+/// A command from the server, for example
+/// `{"type":"command","id":"cmd_a1b2c3d4","name":"show_message","args":{"text":"Avisamos Maria","seconds":10},"expires_at":"..."}`.
+struct ServerCommand {
+  std::string id;
+  std::string name;  // "show_message" or "ring"
+  std::string text;  // show_message only; plain ASCII, no quotes (the server guarantees it)
+  int seconds = 0;
+};
+
+namespace detail {
+/// Reads `"key":"value"` (no escapes: the server never sends quotes or backslashes in these fields).
+inline bool stringField(const std::string& message, const char* key, std::string* out) {
+  const std::string pattern = std::string("\"") + key + "\":\"";
+  size_t start = message.find(pattern);
+  if (start == std::string::npos) return false;
+  start += pattern.size();
+  const size_t end = message.find('"', start);
+  if (end == std::string::npos || end == start) return false;
+  *out = message.substr(start, end - start);
+  return true;
+}
+
+/// Reads `"key":123` (up to 4 digits).
+inline bool intField(const std::string& message, const char* key, int* out) {
+  const std::string pattern = std::string("\"") + key + "\":";
+  size_t start = message.find(pattern);
+  if (start == std::string::npos) return false;
+  start += pattern.size();
+  size_t end = start;
+  while (end < message.size() && message[end] >= '0' && message[end] <= '9') end++;
+  if (end == start || end - start > 4) return false;
+  *out = atoi(message.substr(start, end - start).c_str());
+  return true;
+}
+}  // namespace detail
+
+/// Reads a server command. Like `parseAckId` this is a simple substring parser, not general JSON.
+/// Returns false for anything that is not a well-formed `show_message` or `ring` command.
+inline bool parseCommand(const std::string& message, ServerCommand* out) {
+  if (message.find("\"type\":\"command\"") == std::string::npos) return false;
+  ServerCommand c;
+  if (!detail::stringField(message, "id", &c.id) || !detail::validId(c.id)) return false;
+  if (!detail::stringField(message, "name", &c.name)) return false;
+  if (!detail::intField(message, "seconds", &c.seconds)) return false;
+  if (c.name == "show_message") {
+    if (!detail::stringField(message, "text", &c.text) || c.text.size() > 60) return false;
+  } else if (c.name != "ring") {
+    return false;
+  }
+  *out = c;
   return true;
 }
 

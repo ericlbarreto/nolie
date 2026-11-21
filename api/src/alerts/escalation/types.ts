@@ -7,8 +7,10 @@ export interface IncidentContext {
   caregiver: Caregiver;
   membership: Membership;
   at: Date;
-  /** For example "na sala" or "local desconhecido". The text the family sees about where it happened. */
+  /** For example "na sala" or "local desconhecido". Short and speakable: a phone call reads it aloud. */
   locationText: string;
+  /** A map link, for written messages only (never read aloud). */
+  locationLink?: string;
 }
 
 export interface SendResult {

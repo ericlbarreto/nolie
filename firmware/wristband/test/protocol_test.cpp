@@ -29,6 +29,8 @@ int main() {
   const EventHeader h4 = {"wristband-001", "k7f3", 4, 28100};
   const EventHeader h5 = {"wristband-001", "k7f3", 5, 90000};
   const EventHeader h6 = {"wristband-001", "k7f3", 6, 120000};
+  const EventHeader h7 = {"wristband-001", "k7f3", 7, 150000};
+  const EventHeader h8 = {"wristband-001", "k7f3", 8, 151000};
 
   const std::string ref = eventId(h1);
   CHECK(ref == "k7f3-1");
@@ -43,6 +45,9 @@ int main() {
       jsonAudioStart("wristband-001", "clp_k7f3_1", ref, 16000, 30000),
       jsonAudioEnd("clp_k7f3_1", 960000),
       jsonFallDetected(h1, 9.99f, true, 0),
+      jsonTriageAnswer(h7, ref, true),
+      jsonTriageAnswer(h8, ref, false),
+      jsonCommandAck("wristband-001", "cmd_a1b2c3d4"),
   };
 
   std::vector<std::string> golden = goldenLines();
@@ -102,6 +107,36 @@ int main() {
   CHECK(!parseAckId("{\"type\":\"error\",\"message\":\"invalid event\"}", &id));
   CHECK(!parseAckId("{\"type\":\"ack\"}", &id));
   CHECK(!parseAckId("not json", &id));
+
+  // Stage 2: commands from the server.
+  ServerCommand cmd;
+  CHECK(parseCommand("{\"type\":\"command\",\"id\":\"cmd_a1b2c3d4\",\"name\":\"show_message\",\"args\":{\"text\":\"Avisamos Maria\","
+                     "\"seconds\":10},\"expires_at\":\"2026-11-21T15:01:00.000Z\"}",
+                     &cmd));
+  CHECK(cmd.id == "cmd_a1b2c3d4");
+  CHECK(cmd.name == "show_message");
+  CHECK(cmd.text == "Avisamos Maria");
+  CHECK_EQ(cmd.seconds, 10);
+  CHECK(parseCommand("{\"type\":\"command\",\"id\":\"cmd_2\",\"name\":\"ring\",\"args\":{\"seconds\":5},\"expires_at\":\"x\"}", &cmd));
+  CHECK(cmd.name == "ring");
+  CHECK_EQ(cmd.seconds, 5);
+  // Not a command, or a broken one: the wristband must ignore it.
+  CHECK(!parseCommand("{\"type\":\"ack\",\"id\":\"k7f3-1\"}", &cmd));
+  CHECK(!parseCommand("{\"type\":\"command_ack\",\"device_id\":\"wristband-001\",\"id\":\"cmd_a1b2c3d4\"}", &cmd));
+  CHECK(!parseCommand("{\"type\":\"command\",\"id\":\"cmd_3\",\"name\":\"ring\",\"args\":{}}", &cmd));  // no seconds
+  CHECK(!parseCommand("{\"type\":\"command\",\"id\":\"cmd_4\",\"name\":\"reboot\",\"args\":{\"seconds\":5}}", &cmd));
+  CHECK(!parseCommand("{\"type\":\"command\",\"id\":\"cmd_5\",\"name\":\"show_message\",\"args\":{\"seconds\":5}}", &cmd));  // no text
+  CHECK(!parseCommand("{\"type\":\"command\",\"id\":\"bad id\",\"name\":\"ring\",\"args\":{\"seconds\":5}}", &cmd));
+  CHECK(!parseCommand("{\"type\":\"command\",\"id\":\"cmd_6\",\"name\":\"show_message\",\"args\":{\"text\":\"" + std::string(61, 'x') +
+                      "\",\"seconds\":5}}", &cmd));
+  CHECK(!parseCommand("{\"type\":\"command\",\"id\":\"cmd_7\",\"name\":\"ring\",\"args\":{\"seconds\":99999}}", &cmd));  // 5 digits
+  CHECK(!parseCommand("not json", &cmd));
+  // The acknowledgement and the answer refuse bad ids.
+  CHECK(jsonCommandAck("wristband-001", "bad id").empty());
+  CHECK(jsonCommandAck("wrist band", "cmd_1").empty());
+  CHECK(jsonCommandAck("wristband-001", "").empty());
+  CHECK(jsonTriageAnswer(h7, "", true).empty());
+  CHECK(jsonTriageAnswer(h7, "bad ref", false).empty());
 
   return report("protocol");
 }

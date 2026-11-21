@@ -46,6 +46,12 @@ arduino-cli upload -p /dev/cu.usbserial-XXXX --fqbn esp32:esp32:m5stack_stickc_p
 
 Flashing replaces whatever program was on the wristband. The USB cable must carry data.
 
+## Stage 2: the question and the server's messages
+
+When the alarm starts the screen asks "Voce esta bem?" with the 20 s countdown. **A** = "estou bem" (cancels the alert, sent as `triage_answer ok`). **B** = "preciso de ajuda" (alerts the family at once, `triage_answer help`). Doing nothing for 20 s still confirms the fall, as before. The question is asked by the wristband itself, so it works with no network.
+
+The server can send a short message that appears at the bottom of the monitor and sent screens for a few seconds (who was told, who answered) and a `ring` that makes the wristband beep. Each command is confirmed with `command_ack`. Text is plain ASCII: the display font has no accents. The screen stays landscape (240 x 135); the Paper "Visor" is portrait, which is not done.
+
 ## Two switches (`config.h`)
 
 - `PAUSE_BEEPS_WHILE_RECORDING` (default `1`): currently cosmetic. While a clip records, the firmware always switches the speaker off, so alarm beeps are silent whenever Wi-Fi is up and a clip records (the clip lasts 30 s, longer than the 20 s cancel window); this flag does not change that. The real decision is still open and tied to spike S0: a screen-only alarm while recording, starting the clip after the cancel window, or switching the speaker off only if S0 shows the microphone and buzzer conflict. When the wristband is offline no clip is recorded and the local alarm works fully.

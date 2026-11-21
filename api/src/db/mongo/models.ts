@@ -76,6 +76,7 @@ const incidentSchema = new Schema(
     note: String,
     sensor_trace: Schema.Types.Mixed,
     clip: Schema.Types.Mixed,
+    triage: Schema.Types.Mixed,
     location: Schema.Types.Mixed,
     repeats: [Schema.Types.Mixed],
     timeline: [Schema.Types.Mixed],

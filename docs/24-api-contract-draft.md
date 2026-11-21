@@ -12,7 +12,9 @@ The firmware (`fall_detector`, `03-fall-detection.md`) already computes everythi
 | Impact: `how` = strong or free-fall + impact, `peak_g`, `freefall_ms` | `fall_detected { impact_g, trigger, free_fall_ms, thresholds_version }` | "Queda livre" and "Impacto X g" in *O que a pulseira sentiu* |
 | Observation: `mad`, median gyro, `calm` | `fall_checked { mad_g, gyro_median_dps, calm }` | "Imóvel desde então" (calm) or "dismissed" (not calm) |
 | Alarm countdown ends without cancel | `fall_confirmed { impact_g }` | Starts the escalation |
-| Button A during the alarm | `fall_cancelled` | "Estou bem" / cancelled |
+| Button A during the alarm | `triage_answer { incident_ref, answer: "ok" }` | "Estou bem" (the alarm stops) |
+| Button B during the alarm | `triage_answer { incident_ref, answer: "help" }` | "Preciso de ajuda" (escalates at once) |
+| 20 s without an answer | `fall_confirmed` | Starts the escalation |
 | Button A held 1.5 s | `sos` | SOS incident |
 | Battery | `heartbeat { battery, wifi_rssi }` | Battery and "pulseira online" |
 
@@ -29,6 +31,8 @@ Notes:
 |---|---|---|
 | `fall_detected` | `device_id`, `id`, `device_ms`, `impact_g`, `trigger?`, `free_fall_ms?`, `thresholds_version?` | ✅ schema and server; ⬜ firmware does not send yet |
 | `fall_checked` | `device_id`, `device_ms`, `mad_g`, `gyro_median_dps`, `calm` | ✅ schema and server; ⬜ firmware |
+| `triage_answer` | `device_id`, `id`, `incident_ref`, `answer` (`ok` or `help`) | ✅ schema and server |
+| `command_ack` | `device_id`, `id` (the command id) | ✅ schema and server |
 | `fall_confirmed`, `fall_cancelled`, `sos` | `device_id`, `id`, `device_ms` (+ `impact_g` for confirmed) | ✅ schema and server; ⬜ firmware |
 | `heartbeat` | `device_id`, `battery`, `wifi_rssi?` | ✅ schema and server; ⬜ firmware |
 | `audio_start` / binary frames / `audio_end` | below | ✅ schema, server and tests; ⬜ firmware |
@@ -57,7 +61,9 @@ The server answers `{ "type": "ack", "id": ... }` for events that carry an `id`,
 
 **Continuous listening ("24/7") is Mateus's area** (`05-voice-and-listening.md`), not part of the fall clip. Eric's part is only this: **save the 30 seconds that follow the detection**, so the UI and the voice pipeline can fetch them. `pre_ms` stays at 0 (no audio from before the fall).
 
-## 3. Server → wristband (commands) *[Proposal; ⬜ not implemented]*
+## 3. Server → wristband (commands) *[✅ `show_message` and `ring` (P6); the rest is not planned]*
+
+Implemented in P6: the server sends `{ "type":"command", "id", "name", "args", "expires_at" }`, valid for 60 s, and the wristband answers `{ "type":"command_ack", "device_id", "id" }`. `ask_triage` was dropped: the wristband asks "Você está bem?" by itself when the alarm starts, so the question does not depend on the network. The table below is the original proposal.
 
 | Command | Fields | Use |
 |---|---|---|
@@ -79,11 +85,14 @@ The server answers `{ "type": "ack", "id": ... }` for events that carry an `id`,
 | (all) | `GET /health` | ✅ | |
 | Alert detail: location | `POST` and `GET /api/persons/:id/location` (the `GET` adds `age_s`) | ✅ | Eric |
 | Alert detail: audio player | `GET /api/clips/:clipId`, `GET /api/clips/:clipId/audio.wav` | ✅ | Eric |
-| Panel and alerts | `GET /api/persons/:id/incidents`, `GET /api/incidents/:id`, `POST /api/incidents/:id/resolve`, `POST /api/incidents/:id/false-alarm` | ⬜ | Eric |
+| Panel and alerts | `GET /api/persons/:id/incidents`, `GET /api/incidents/:id` (now with the incident `location`), `POST /api/incidents/:id/resolve`, `POST /api/incidents/:id/false-alarm` | ✅ | Eric |
 | Pairing the wristband to a person | `POST /api/devices/pair` | ⬜ | Eric |
-| Panel overview and timeline | `GET /api/persons/:id/overview`, `GET /api/persons/:id/timeline?date=` | ⬜ | Eric (incidents) + Mateus (messages) |
-| Caregivers | `GET/POST/PATCH/DELETE /api/persons/:id/members`, `GET/PUT /api/persons/:id/escalation-policy` | ⬜ | Open (Q19) |
+| Panel overview and day timeline | `GET /api/persons/:id/overview`, `GET /api/persons/:id/timeline?date=` | ✅ | Eric (incidents) + Mateus (messages) |
+| Escalation policy | `GET\|PUT /api/persons/:id/escalation-policy` | ✅ | Eric |
+| Caregivers | `GET/POST/PATCH/DELETE /api/persons/:id/members` | ⬜ | Open (Q19) |
 | Agent: messages, tasks, insights, conversations, doctor summary | see `20-ui-to-api-map.md` | ⬜ | Mateus |
+
+The location reaches an incident only through `POST /api/persons/:id/location`; the `/ws/phone` path only forwards to dashboards and is not stored.
 
 ## 6. How events become an incident *[Proposal]*
 

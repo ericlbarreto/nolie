@@ -95,7 +95,15 @@ export const audioEndSchema = z.object({
 export type AudioEnd = z.infer<typeof audioEndSchema>;
 
 /** Anything a wristband may send as a text message. */
-export const deviceMessageSchema = z.union([deviceEventSchema, audioStartSchema, audioEndSchema]);
+/** The wristband confirms that it received a server command (see commands.ts). */
+export const commandAckSchema = z.object({
+  type: z.literal("command_ack"),
+  device_id: z.string().min(1),
+  id: z.string().min(1),
+});
+export type CommandAck = z.infer<typeof commandAckSchema>;
+
+export const deviceMessageSchema = z.union([deviceEventSchema, audioStartSchema, audioEndSchema, commandAckSchema]);
 
 /** Location sent by the phone (the wristband has no GPS). */
 export const phoneLocationSchema = z.object({

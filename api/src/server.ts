@@ -2,10 +2,24 @@ import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { createRepository } from "./db/factory.js";
 import { seedDemoData } from "./db/seed.js";
+import { buildProviders } from "./alerts/escalation/providers/registry.js";
+import { Notifier } from "./notifications/notifier.js";
 
 const config = loadConfig();
 const { repo, kind, close: closeRepository } = await createRepository(config.MONGODB_URI);
-await seedDemoData(repo);
+await seedDemoData(repo, {
+  maria: config.DEMO_PHONE_MARIA,
+  pedro: config.DEMO_PHONE_PEDRO,
+  ana: config.DEMO_PHONE_ANA,
+});
+const providers = buildProviders(config);
+const notifier = providers.whatsapp
+  ? new Notifier({
+      repo,
+      whatsapp: providers.whatsapp,
+      templates: { symptom: config.WHATSAPP_TEMPLATE_SYMPTOM, weekly: config.WHATSAPP_TEMPLATE_WEEKLY },
+    })
+  : undefined;
 
 const app = await buildApp({
   webOrigin: config.WEB_ORIGIN,
@@ -17,8 +31,16 @@ const app = await buildApp({
   startConductor: true,
   clipsDir: config.CLIPS_DIR,
   repository: repo,
+  adapters: providers.adapters,
+  webhooks: providers.webhooks,
+  notifier,
+  internalToken: config.INTERNAL_TOKEN,
 });
 app.log.info(`storage: ${kind}`);
+app.log.info(`real channels: ${providers.real.length ? providers.real.join(", ") : "none (all simulated)"}`);
+if (providers.real.length && !config.DEMO_PHONE_MARIA && !config.DEMO_PHONE_PEDRO) {
+  app.log.warn("real channels are on but the demo caregivers still have fake phone numbers (DEMO_PHONE_*)");
+}
 if (!config.DEMO_TOKEN) app.log.warn("DEMO_TOKEN is not set: incident routes are open");
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

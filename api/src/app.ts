@@ -5,6 +5,11 @@ import { EscalationConductor } from "./alerts/escalation/conductor.js";
 import { createSimulatedAdapters } from "./alerts/escalation/adapters/simulated.js";
 import type { AdapterRegistry } from "./alerts/escalation/types.js";
 import { IncidentService } from "./alerts/incident/service.js";
+import { CommandBus } from "./commands/command-bus.js";
+import { VisorNotifier } from "./commands/visor.js";
+import type { TriageClassifier } from "./triage/classifier.js";
+import { TriageService } from "./triage/service.js";
+import { createLocator } from "./alerts/incident/location.js";
 import { InMemoryRepository } from "./db/memory.js";
 import type { Repository } from "./db/repository.js";
 import { EventBus } from "./services/bus.js";
@@ -14,6 +19,11 @@ import { registerLocationRoutes } from "./routes/location.js";
 import { registerClipRoutes } from "./routes/clips.js";
 import { registerIncidentRoutes } from "./routes/incidents.js";
 import { registerDevRoutes } from "./routes/dev.js";
+import { registerDashboardRoutes } from "./routes/dashboard.js";
+import { registerPolicyRoutes } from "./routes/policy.js";
+import { registerWebhookRoutes, type WebhookOptions } from "./routes/webhooks.js";
+import { registerNotificationRoutes } from "./routes/notifications.js";
+import type { Notifier } from "./notifications/notifier.js";
 import { registerDeviceWs } from "./ws/device.js";
 import { registerDashboardWs } from "./ws/dashboard.js";
 import { registerPhoneWs } from "./ws/phone.js";
@@ -23,6 +33,7 @@ declare module "fastify" {
     repository: Repository;
     incidents: IncidentService;
     conductor: EscalationConductor;
+    commands: CommandBus;
   }
 }
 
@@ -47,14 +58,24 @@ export interface AppOptions {
   startConductor?: boolean;
   /** Registers the development-only routes. */
   devEndpoints?: boolean;
+  /** Listens to the clip of each incident (the hook for the voice work). Without one there is no triage. */
+  classifier?: TriageClassifier;
+  /** Provider webhooks (Twilio, WhatsApp). Each one is registered only when its settings are given. */
+  webhooks?: WebhookOptions;
+  /** Sends symptom alerts and weekly summaries. Needs `internalToken` as well. */
+  notifier?: Notifier;
+  /** Secret for the internal notification routes. */
+  internalToken?: string;
 }
 
 /** Builds the server without starting it (tests start it on a free port). */
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false });
   const bus = new EventBus();
+  const commands = new CommandBus({ clock: options.clock });
   const repository = options.repository ?? new InMemoryRepository();
   const clips = new ClipStore(options.clipsDir || undefined);
+  const locations = new LocationStore();
   // The service asks the conductor to start escalations, and the conductor asks the service to
   // tell the dashboards: each gets the other through a closure.
   let conductor!: EscalationConductor;
@@ -63,6 +84,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     bus,
     clock: options.clock,
     onEffect: (effect, incident) => conductor.handleEffect(effect, incident),
+    locate: createLocator({ store: locations, repo: repository }),
     logger: { warn: (message) => app.log.warn(message) },
   });
   conductor = new EscalationConductor({
@@ -73,11 +95,23 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     timeScale: options.escalationTimeScale,
     logger: { warn: (message) => app.log.warn(message), error: (message) => app.log.error(message) },
   });
+  const triage = options.classifier
+    ? new TriageService({
+        repo: repository,
+        classifier: options.classifier,
+        publish: (incident, now) => incidents.publishIncident(incident, now),
+        clock: options.clock,
+        logger: { warn: (message) => app.log.warn(message) },
+      })
+    : undefined;
   app.decorate("repository", repository);
   app.decorate("incidents", incidents);
   app.decorate("conductor", conductor);
+  app.decorate("commands", commands);
+  const stopVisor = new VisorNotifier({ bus, commands, repo: repository }).start();
   app.addHook("onClose", async () => {
     conductor.stop();
+    stopVisor();
   });
   if (options.startConductor) conductor.start();
 
@@ -87,13 +121,17 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
 
   app.get("/health", async () => ({ status: "ok" }));
 
-  registerDeviceWs(app, bus, clips, incidents);
+  registerDeviceWs(app, bus, clips, incidents, commands, triage);
   registerDashboardWs(app, bus);
   registerPhoneWs(app, bus);
-  registerLocationRoutes(app, bus, new LocationStore(), options.locationToken);
+  registerLocationRoutes(app, bus, locations, options.locationToken);
   registerClipRoutes(app, clips);
   registerIncidentRoutes(app, incidents, { demoToken: options.demoToken, clock: options.clock });
-  if (options.devEndpoints) registerDevRoutes(app, conductor, incidents);
+  registerDashboardRoutes(app, repository, incidents, { demoToken: options.demoToken, clock: options.clock });
+  registerPolicyRoutes(app, repository, options.demoToken);
+  if (options.devEndpoints) registerDevRoutes(app, conductor, incidents, commands);
+  if (options.webhooks) registerWebhookRoutes(app, conductor, incidents, options.webhooks);
+  if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
 
   return app;
 }

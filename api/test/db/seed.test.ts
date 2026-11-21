@@ -18,7 +18,7 @@ describe("seedDemoData", () => {
       { order: 1, caregiver_id: DEMO_CAREGIVERS.maria, channel: "whatsapp_message", wait_s: 120 },
       { order: 2, caregiver_id: DEMO_CAREGIVERS.pedro, channel: "phone_call", wait_s: 120 },
     ]);
-    expect(policy).toMatchObject({ triage_wait_s: 30, failure_retry_s: 10, samu_guidance_after_s: 120 });
+    expect(policy).toMatchObject({ triage_wait_s: 20, failure_retry_s: 10, samu_guidance_after_s: 120 });
   });
 
   it("every step of the policy points to a caregiver that exists and listed that channel", async () => {

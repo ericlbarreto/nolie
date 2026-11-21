@@ -2,6 +2,8 @@ import type { FastifyInstance } from "fastify";
 import type { RawData } from "ws";
 import { deviceMessageSchema, type AudioStart } from "@nolie/shared";
 import type { IncidentService } from "../alerts/incident/service.js";
+import type { CommandBus } from "../commands/command-bus.js";
+import type { TriageService } from "../triage/service.js";
 import type { EventBus } from "../services/bus.js";
 import { ClipStore, MAX_CLIP_BYTES, clipSeconds } from "../services/clips.js";
 
@@ -31,6 +33,8 @@ export function registerDeviceWs(
   bus: EventBus,
   clips: ClipStore,
   incidents: IncidentService,
+  commands: CommandBus,
+  triage?: TriageService,
 ): void {
   app.get("/ws/device", { websocket: true }, (socket) => {
     let active: ActiveClip | undefined;
@@ -38,6 +42,16 @@ export function registerDeviceWs(
 
     const send = (message: object) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
+    };
+
+    // The first message that says which wristband this is connects the socket to its commands.
+    let detach: (() => void) | undefined;
+    let boundDevice: string | undefined;
+    const bind = (deviceId: string) => {
+      if (boundDevice === deviceId) return;
+      detach?.();
+      boundDevice = deviceId;
+      detach = commands.attach(deviceId, (command) => send(command));
     };
 
     async function handle(data: RawData, isBinary: boolean): Promise<void> {
@@ -71,6 +85,12 @@ export function registerDeviceWs(
         return;
       }
       const message = parsed.data;
+      if ("device_id" in message) bind(message.device_id);
+
+      if (message.type === "command_ack") {
+        commands.ack(message.device_id, message.id);
+        return;
+      }
 
       if (message.type === "audio_start") {
         active = { start: message, chunks: [], bytes: 0 };
@@ -101,13 +121,15 @@ export function registerDeviceWs(
             bytes: clip.pcm.length,
           },
         });
-        await incidents.attachClip({
+        const attached = await incidents.attachClip({
           clip_id: clip.clip_id,
           device_id: clip.device_id,
           incident_ref: clip.incident_ref,
           seconds: clipSeconds(clip),
         });
         send({ type: "ack", id: clip.clip_id });
+        // Listening to the clip can take long: the wristband already has its ack.
+        if (attached) void triage?.onClip(attached.id, clip).catch(() => undefined);
         return;
       }
 
@@ -119,6 +141,7 @@ export function registerDeviceWs(
 
     socket.on("close", () => {
       active = undefined; // an unfinished clip is discarded
+      detach?.();
     });
 
     socket.on("message", (data, isBinary) => {

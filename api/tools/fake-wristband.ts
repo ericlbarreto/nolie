@@ -27,6 +27,8 @@ export class FakeWristband {
   readonly bootId: string;
   /** Errors the server sent back (`{ type: "error" }`). */
   readonly errors: string[] = [];
+  /** Commands the server sent. Each one is confirmed with `command_ack`, like the firmware does. */
+  readonly commands: { name: string; args: Record<string, unknown> }[] = [];
   private readonly url: string;
   private ws?: WebSocket;
   private seq = 0;
@@ -43,7 +45,13 @@ export class FakeWristband {
     const ws = new WebSocket(this.url);
     this.ws = ws;
     ws.on("message", (data) => {
-      const message = JSON.parse(data.toString()) as { type: string; id?: string; message?: string };
+      const message = JSON.parse(data.toString()) as {
+        type: string;
+        id?: string;
+        message?: string;
+        name?: string;
+        args?: Record<string, unknown>;
+      };
       if (message.type === "ack" && message.id) {
         const waiting = this.pending.get(message.id);
         if (waiting) {
@@ -51,6 +59,9 @@ export class FakeWristband {
           this.pending.delete(message.id);
           waiting.resolve();
         }
+      } else if (message.type === "command" && message.id) {
+        this.commands.push({ name: message.name ?? "", args: message.args ?? {} });
+        ws.send(JSON.stringify({ type: "command_ack", device_id: this.deviceId, id: message.id }));
       } else if (message.type === "error") {
         this.errors.push(message.message ?? "error");
       }

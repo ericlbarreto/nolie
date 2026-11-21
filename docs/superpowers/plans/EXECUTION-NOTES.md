@@ -24,4 +24,21 @@ Executed on branch `feat/incident-system` with a fresh subagent per task, a revi
 3. **Wristband buttons**: in ALARM any press of A cancels (a held SOS gesture cancels its own alert); in SENT the detector stays off until A is pressed.
 4. **Detector**: a strong second impact during the 2 s check is swallowed (characterized in a test).
 5. **`/ws/device` is unauthenticated** (the device already sends a token); do it before a demo on a shared network. The seed also runs on every start and overwrites the policy.
-6. Real channels (P7) must re-check `escalating` before `adapter.send` and record a late result (a late result is currently discarded).
+6. Real channels (P7) must re-check `escalating` before `adapter.send` and record a late result (a late result is currently discarded). **Planned in P7 Task 2** (written and tested on a draft, not yet applied to the code).
+
+## P7, P5, P8 and P6 (executed 2026-11-21)
+
+P7 tasks 1 to 7 were applied from the plan; P5, P8 and P6 tasks 1 to 5 were executed by subagents (one per task, each reviewed), then a broad review and one fix wave. 308 API tests pass with MongoDB, the typecheck is clean, the firmware host tests pass (detector 75, outbox 63, protocol 68) and both variants of the sketch compile. **Not run:** P7 task 8 (Twilio and Meta accounts), P6 task 6 (the wristband), and the S0 and P3 on-device checks.
+
+Deviations from the plans as written (the plans' code blocks were not edited):
+- **P6 task 3, step 12:** the old text ends in the middle of a line (`async caregiverAction(`); it was applied as a prefix of the one-line signature.
+- **P6 task 3:** `attachClip` now returns the incident, which broke `api/test/ws-ack-contract.test.ts` (`mockImplementation(() => gate)`); fixed with `gate.then(() => undefined)`. The plan replay had masked this because it checked only the last command of a multi-line step.
+- **Fix wave after the final review** (applied on top of the plans): the visor now reads every new timeline entry (an ack with a step still pending used to be lost); the wristband sends a heartbeat right after each connect so commands are not left waiting up to 60 s, and clamps command seconds; `PUT escalation-policy` needs at least one step; the message text for the wristband is ASCII only; the location age is computed at send time; `CommandBus` drops empty entries; the timeline refuses impossible dates; `docs/24-api-contract-draft.md` updated.
+
+Open items found by the reviews (not fixed):
+- `/ws/phone` locations are only forwarded to dashboards, not stored, so only `POST /api/persons/:id/location` reaches the incident.
+- The visor can, in theory, send two quick updates out of order; its per-incident counters are never pruned.
+- Triage still runs on an incident that was already cancelled or closed (advisory, but the result sits on a closed timeline).
+- No MongoDB round-trip test for the new `triage` and `location` fields (they are stored as Mixed with Dates).
+- Holding A for 1.5 s right after answering "estou bem" in monitoring sends an SOS, and B means "simulate a fall" in monitoring but "preciso de ajuda" in the alarm: worth a look on the real wristband.
+- The WhatsApp template body for the fall alert should read well with a place such as "ultima localizacao do celular, ha 3 min https://..." in `{{2}}`.
