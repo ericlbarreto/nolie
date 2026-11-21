@@ -15,6 +15,7 @@ import { registerLocationRoutes } from "./routes/location.js";
 import { registerClipRoutes } from "./routes/clips.js";
 import { registerIncidentRoutes } from "./routes/incidents.js";
 import { registerDevRoutes } from "./routes/dev.js";
+import { registerDashboardRoutes } from "./routes/dashboard.js";
 import { registerWebhookRoutes, type WebhookOptions } from "./routes/webhooks.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
 import type { Notifier } from "./notifications/notifier.js";
@@ -105,6 +106,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   registerLocationRoutes(app, bus, locations, options.locationToken);
   registerClipRoutes(app, clips);
   registerIncidentRoutes(app, incidents, { demoToken: options.demoToken, clock: options.clock });
+  registerDashboardRoutes(app, repository, incidents, { demoToken: options.demoToken, clock: options.clock });
   if (options.devEndpoints) registerDevRoutes(app, conductor, incidents);
   if (options.webhooks) registerWebhookRoutes(app, conductor, incidents, options.webhooks);
   if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
