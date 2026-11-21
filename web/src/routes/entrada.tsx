@@ -1,13 +1,18 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { LogoMark } from "../components/brand";
 import { PageTransition, Stagger, StaggerItem, easeOutSoft } from "../components/motion";
 import { ComoFunciona } from "../features/entrada/como-funciona";
 import { QrModal } from "../features/entrada/qr-modal";
+import { AfterIntro, IntroBackdrop, useIntro } from "../features/entrada/intro";
 
 const HERO_DESKTOP = "/images/entrada/hero-desktop.jpg";
 const HERO_MOBILE = "/images/entrada/hero-mobile.jpg";
+const INTRO_DESKTOP = "/images/entrada/intro-desktop.jpg";
+const INTRO_MOBILE = "/images/entrada/intro-mobile.jpg";
+const VIDEO_DESKTOP = "/video/abertura-desktop.mp4";
+const VIDEO_MOBILE = "/video/abertura-mobile.mp4";
 const WRIST = "/images/entrada/pulso-780.jpg";
 const HEADLINE = "Ninguém fica sozinho no chão.";
 const LEAD =
@@ -22,97 +27,108 @@ function scrollToComoFunciona() {
   el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
 }
 
-/** Photo layer that settles from a slight zoom. */
-function HeroPhoto({ src, className, style }: { src: string; className: string; style: React.CSSProperties }) {
-  const reduce = useReducedMotion();
-  return (
-    <motion.div
-      aria-hidden
-      className={className}
-      style={{ backgroundImage: `url(${src})`, ...style }}
-      initial={reduce ? false : { opacity: 0, scale: 1.03 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 0.6, ease: easeOutSoft }}
-    />
-  );
+/** Hero height: full screen during the intro, the designed height after. */
+function useHeroHeight(done: boolean, designed: number) {
+  const [vh, setVh] = useState(() => (typeof window === "undefined" ? designed : window.innerHeight));
+  useEffect(() => {
+    const onResize = () => setVh(window.innerHeight);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return done ? designed : Math.max(vh, designed);
 }
 
-function DesktopHero({ onOpenQr }: { onOpenQr: () => void }) {
+function DesktopHero({ onOpenQr, intro }: { onOpenQr: () => void; intro: ReturnType<typeof useIntro> }) {
+  const { phase, done } = intro;
+  const height = useHeroHeight(done, 760);
   return (
-    <section className="relative hidden h-[760px] overflow-clip md:block">
-      <HeroPhoto src={HERO_DESKTOP} className="absolute inset-0 bg-cover" style={{ backgroundPosition: "50% 35%" }} />
+    <motion.section
+      className="relative hidden overflow-clip md:block"
+      initial={false}
+      animate={{ height }}
+      transition={{ duration: 0.8, ease: easeOutSoft }}
+    >
+      <IntroBackdrop
+        phase={phase}
+        startSrc={INTRO_DESKTOP}
+        endSrc={HERO_DESKTOP}
+        videoSrc={VIDEO_DESKTOP}
+        onVideoEnd={intro.finish}
+        startStyle={{ backgroundPosition: "50% 40%" }}
+        endStyle={{ backgroundPosition: "50% 40%" }}
+      />
       <div className="relative mx-auto h-full max-w-[1440px]">
-        <header className="absolute inset-x-0 top-0 flex items-center justify-between px-14 py-6">
-          <Link to="/" aria-label="Nolie, início" className="flex items-center gap-2.5 rounded-full bg-white px-4 py-2.5">
-            <LogoMark size={24} />
-            <span className="text-[20px] leading-6 font-semibold tracking-[-0.02em] text-ink">nolie</span>
-          </Link>
-          <Link
-            to="/painel"
-            className={`rounded-full bg-white px-[18px] py-3 text-[15px] leading-5 font-medium text-ink hover:-translate-y-px ${press}`}
-          >
-            Ver painel do cuidador
-          </Link>
-        </header>
+        <AfterIntro show={done} className="absolute inset-x-0 top-0">
+          <header className="flex items-center justify-between px-14 py-6">
+            <Link to="/" aria-label="Nolie, início" className="flex items-center gap-2.5 rounded-full bg-white px-4 py-2.5">
+              <LogoMark size={24} />
+              <span className="text-[20px] leading-6 font-semibold tracking-[-0.02em] text-ink">nolie</span>
+            </Link>
+            <Link
+              to="/painel"
+              className={`rounded-full bg-white px-[18px] py-3 text-[15px] leading-5 font-medium text-ink hover:-translate-y-px ${press}`}
+            >
+              Ver painel do cuidador
+            </Link>
+          </header>
+        </AfterIntro>
 
-        <Stagger
-          gap={0.09}
-          delay={0.1}
-          className="absolute bottom-12 left-14 flex w-[540px] flex-col gap-5 rounded-[20px] bg-white p-10"
-        >
-          <StaggerItem>
+        <AfterIntro show={done} delay={0.15} y={18} className="absolute bottom-12 left-14 w-[540px]">
+          <div className="flex flex-col gap-5 rounded-[20px] bg-white p-10">
             <h1 className="text-[56px] leading-[58px] font-semibold tracking-[-0.035em] text-ink">{HEADLINE}</h1>
-          </StaggerItem>
-          <StaggerItem>
             <p className="text-[18px] leading-7 text-ink-muted">{LEAD}</p>
-          </StaggerItem>
-          <StaggerItem className="flex gap-3">
-            <button
-              type="button"
-              onClick={onOpenQr}
-              className={`rounded-[8px] bg-ink px-6 py-[15px] text-[16px] leading-5 font-medium whitespace-pre text-white hover:-translate-y-px hover:bg-[#2b2338] ${press}`}
-            >
-              Testar no celular
-            </button>
-            <button
-              type="button"
-              onClick={scrollToComoFunciona}
-              className={`rounded-[8px] border border-[#DEDBE3] px-6 py-[15px] text-[16px] leading-5 font-medium whitespace-pre text-ink hover:-translate-y-px hover:border-ink-muted ${press}`}
-            >
-              Como funciona
-            </button>
-          </StaggerItem>
-        </Stagger>
-
-        <motion.figure
-          className="absolute right-14 bottom-12 m-0 hidden w-[260px] flex-col overflow-clip rounded-[16px] bg-white lg:flex"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.55, ease: easeOutSoft, delay: 0.35 }}
-        >
-          <div className="relative h-[200px] w-[260px] shrink-0 overflow-clip">
-            <img src={WRIST} alt="" width={260} height={200} className="absolute inset-0 h-full w-full object-cover" loading="eager" />
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={onOpenQr}
+                className={`rounded-[8px] bg-ink px-6 py-[15px] text-[16px] leading-5 font-medium whitespace-pre text-white hover:-translate-y-px hover:bg-[#2b2338] ${press}`}
+              >
+                Testar no celular
+              </button>
+              <button
+                type="button"
+                onClick={scrollToComoFunciona}
+                className={`rounded-[8px] border border-[#DEDBE3] px-6 py-[15px] text-[16px] leading-5 font-medium whitespace-pre text-ink hover:-translate-y-px hover:border-ink-muted ${press}`}
+              >
+                Como funciona
+              </button>
+            </div>
           </div>
-          <figcaption className="flex flex-col gap-0.5 px-4 py-3">
-            <span className="text-[14px] leading-[18px] font-semibold text-ink">A pulseira de verdade</span>
-            <span className="text-[13px] leading-[18px] text-ink-muted">Tela, microfone e sensor de movimento no pulso.</span>
-          </figcaption>
-        </motion.figure>
+        </AfterIntro>
+
+        <AfterIntro show={done} delay={0.35} y={18} className="absolute right-14 bottom-12 hidden lg:block">
+          <figure className="m-0 flex w-[260px] flex-col overflow-clip rounded-[16px] bg-white">
+            <div className="relative h-[200px] w-[260px] shrink-0 overflow-clip">
+              <img src={WRIST} alt="" width={260} height={200} className="absolute inset-0 h-full w-full object-cover" loading="eager" />
+            </div>
+            <figcaption className="flex flex-col gap-0.5 px-4 py-3">
+              <span className="text-[14px] leading-[18px] font-semibold text-ink">A pulseira de verdade</span>
+              <span className="text-[13px] leading-[18px] text-ink-muted">Tela, microfone e sensor de movimento no pulso.</span>
+            </figcaption>
+          </figure>
+        </AfterIntro>
       </div>
-    </section>
+    </motion.section>
   );
 }
 
-function MobileHero() {
+function MobileHero({ intro }: { intro: ReturnType<typeof useIntro> }) {
+  const { phase, done } = intro;
+  const height = useHeroHeight(done, 520);
   return (
     <section className="md:hidden">
-      <div className="relative h-[520px] overflow-clip">
-        <HeroPhoto
-          src={HERO_MOBILE}
-          className="absolute inset-0 bg-no-repeat"
-          style={{ backgroundPosition: "40% 0%", backgroundSize: "auto 520px" }}
+      <motion.div className="relative overflow-clip" initial={false} animate={{ height }} transition={{ duration: 0.8, ease: easeOutSoft }}>
+        <IntroBackdrop
+          phase={phase}
+          startSrc={INTRO_MOBILE}
+          endSrc={HERO_MOBILE}
+          videoSrc={VIDEO_MOBILE}
+          onVideoEnd={intro.finish}
+          startStyle={{ backgroundPosition: "50% 20%" }}
+          endStyle={{ backgroundPosition: "50% 20%" }}
         />
-        <header className="absolute inset-x-4 top-4 flex items-center justify-between">
+        <AfterIntro show={done} className="absolute inset-x-4 top-4">
+          <header className="flex items-center justify-between">
           <Link to="/" aria-label="Nolie, início" className="flex items-center gap-2 rounded-full bg-white py-2 pr-3.5 pl-2.5">
             <LogoMark size={22} />
             <span className="text-[17px] leading-[22px] font-semibold text-ink">nolie</span>
@@ -120,16 +136,18 @@ function MobileHero() {
           <Link to="/painel" className={`rounded-full bg-white px-3.5 py-[9px] text-[14px] leading-[18px] font-medium text-ink ${press}`}>
             Painel do cuidador
           </Link>
-        </header>
-        <motion.p
-          className="absolute bottom-4 left-4 m-0 rounded-[10px] bg-white px-3 py-2 text-[13px] leading-[18px] font-medium text-ink"
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: easeOutSoft, delay: 0.4 }}
-        >
-          A pulseira de verdade, no pulso
-        </motion.p>
-      </div>
+          </header>
+        </AfterIntro>
+        <AfterIntro show={done} delay={0.3} y={8} className="absolute bottom-4 left-4">
+          <figure className="m-0 flex items-center gap-3 rounded-[12px] bg-white p-1.5 pr-3.5">
+            <img src={WRIST} alt="" width={64} height={50} className="h-[50px] w-16 rounded-[8px] object-cover" />
+            <figcaption className="flex flex-col">
+              <span className="text-[13px] leading-[18px] font-semibold text-ink">A pulseira de verdade</span>
+              <span className="text-[12px] leading-4 text-ink-muted">Tela, microfone e sensor no pulso</span>
+            </figcaption>
+          </figure>
+        </AfterIntro>
+      </motion.div>
 
       <Stagger gap={0.08} delay={0.1} className="flex flex-col gap-4 px-5 pt-7 pb-9">
         <StaggerItem>
@@ -162,13 +180,14 @@ export default function Entrada() {
   const [qrOpen, setQrOpen] = useState(false);
   const openQr = useCallback(() => setQrOpen(true), []);
   const closeQr = useCallback(() => setQrOpen(false), []);
+  const intro = useIntro({ hasVideo: true });
 
   return (
     <PageTransition>
       <div className="flex min-h-dvh flex-col bg-white">
         <main className="flex-1">
-          <DesktopHero onOpenQr={openQr} />
-          <MobileHero />
+          <DesktopHero onOpenQr={openQr} intro={intro} />
+          <MobileHero intro={intro} />
           <ComoFunciona onOpenQr={openQr} />
         </main>
         <footer className="border-t border-rule">

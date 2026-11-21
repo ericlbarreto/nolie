@@ -15,6 +15,7 @@ coverage/
 
 # Local data (sensor recordings, audio, exports)
 data/
+!web/src/data/
 *.csv
 *.wav
 *.mp3
