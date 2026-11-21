@@ -216,7 +216,7 @@ export class EscalationConductor {
     if (!adapter) {
       result = { status: "failed", detail: "Canal não configurado" };
     } else {
-      const place = describeLocation(claimed.location);
+      const place = describeLocation(claimed.location, now);
       const context: IncidentContext = {
         incident: claimed,
         person,

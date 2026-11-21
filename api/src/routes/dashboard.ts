@@ -5,6 +5,12 @@ import type { Repository } from "../db/repository.js";
 import type { EscalationPolicy, Incident } from "../db/types.js";
 import { bearerAuthorizer } from "./authorize.js";
 
+/** A calendar date that exists: 2026-02-30 is refused. */
+function isRealDate(date: string): boolean {
+  const ms = Date.parse(`${date}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(date);
+}
+
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Brasília time is UTC-3 all year (no daylight saving since 2019). */
@@ -135,12 +141,12 @@ export function registerDashboardRoutes(
       const { personId } = request.params;
       if (!(await repo.getPerson(personId))) return reply.code(404).send({ error: "unknown person" });
       const date = request.query.date ?? brasiliaDate(now());
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !isRealDate(date)) {
         return reply.code(400).send({ error: "date must be YYYY-MM-DD" });
       }
       const start = new Date(Date.parse(`${date}T00:00:00Z`) + BRASILIA_OFFSET_MS);
       const end = new Date(start.getTime() + DAY_MS);
-      const incidents = await repo.listIncidentsByPerson(personId, { limit: 200 });
+      const incidents = await repo.listIncidentsByPerson(personId, { limit: 200 }); // demo cap: no paging yet
       const items = incidents
         .filter((i) => i.opened_at >= start && i.opened_at < end)
         .sort((a, b) => a.opened_at.getTime() - b.opened_at.getTime())

@@ -46,11 +46,14 @@ function ageText(seconds: number): string {
 }
 
 /** What the family reads or hears about where it happened. */
-export function describeLocation(location: IncidentLocation | undefined): LocationDescription {
+export function describeLocation(location: IncidentLocation | undefined, now?: Date): LocationDescription {
   if (!location) return { text: "local desconhecido" };
+  const age = now
+    ? Math.max(0, Math.round((now.getTime() - new Date(location.captured_at).getTime()) / 1000))
+    : location.age_s_at_open;
   if (location.source === "phone" && location.lat !== undefined && location.lng !== undefined) {
     return {
-      text: `última localização do celular, ${ageText(location.age_s_at_open)}`,
+      text: `última localização do celular, ${ageText(age)}`,
       link: `https://maps.google.com/?q=${location.lat},${location.lng}`,
     };
   }

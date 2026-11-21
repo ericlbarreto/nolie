@@ -74,6 +74,13 @@ describe("describeLocation", () => {
     ]);
   });
 
+  it("computes the age at send time when given a time, never below zero", () => {
+    const location = { source: "phone" as const, lat: 1, lng: 2, captured_at: new Date(now.getTime() - 180_000), age_s_at_open: 180 };
+    expect(describeLocation(location).text).toBe("última localização do celular, há 3 min");
+    expect(describeLocation(location, new Date(now.getTime() + 120_000)).text).toBe("última localização do celular, há 5 min");
+    expect(describeLocation(location, new Date(now.getTime() - 600_000)).text).toBe("última localização do celular, agora há pouco");
+  });
+
   it("describes the phone location with its age and a map link, in speakable text", () => {
     expect(describeLocation(phone(20))).toEqual({
       text: "última localização do celular, agora há pouco",

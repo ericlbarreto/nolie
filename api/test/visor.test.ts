@@ -14,6 +14,13 @@ let shown: string[];
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 const texts = () => shown.slice();
+async function until(check: () => boolean, ms = 3000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error("timed out waiting for the condition");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
 
 async function build(options: { devEndpoints?: boolean } = {}): Promise<void> {
   repo = new InMemoryRepository();
@@ -60,12 +67,35 @@ describe("what the person reads on the wristband", () => {
 
     const [incident] = await repo.listIncidentsByPerson(DEMO_PERSON_ID);
     await app.incidents.caregiverAction(incident!.id, { type: "ack", caregiver_id: DEMO_CAREGIVERS.pedro });
-    await settle();
-    expect(texts().at(-1)).toBe("Pedro viu o alerta");
+    await until(() => texts().at(-1) === "Pedro viu o alerta");
 
     await app.incidents.caregiverAction(incident!.id, { type: "resolve", caregiver_id: DEMO_CAREGIVERS.pedro, resolution: "help_arrived" });
+    await until(() => texts().at(-1) === "Alerta encerrado");
+  });
+
+  it("says who saw the alert even when a later step is still pending", async () => {
+    for (const event of events) await app.incidents.handleDeviceEvent(event);
+    await app.conductor.tick();
+    await until(() => texts().length === 1);
+    const [incident] = await repo.listIncidentsByPerson(DEMO_PERSON_ID);
+    await app.incidents.caregiverAction(incident!.id, { type: "ack", caregiver_id: DEMO_CAREGIVERS.maria });
+    await until(() => texts().includes("Maria viu o alerta"));
+  });
+
+  it("says the alert ended when it is resolved with steps still pending", async () => {
+    for (const event of events) await app.incidents.handleDeviceEvent(event);
+    await app.conductor.tick();
+    await until(() => texts().length === 1);
+    const [incident] = await repo.listIncidentsByPerson(DEMO_PERSON_ID);
+    await app.incidents.caregiverAction(incident!.id, { type: "resolve", caregiver_id: DEMO_CAREGIVERS.maria, resolution: "help_arrived" });
+    await until(() => texts().includes("Alerta encerrado"));
+  });
+
+  it("says nothing for a cancelled incident", async () => {
+    await app.incidents.handleDeviceEvent(events[0]!);
+    await app.incidents.handleDeviceEvent({ type: "fall_cancelled", device_id: DEMO_DEVICE_ID, id: "b1-4", incident_ref: "b1-1" } as DeviceEvent);
     await settle();
-    expect(texts().at(-1)).toBe("Alerta encerrado");
+    expect(texts()).toEqual([]);
   });
 
   it("shows the SAMU guidance", async () => {

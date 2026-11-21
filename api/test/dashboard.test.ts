@@ -138,6 +138,7 @@ describe("day timeline", () => {
   it("rejects a bad date and an unknown person", async () => {
     expect((await timeline("?date=yesterday")).statusCode).toBe(400);
     expect((await timeline("?date=2026-13-45")).statusCode).toBe(400);
+    expect((await timeline("?date=2026-02-30")).statusCode).toBe(400);
     const missing = await app.inject({ method: "GET", url: "/api/persons/nobody/timeline" });
     expect(missing.statusCode).toBe(404);
   });

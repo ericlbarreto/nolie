@@ -47,7 +47,7 @@ export class CommandBus {
   ack(deviceId: string, id: string): boolean {
     const before = this.pending(deviceId);
     const after = before.filter((command) => command.id !== id);
-    this.pendingByDevice.set(deviceId, after);
+    this.store(deviceId, after);
     return after.length !== before.length;
   }
 
@@ -55,8 +55,14 @@ export class CommandBus {
   pending(deviceId: string): ServerCommand[] {
     const now = this.now().getTime();
     const alive = (this.pendingByDevice.get(deviceId) ?? []).filter((command) => Date.parse(command.expires_at) > now);
-    this.pendingByDevice.set(deviceId, alive);
+    this.store(deviceId, alive);
     return alive;
+  }
+
+  /** Keeps the map free of empty entries (an unauthenticated ack for a random id must not grow it). */
+  private store(deviceId: string, commands: ServerCommand[]): void {
+    if (commands.length === 0) this.pendingByDevice.delete(deviceId);
+    else this.pendingByDevice.set(deviceId, commands);
   }
 
   private deliver(deviceId: string, command: ServerCommand): void {

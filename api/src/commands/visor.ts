@@ -14,8 +14,11 @@ export function toDisplayText(text: string): string {
 }
 
 /** What the person should read on the wristband about the latest change, or nothing. Short, plain, no accents. */
-export function visorMessage(incident: IncidentView, nameOf: (caregiverId: string) => string): string | undefined {
-  const last = incident.timeline.at(-1);
+export function visorMessage(
+  incident: IncidentView,
+  nameOf: (caregiverId: string) => string,
+  last: IncidentView["timeline"][number] | undefined = incident.timeline.at(-1),
+): string | undefined {
   if (!last) return undefined;
   const name = last.caregiver_id ? nameOf(last.caregiver_id) : undefined;
   switch (last.kind) {
@@ -50,7 +53,7 @@ export interface VisorDeps {
  * same incident updates the dashboard gets, and sends one `show_message` per new change.
  */
 export class VisorNotifier {
-  private lastSeen = new Map<string, string>();
+  private seenCount = new Map<string, number>();
 
   constructor(private readonly deps: VisorDeps) {}
 
@@ -62,22 +65,27 @@ export class VisorNotifier {
   }
 
   async handle(incident: IncidentView): Promise<void> {
-    const last = incident.timeline.at(-1);
-    if (!last) return;
-    const signature = `${last.at}|${last.kind}|${last.caregiver_id ?? ""}|${JSON.stringify(last.data ?? {})}`;
-    if (this.lastSeen.get(incident.id) === signature) return;
-    this.lastSeen.set(incident.id, signature);
+    // Every entry added since the last time counts (an ack followed by a skipped step must still be said);
+    // an incident seen for the first time only counts its last entry, not its whole history.
+    const total = incident.timeline.length;
+    const seen = this.seenCount.get(incident.id);
+    const fresh = incident.timeline.slice(seen === undefined ? Math.max(0, total - 1) : Math.min(seen, total));
+    this.seenCount.set(incident.id, total);
+    if (fresh.length === 0) return;
 
-    const ids = new Set<string>();
-    if (last.caregiver_id) ids.add(last.caregiver_id);
     const names = new Map<string, string>();
-    for (const id of ids) names.set(id, (await this.deps.repo.getCaregiver(id))?.name ?? id);
+    for (const entry of fresh) {
+      const id = entry.caregiver_id;
+      if (id && !names.has(id)) names.set(id, (await this.deps.repo.getCaregiver(id))?.name ?? id);
+    }
 
-    const text = visorMessage(incident, (id) => toDisplayText(names.get(id) ?? id) || "alguem");
-    if (!text) return;
-    this.deps.commands.enqueue(incident.device_id, {
-      name: "show_message",
-      args: { text: toDisplayText(text).slice(0, 60), seconds: this.deps.seconds ?? 10 },
-    });
+    for (const entry of fresh) {
+      const text = visorMessage(incident, (id) => toDisplayText(names.get(id) ?? id) || "alguem", entry);
+      if (!text) continue;
+      this.deps.commands.enqueue(incident.device_id, {
+        name: "show_message",
+        args: { text: toDisplayText(text).slice(0, 60), seconds: this.deps.seconds ?? 10 },
+      });
+    }
   }
 }

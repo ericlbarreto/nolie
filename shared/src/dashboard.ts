@@ -39,6 +39,7 @@ export type PolicyView = z.infer<typeof policyViewSchema>;
 export const policyUpdateSchema = z.object({
   steps: z
     .array(z.object({ caregiver_id: z.string().min(1), channel: channelSchema, wait_s: z.number().int().min(10).max(900) }))
+    .min(1)
     .max(6),
   failure_retry_s: z.number().int().min(5).max(300).optional(),
   samu_guidance_after_s: z.number().int().min(0).max(900).optional(),

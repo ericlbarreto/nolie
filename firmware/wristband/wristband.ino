@@ -210,10 +210,12 @@ static void drawConfigBanner() {
 static void handleCommand(const ServerCommand& c) {
   if (c.name == "show_message") {
     snprintf(visorText, sizeof(visorText), "%s", c.text.c_str());
-    visorUntil = millis() + (uint32_t)c.seconds * 1000;
+    const int seconds = c.seconds < 1 ? 1 : (c.seconds > 60 ? 60 : c.seconds);
+    visorUntil = millis() + (uint32_t)seconds * 1000;
     lastVisorDraw = 0;
   } else if (c.name == "ring") {
-    beep(2000, c.seconds * 1000);
+    const int seconds = c.seconds < 1 ? 1 : (c.seconds > 30 ? 30 : c.seconds);
+    beep(2000, seconds * 1000);
   }
 }
 
@@ -297,6 +299,8 @@ void loop() {
   float gyro = sqrtf(gx * gx + gy * gy + gz * gz);
 
   // Heartbeat: battery and Wi-Fi, so the dashboard knows the wristband is alive.
+  // A new connection: say hello now, so the server can bind the socket to this wristband and live commands reach it.
+  if (serverOk && netTakeJustConnected()) lastHeartbeat = now - HEARTBEAT_MS;
   if (serverOk && now - lastHeartbeat >= HEARTBEAT_MS) {
     lastHeartbeat = now;
     EventHeader h = nextHeader();

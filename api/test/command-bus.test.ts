@@ -63,6 +63,19 @@ describe("CommandBus", () => {
     expect(b.pending("w1")).toHaveLength(2);
   });
 
+  it("leaves nothing behind for a device that never had a command, and still works for it later", () => {
+    const b = bus();
+    expect(b.ack("ghost", "nope")).toBe(false);
+    expect(b.pending("ghost")).toEqual([]);
+    const received: ServerCommand[] = [];
+    b.attach("ghost", (c) => received.push(c));
+    const sent = b.enqueue("ghost", message);
+    expect(received).toEqual([sent]);
+    expect(b.ack("ghost", sent.id)).toBe(true);
+    expect(b.pending("ghost")).toEqual([]);
+    expect((b as unknown as { pendingByDevice: Map<string, unknown> }).pendingByDevice.size).toBe(0);
+  });
+
   it("keeps the command when sending throws (the socket just closed)", () => {
     const b = bus();
     b.attach("w1", () => {
@@ -81,6 +94,8 @@ describe("command schemas", () => {
   it("refuses text the wristband could not read: quotes, backslashes, line breaks, too long, empty", () => {
     const text = (t: string) => newCommandSchema.safeParse({ name: "show_message", args: { text: t, seconds: 5 } }).success;
     expect([text('di"z'), text("a\\b"), text("a\nb"), text("x".repeat(61)), text("")]).toEqual([false, false, false, false, false]);
+    expect(text("João")).toBe(false); // the wristband's font has no accents
+    expect(text("Avisamos Maria")).toBe(true);
     expect(newCommandSchema.safeParse({ name: "show_message", args: { text: "oi", seconds: 0 } }).success).toBe(false);
     expect(newCommandSchema.safeParse({ name: "ring", args: { seconds: 31 } }).success).toBe(false);
     expect(newCommandSchema.safeParse({ name: "reboot", args: {} }).success).toBe(false);

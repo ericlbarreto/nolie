@@ -3,13 +3,13 @@
 
 import { z } from "zod";
 
-/** The text must be plain: the wristband reads it with a very simple parser and its font has no accents. */
+/** The text must be plain printable ASCII, without quotes or backslashes: the wristband reads it with a very simple parser and its font has no accents. */
 const showMessageArgs = z.object({
   text: z
     .string()
     .min(1)
     .max(60)
-    .regex(/^[^"\\\n\r]+$/),
+    .regex(/^[\x20\x21\x23-\x5b\x5d-\x7e]+$/),
   seconds: z.number().int().min(1).max(60),
 });
 const ringArgs = z.object({ seconds: z.number().int().min(1).max(30) });

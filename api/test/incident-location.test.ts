@@ -9,6 +9,8 @@ import type { IncidentContext } from "../src/alerts/escalation/types.js";
 import { InMemoryRepository } from "../src/db/memory.js";
 import { DEMO_DEVICE_ID, DEMO_PERSON_ID, seedDemoData } from "../src/db/seed.js";
 import type { Incident } from "../src/db/types.js";
+import { IncidentService } from "../src/alerts/incident/service.js";
+import { EventBus } from "../src/services/bus.js";
 
 const t0 = new Date("2026-11-21T15:00:00.000Z");
 
@@ -73,6 +75,27 @@ describe("the incident knows where it happened", () => {
     expect(contexts[0]!.locationLink).toBe("https://maps.google.com/?q=-23.55,-46.63");
   });
 
+  it("a second step says a larger age than the first", async () => {
+    let nowMs = t0.getTime();
+    const app = await buildApp({
+      repository: repo,
+      clock: () => new Date(nowMs),
+      adapters: createSimulatedAdapters({ onSend: (_step, context) => contexts.push(context) }),
+    });
+    await app.inject({
+      method: "POST",
+      url: `/api/persons/${DEMO_PERSON_ID}/location`,
+      payload: { lat: -23.55, lng: -46.63, captured_at: "2026-11-21T14:57:00.000Z" },
+    });
+    await fall(app);
+    nowMs += 121_000;
+    await app.conductor.tick();
+    expect(contexts.map((c) => c.locationText)).toEqual([
+      "última localização do celular, há 3 min",
+      "última localização do celular, há 5 min",
+    ]);
+  });
+
   it("a later location does not change the place of an incident that is already open", async () => {
     const app = await build();
     const incident = await fall(app);
@@ -111,5 +134,25 @@ describe("the WhatsApp message carries the link", () => {
     const adapter = createWhatsAppMessageAdapter({ client: client(sent), template: "queda_detectada" });
     await adapter.send(step, context({ locationText: "na sala" }));
     expect(sent[0]![1]).toBe("na sala");
+  });
+});
+
+describe("when the locator breaks", () => {
+  it("still opens the incident, and logs a warning", async () => {
+    const warnings: string[] = [];
+    const service = new IncidentService({
+      repo,
+      bus: new EventBus(),
+      clock: () => t0,
+      locate: async () => {
+        throw new Error("boom");
+      },
+      logger: { warn: (message) => warnings.push(message) },
+    });
+    await service.handleDeviceEvent(events[0]!);
+    const [incident] = await repo.listIncidentsByPerson(DEMO_PERSON_ID);
+    expect(incident).toBeDefined();
+    expect(incident!.location).toBeUndefined();
+    expect(warnings.some((w) => w.includes("boom"))).toBe(true);
   });
 });

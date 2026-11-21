@@ -40,6 +40,7 @@ SemaphoreHandle_t outboxLock;
 QueueHandle_t streamQueue;
 QueueHandle_t commandQueue;
 volatile bool connected = false;
+volatile bool justConnected = false;  // set on every (re)connect; see netTakeJustConnected()
 volatile uint32_t streamEpoch = 0;  // bumped on connect, disconnect and failed stream send; see netStreamEpoch()
 char authHeader[160];
 
@@ -47,6 +48,7 @@ void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
   switch (type) {
     case WStype_CONNECTED:
       connected = true;
+      justConnected = true;
       streamEpoch = streamEpoch + 1;
       xQueueReset(streamQueue);  // nothing queued before this connection may be sent on it
       xSemaphoreTake(outboxLock, portMAX_DELAY);
@@ -169,6 +171,12 @@ void netBegin(const char*) {
   streamQueue = xQueueCreate(kStreamDepth, sizeof(StreamItem));
   commandQueue = xQueueCreate(4, sizeof(CommandItem));
   xTaskCreatePinnedToCore(netTask, "net", 10240, nullptr, 1, nullptr, 0);
+}
+
+bool netTakeJustConnected() {
+  if (!justConnected) return false;
+  justConnected = false;
+  return true;
 }
 
 bool netConnected() { return connected; }

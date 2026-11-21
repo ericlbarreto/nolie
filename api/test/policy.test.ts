@@ -55,8 +55,11 @@ describe("changing the policy", () => {
   });
 
   it("changes the retry and SAMU delays when asked", async () => {
-    const response = await put({ steps: [], failure_retry_s: 20, samu_guidance_after_s: 60 });
-    expect(response.json()).toMatchObject({ steps: [], failure_retry_s: 20, samu_guidance_after_s: 60 });
+    const one = { caregiver_id: DEMO_CAREGIVERS.maria, channel: "whatsapp_message", wait_s: 60 };
+    const response = await put({ steps: [one], failure_retry_s: 20, samu_guidance_after_s: 60 });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ failure_retry_s: 20, samu_guidance_after_s: 60 });
+    expect(response.json().steps).toHaveLength(1);
   });
 
   it("refuses a caregiver who is not a member of this person", async () => {
@@ -72,12 +75,17 @@ describe("changing the policy", () => {
   });
 
   it("refuses an invalid body: too many steps, a wait that is too short, an unknown channel", async () => {
+    const before = await repo.getPolicy(DEMO_PERSON_ID);
     const step = { caregiver_id: DEMO_CAREGIVERS.maria, channel: "whatsapp_message", wait_s: 60 };
     expect((await put({ steps: Array(7).fill(step) })).statusCode).toBe(400);
     expect((await put({ steps: [{ ...step, wait_s: 1 }] })).statusCode).toBe(400);
     expect((await put({ steps: [{ ...step, channel: "carrier_pigeon" }] })).statusCode).toBe(400);
+    expect((await put({ steps: [{ ...step, caregiver_id: "cg_stranger" }] })).statusCode).toBe(400);
     expect((await put({})).statusCode).toBe(400);
+    expect((await put({ steps: [] })).statusCode).toBe(400); // an empty policy would switch every alert off
     expect((await app.inject({ method: "PUT", url: "/api/persons/nobody/escalation-policy", payload: { steps: [] } })).statusCode).toBe(404);
+    const after = await repo.getPolicy(DEMO_PERSON_ID);
+    expect(after).toEqual(before);
   });
 
   it("applies to the next incident, and does not touch one that is already escalating", async () => {

@@ -16,6 +16,10 @@ void netBegin(const char* boot_id);
 /// True while the WebSocket to the server is open.
 bool netConnected();
 
+/// True once per (re)connect of the WebSocket, then false until the next one. The main loop uses it to send a
+/// heartbeat at once, so the server learns which wristband this socket belongs to.
+bool netTakeJustConnected();
+
 /// Wi-Fi signal in dBm (0 if not connected).
 int netWifiRssi();
 
