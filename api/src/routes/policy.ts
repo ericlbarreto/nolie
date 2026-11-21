@@ -1,0 +1,50 @@
+import type { FastifyInstance } from "fastify";
+import { policyUpdateSchema } from "@nolie/shared";
+import type { Repository } from "../db/repository.js";
+import { bearerAuthorizer } from "./authorize.js";
+import { policyView } from "./dashboard.js";
+
+/** Used when a person has no policy yet: the wristband's window to answer. */
+export const DEFAULT_TRIAGE_WAIT_S = 20;
+
+/**
+ * Who is told, in which order and how long to wait (the escalation policy). Changing it affects the
+ * next incident only: a running escalation keeps the copy it started with.
+ */
+export function registerPolicyRoutes(app: FastifyInstance, repo: Repository, demoToken?: string): void {
+  const authorized = bearerAuthorizer(demoToken);
+
+  app.get<{ Params: { personId: string } }>("/api/persons/:personId/escalation-policy", async (request, reply) => {
+    if (!authorized(request)) return reply.code(401).send({ error: "unauthorized" });
+    const policy = await repo.getPolicy(request.params.personId);
+    if (!policy) return reply.code(404).send({ error: "no policy" });
+    return policyView(repo, policy);
+  });
+
+  app.put<{ Params: { personId: string } }>("/api/persons/:personId/escalation-policy", async (request, reply) => {
+    if (!authorized(request)) return reply.code(401).send({ error: "unauthorized" });
+    const { personId } = request.params;
+    if (!(await repo.getPerson(personId))) return reply.code(404).send({ error: "unknown person" });
+    const parsed = policyUpdateSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid body" });
+
+    const memberships = await repo.listMemberships(personId);
+    for (const step of parsed.data.steps) {
+      const membership = memberships.find((m) => m.caregiver_id === step.caregiver_id);
+      if (!membership) return reply.code(400).send({ error: "not_a_member", caregiver_id: step.caregiver_id });
+      if (!membership.channels.includes(step.channel)) {
+        return reply.code(400).send({ error: "channel_not_allowed", caregiver_id: step.caregiver_id, channel: step.channel });
+      }
+    }
+
+    const current = await repo.getPolicy(personId);
+    await repo.upsertPolicy({
+      person_id: personId,
+      triage_wait_s: current?.triage_wait_s ?? DEFAULT_TRIAGE_WAIT_S,
+      failure_retry_s: parsed.data.failure_retry_s ?? current?.failure_retry_s ?? 10,
+      samu_guidance_after_s: parsed.data.samu_guidance_after_s ?? current?.samu_guidance_after_s ?? 120,
+      steps: parsed.data.steps.map((step, index) => ({ order: index + 1, ...step })),
+    });
+    return policyView(repo, (await repo.getPolicy(personId))!);
+  });
+}

@@ -70,7 +70,7 @@ export async function seedDemoData(
 
   await repo.upsertPolicy({
     person_id: DEMO_PERSON_ID,
-    triage_wait_s: 30,
+    triage_wait_s: 20,
     failure_retry_s: 10,
     samu_guidance_after_s: 120,
     steps: [
