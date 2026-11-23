@@ -3,7 +3,7 @@
 > Status: **[Verified]** against the Paper file as read on 2026-11-18 (the file is view-only public; the screens are in Brazilian Portuguese and marked "Dados sintéticos"). The API side is a **[Proposal]**. Last updated: 2026-11-21.
 > Source: the Paper file linked in `17-ui-references.md`. The two Claude documents mentioned there were not readable.
 
-> **Implemented 2026-11-22 (Agente screen):** `GET /api/persons/:id/messages`, `tasks` (+ `claim`, `assign`, `ask-group`, `done`), `insights` and `members` exist, fed by the active-listening module (`27-active-listening-api.md`); the web app reads them when `VITE_API_URL` is set. Conversations, "Resumo para o médico", login and the other rows below are still proposals.
+> **Implemented 2026-11-22 (Agente screen):** `GET /api/persons/:id/messages`, `tasks` (+ `claim`, `assign`, `ask-group`, `done`), `insights` and `members` exist, fed by the active-listening module (`27-active-listening-api.md`); the web app reads them when `VITE_API_URL` is set. **Added after (back end):** `GET/POST/DELETE /api/persons/:id/agent/conversations` (+ `/:cid`, `/:cid/messages`), `POST /api/persons/:id/messages/:eventId/confirm|reject` ("Conferir"), `next_appointment` on `insights` and `POST /api/persons/:id/appointments/:appointmentId/notes`. "Resumo para o médico", login and the other rows below are still proposals.
 
 ## What the UI shows (inventory)
 
@@ -44,10 +44,10 @@ All paths are **[Proposal]**. WebSocket messages use the endpoints in `19-api-de
 | **Alerta: *Ligar para o SAMU 192*** | Nothing | a `tel:192` link |
 | **Pulseira / Visor states** | What to show on the wristband | WebSocket commands: `ask_triage { seconds, notify_name }`, `show_help_status { steps }`, `show_message`, `ring`; wristband events and the audio clip: see `24-api-contract-draft.md` (push-to-talk and notes were dropped, D10) |
 | **Agente: tasks** ("Precisa de alguém") | Tasks with owner and state; nearby pharmacies | `GET /api/persons/:id/tasks`; `POST /api/tasks/:id/claim` (*Eu cuido disso*); `POST /api/tasks/:id/assign { membership_id }` or `{ group: true }` (*Pedir para alguém*, *Perguntar no grupo*); `POST /api/tasks/:id/reassign`; `POST /api/tasks/:id/done` |
-| **Agente: recados** | Messages the person said, by day or week, with category (Saúde, Consulta, Remédio, Sono), what the agent did, status chips | `GET /api/persons/:id/messages?range=day\|week` |
-| **Agente: insights da semana** | Findings such as dizziness 3 times, medication running out, routine | `GET /api/persons/:id/insights?week=` |
+| **Agente: recados** | Messages the person said, by day or week, with category (Saúde, Consulta, Remédio, Sono), what the agent did, status chips | `GET /api/persons/:id/messages?range=day\|week`; `GET .../messages/:eventId` has `confirmation` for held messages; **"Conferir" implemented:** `POST .../messages/:eventId/confirm { caregiver_id, medication_id?, medication_name?, medication_dose? }` and `POST .../reject { caregiver_id }` |
+| **Agente: insights da semana** | Findings such as dizziness 3 times, medication running out, routine | `GET /api/persons/:id/insights?week=` (now with `next_appointment`); `POST /api/persons/:id/appointments/:appointmentId/notes { caregiver_id, label, text }` ("levar para a consulta") |
 | **Agente: *Quem cuida do quê*** | Caregivers with their open tasks | derived: `GET /api/persons/:id/members` plus tasks |
-| **Agente: conversations** | Chat with the agent, history, new, delete | `GET /api/persons/:id/agent/conversations`; `POST` (new); `POST .../:cid/messages`; `DELETE .../:cid`; streaming answers over WebSocket or server-sent events *[Open]* |
+| **Agente: conversations** | Chat with the agent, history, new, delete | **Implemented:** `GET /api/persons/:id/agent/conversations`; `POST` (new, optional first `text`); `GET .../:cid`; `POST .../:cid/messages`; `DELETE .../:cid` (the agent answers from recorded data only; see `27-active-listening-api.md`). Streaming answers over WebSocket or server-sent events *[Open]* |
 | **Agente: *Resumo para o médico*** | A summary for the doctor | `POST .../agent/summaries { kind: "doctor", range }` (relates to `06-health-insights-and-reports.md`) |
 | **Login / caregiver** | Header shows the logged-in caregiver ("Maria, filha do Seu José") | `POST /api/auth/*`, `GET /api/me` |
 | **Caregiver management** (not drawn in the UI) | Add, invite and remove caregivers; escalation order | `GET/POST/PATCH/DELETE /api/persons/:id/members`; `GET/PUT /api/persons/:id/escalation-policy` |

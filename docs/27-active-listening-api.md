@@ -133,10 +133,22 @@ Everything under `/api/voice` and `/api/persons/...` needs `Authorization: Beare
 | `POST tasks/:taskId/assign` `{caregiver_id}` | "Pedir para alguém" / pass to someone |
 | `POST tasks/:taskId/ask-group` | "Perguntar no grupo" |
 | `POST tasks/:taskId/done` `{caregiver_id}` | "Marcar como feito" |
-| `GET insights?end=YYYY-MM-DD` | The week: counts by type, symptoms, pain by body part, highlights. Facts only |
+| `GET insights?end=YYYY-MM-DD` | The week: counts by type, symptoms, pain by body part, highlights. Facts only. Also `next_appointment`: `null`, or `{id, starts_at, label, place, noted}` for the first appointment still ahead (`label` = São Paulo weekday and hour, "quinta, 15h" or "quinta, 15h30"; `place` is `null` until a place is recorded; `noted` = labels of the insights already brought to it) |
+| `POST appointments/:appointmentId/notes` `{caregiver_id, label, text}` | "Levar para a consulta": stores one insight on the appointment, **once per label** (the same label again changes nothing). Answers `{ok: true, noted: string[]}`. `404 appointment_not_found`, `400 unknown_caregiver`. The note appears in `GET /api/voice/v1/appointments/:id/checklist` as "Anotação de <name>: <text>" |
+| `POST messages/:eventId/confirm` `{caregiver_id, medication_id?, medication_name?, medication_dose?}` | "Conferir" in the panel: the same effect as the WhatsApp link. Releases the held actions of the message. A held medication message needs a medicine (`medication_id` from the registry, or `medication_name` typed with an optional dose), else `400 medication_required` and nothing runs. Answers `{ok: true}`. `404 message_not_found`, `409 not_waiting` (not held, or already answered), `400 unknown_caregiver` |
+| `POST messages/:eventId/reject` `{caregiver_id}` | "Corrigir": cancels the held actions, the message becomes `rejected`. Same errors, minus the medicine |
+| `GET agent/conversations` | `{items: ConversationSummary[]}`, newest activity first |
+| `POST agent/conversations` `{caregiver_id, text?}` | Starts a conversation; with `text` the agent answers at once. Answers a `Conversation` |
+| `GET agent/conversations/:cid` | One `Conversation` |
+| `POST agent/conversations/:cid/messages` `{caregiver_id, text}` | Adds the question and the agent's answer; answers the `Conversation`. `text` is 1 to 1000 characters (`400 invalid_request`) |
+| `DELETE agent/conversations/:cid` | `{ok: true}` |
 | `GET members` | Who looks after what, from the caregivers |
 | `GET caregivers/:caregiverId/profile` | The caregiver's profile: `{name, email, phone, label, relation, person}` |
 | `PUT caregivers/:caregiverId/profile` `{name?, email?, phone?, label?}` | Edits it (the settings page `/config/:userId`). **Name and phone are written to the incident `Repository`**, so the fall alerts use the same ones; the label is the relation ("filha"); the e-mail is kept by this module (`voice_profiles`). The phone is validated (it is where the family messages go); an empty e-mail removes it; unknown fields and invalid values are refused with `400` |
+
+`GET messages/:eventId` also has **`confirmation`**: `null` when nothing waits for a caregiver, else `{kind: "simple" | "medication", suggested: string | null, medication_options: [{id, name, dose}]}`. `medication` means the medicine is missing (the person's own words are in `suggested`); `simple` only needs a yes or a correction.
+
+Conversations: `ConversationSummary = {id, title, created_at, updated_at, caregiver_id, caregiver_name, preview}`; `Conversation` = the same minus `preview`, plus `messages: [{id, from: "user" | "agent", at, text?, paragraphs?}]` (the caregiver's `text`, the agent's `paragraphs`, 1 to 3). `title` is the first question clipped to 40 characters (ending "…"), or "Nova conversa" until there is one. `404 conversation_not_found`, `400 unknown_caregiver`. The agent answers **only from what was recorded** in the last 7 days (what he said, open tasks, the week text, the coming appointments). With `ANTHROPIC_API_KEY` set the answer comes from Claude (15 s timeout, told to answer only from the data, never to diagnose, judge or advise on medicine or dose); with no key, or when the call fails, times out or comes back empty, the **rules answer** is used and the route still answers `200`. The rules answer quotes him literally and says "Nada registrado sobre isso nos últimos 7 dias." when there is nothing. These routes sit behind the same bearer guard as the others.
 
 `prices` is `{source, found_at, offers: [{store, price_brl, url}], pharmacies: [...up to 3], pharmacies_source}`. `source` is `web` when the offers were found by a web search just now (every offer has a link that was checked against the search results) and `demo_recorded` when they are a recorded **example**; the screen labels the second one "de EXEMPLO (não são reais)". The screen also says "podem mudar" and "nada foi comprado".
 
@@ -178,7 +190,7 @@ Keys live only in git-ignored files (`api/.env.*`), never in the repository.
 ## 8. Known limits (honest)
 
 - **WhatsApp is simulated.** Real sends need approved templates (the incident side has `queda_detectada`, `sintoma_detectado`, `resumo_semanal`); the module's messages (medicine warning, "Qual remédio é?", appointment, eve-of-appointment) need new templates. Until then the preview is shown.
-- The Agente screen's **Insights card and the conversations stay on demo data** (the `insights` route exists; the card copy is not wired). The categories "Pedido" and "Sono" are not produced.
+- The categories "Pedido" and "Sono" are not produced.
 - The demo seed (`seedDemoData`) runs on every start and **restores** the demo caregivers' name, phone and relation; the e-mail stays. With real data (no seed) edits persist.
 - Task owners use the demo mapping `cg_maria` to `maria`; the screen's list of people is fixed.
 - `POST /api/voice/v1/elders/:id/contacts` writes to a collection that is not used when the incident Repository provides the caregivers.
