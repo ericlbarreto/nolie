@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { bearerAuthorizer } from "../routes/authorize.js";
 import { weekdayHour } from "./datetime.js";
-import { applyMedicationChoice, confirmationOf } from "./check.js";
+import { confirmationOf, medicationPatch } from "./check.js";
 import { changed, confirmEvent, rejectEvent, type Deps } from "./engine.js";
 import type { ActionRow, EventRow, PeopleDirectory, TodoRow } from "./store.js";
 import { weeklySummary } from "./summary.js";
@@ -255,6 +255,7 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
     };
 
     app.get<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId", async (req, reply) => {
+      if (!(await known(req.params.personId))) return reply.code(404).send({ error: "person_not_found" });
       const d = await messageDetail(req.params.personId, req.params.eventId);
       return d ?? reply.code(404).send({ error: "message_not_found" });
     });
@@ -265,6 +266,7 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
 
     /** The message of this person that is still waiting; otherwise the reply to send (404, 409 or 400). */
     async function waitingMessage(personId: string, eventId: string, caregiverId: string) {
+      if (!(await known(personId))) return { error: { status: 404, error: "person_not_found" } };
       const ev = await store.getEvent(eventId);
       if (!ev || ev.elder_id !== personId) return { error: { status: 404, error: "message_not_found" } };
       if (!(await directory.caregivers(personId)).some((c) => c.id === caregiverId)) return { error: { status: 400, error: "unknown_caregiver" } };
@@ -277,7 +279,10 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       const b = Confirm.parse(req.body);
       const w = await waitingMessage(req.params.personId, req.params.eventId, b.caregiver_id);
       if (w.error) return reply.code(w.error.status).send({ error: w.error.error });
-      if (w.confirmation.kind === "medication" && !(await applyMedicationChoice(deps, w.ev, b))) return reply.code(400).send({ error: "medication_required" });
+      const patch = w.confirmation.kind === "medication" ? await medicationPatch(deps, w.ev, b) : {};
+      if (!patch) return reply.code(400).send({ error: "medication_required" });
+      // one winner: the medicine is written only if the message is still pending at that moment
+      if (!(await store.claimPendingEvent(w.ev.id, "confirmed", patch))) return reply.code(409).send({ error: "not_waiting" });
       await confirmEvent(deps, w.ev.id, { fromChecker: true, wait: false });
       changed(deps, req.params.personId);
       return { ok: true };
@@ -287,6 +292,7 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       const b = Reject.parse(req.body);
       const w = await waitingMessage(req.params.personId, req.params.eventId, b.caregiver_id);
       if (w.error) return reply.code(w.error.status).send({ error: w.error.error });
+      if (!(await store.claimPendingEvent(w.ev.id, "rejected"))) return reply.code(409).send({ error: "not_waiting" });
       await rejectEvent(deps, w.ev.id);
       return { ok: true };
     });

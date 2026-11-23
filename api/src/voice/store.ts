@@ -234,6 +234,12 @@ export class Store {
     await this.c.events.updateOne({ _id: id as never }, { $set });
   }
   async eventsOfUtterance(utteranceId: string) { return rows<EventRow>(await this.c.events.find({ utterance_id: utteranceId }).toArray()); }
+  /** Single winner: moves a still-pending event to `status` (and writes `details` in the same update). False when someone else got there first. */
+  async claimPendingEvent(id: string, status: string, details: Record<string, unknown> = {}): Promise<boolean> {
+    const $set: Record<string, unknown> = { status };
+    for (const [k, v] of Object.entries(details)) $set[`details.${k}`] = v;
+    return (await this.c.events.updateOne({ _id: id as never, status: "pending" }, { $set })).modifiedCount === 1;
+  }
   async setEventStatus(id: string, status: string, exceptRejected = false): Promise<boolean> {
     const r = await this.c.events.updateOne(exceptRejected ? { _id: id as never, status: { $ne: "rejected" } } : { _id: id as never }, { $set: { status } });
     return r.matchedCount > 0;
