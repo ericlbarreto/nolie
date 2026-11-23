@@ -65,7 +65,9 @@ export function connectDashboard(onMessage: (event: { type?: string } & Record<s
   let ws: WebSocket | undefined;
   let closed = false;
   let wait = 1000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const open = () => {
+    if (closed) return;
     ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}/ws/dashboard`);
     ws.onopen = () => { wait = 1000; };
     ws.onmessage = (e) => {
@@ -74,8 +76,8 @@ export function connectDashboard(onMessage: (event: { type?: string } & Record<s
         if (m.event) onMessage(m.event);
       } catch { /* not a message of ours */ }
     };
-    ws.onclose = () => { if (!closed) { setTimeout(open, wait); wait = Math.min(wait * 2, 15_000); } };
+    ws.onclose = () => { if (!closed) { timer = setTimeout(open, wait); wait = Math.min(wait * 2, 15_000); } };
   };
   open();
-  return () => { closed = true; ws?.close(); };
+  return () => { closed = true; clearTimeout(timer); ws?.close(); };
 }
