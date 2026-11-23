@@ -11,8 +11,9 @@ import { DarkButton, DrawnCheck, LineButton } from "./ui";
  */
 export function Insights({ onSeeRecados }: { onSeeRecados: () => void }) {
   const { state, dispatch } = useAgente();
-  const remedio = state.tasks.find((t) => t.id === "remedio")!;
-  const remedioOwner = remedio.owner.kind === "person" ? personById(remedio.owner.person).name : null;
+  // The medication task: the demo one by id, or (with the server's data) the open medication task, if there is one.
+  const remedio = state.tasks.find((t) => t.id === "remedio") ?? state.tasks.find((t) => t.category === "Remédio" && !t.done);
+  const remedioOwner = remedio?.owner.kind === "person" ? personById(remedio.owner.person).name : null;
 
   return (
     <section aria-labelledby="insights-title" className="flex flex-col gap-[18px] rounded-[16px] bg-ink p-5 md:p-[28px]">
@@ -65,7 +66,7 @@ export function Insights({ onSeeRecados }: { onSeeRecados: () => void }) {
       </div>
 
       <div className="flex flex-col gap-4 md:flex-row">
-        <div className="flex grow basis-0 flex-col gap-[6px] rounded-[14px] bg-white p-[20px]">
+        {remedio && <div className="flex grow basis-0 flex-col gap-[6px] rounded-[14px] bg-white p-[20px]">
           <p className="text-xs leading-[18px] text-ink-muted">Remédio</p>
           <h3 className="text-base leading-6 font-semibold text-ink">Remédio da pressão deve acabar até quarta</h3>
           <p className="text-[14px] leading-[21px] text-ink-muted">
@@ -77,14 +78,14 @@ export function Insights({ onSeeRecados }: { onSeeRecados: () => void }) {
             ) : (
               <button
                 type="button"
-                onClick={() => dispatch({ type: "take", taskId: "remedio" })}
+                onClick={() => dispatch({ type: "take", taskId: remedio.id })}
                 className="cursor-pointer rounded-sm text-[14px] leading-5 font-medium text-ink underline-offset-4 hover:underline"
               >
                 Eu cuido disso →
               </button>
             )}
           </div>
-        </div>
+        </div>}
         <div className="flex grow basis-0 flex-col gap-[6px] rounded-[14px] bg-white p-[20px]">
           <p className="text-xs leading-[18px] text-ink-muted">Rotina</p>
           <h3 className="text-base leading-6 font-semibold text-ink">Acordou no horário de sempre 6 de 7 dias</h3>

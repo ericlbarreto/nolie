@@ -31,6 +31,7 @@ Index. Documents are numbered in suggested reading order. **00, 01, 11 and 13 ar
 | 24 | [API contract draft](24-api-contract-draft.md) | The API mapped from the calibrated detector and the UI: events, the 30 s audio clip, commands, REST, incident assembly |
 | 25 | [Product and hackathon](25-product-and-hackathon.md) | Problem, differentiators, the 5 features, how the jury tests, visual identity, Hack Brasil rules and dates |
 | 26 | [Features and front end](26-features-and-frontend.md) | Feature detail, the 5 screens and their states, visual rules, front-end stack and folders, virtual wristband notes |
+| 27 | [Active listening API](27-active-listening-api.md) | The listening module inside the API: what it does, architecture and where it lives, data, routes, providers, security, limits, how to run and test it, technical decisions |
 | — | [Design spec and implementation plans](superpowers/plans/README.md) | The approved fall-incident design and the step-by-step plans (S0, P1 to P4) that implement it |
 
 ## Document conventions

@@ -1,11 +1,13 @@
 # 11. Decisions
 
-> Living log. Add new entries at the top of each section. Last updated: 2026-11-21.
+> Living log. Add new entries at the top of each section. Last updated: 2026-11-22.
 
 ## Decided
 
 | # | Decision | Rationale |
 |---|---|---|
+| D18 | **Google Agenda by "Conectar com o Google" (OAuth)** with the minimal scope `calendar.app.created`: the app creates its own calendar "Nolie – <name>" and sees nothing else; the service account stays as an advanced option; the Google event carries only a title and a time (Mateus, 2026-11-22). | The caregiver connects in a few clicks. While the Google consent screen is in "Testing", only listed test users can connect and the authorization expires in about 7 days. Details in `27-active-listening-api.md`. |
+| D17 | **The active-listening API lives inside the API** (`api/src/voice`, option B), not as a separate service (Mateus, 2026-11-22). It shares the repository (people, caregivers), the live bus and the CORS/token of the API, and runs its worker in the same process. | A separate service could not push live updates through the in-memory bus and would double the connections, configuration and deploy. The engine stays behind interfaces so it can be extracted later. See `27-active-listening-api.md`, section 3. |
 | D16 | **Hackathon dates** (Robério, 2026-11-21, checked on the regulamento): submission until **30 Nov, 23h59** (Brasília); finalists on 2 Dec, attendance confirmed by 4 Dec; repo frozen from the deadline to the final; **in-person final in São Paulo on 12 Dec**. The repository must be **public** until at least 15 Dec. | Resolves Q1. Detail in `25-product-and-hackathon.md`. |
 | D15 | **Front-end stack: React + Vite + TypeScript, React Router, TanStack Query, Tailwind + shadcn/ui**, in `web/` (Robério, 2026-11-21). Not Next.js. | The app is static and needs no server rendering. Replaces the `web/` part of P4. Detail in `26-features-and-frontend.md`. |
 | D14 | **No "simulated data" badge** in the UI (Robério, 2026-11-21). The footer "Dados sintéticos. Não substitui o 192." stays as designed. | Removes the badge rule from `AGENTS.md`, `10-privacy-lgpd-security.md` and `13-working-rules.md`. |

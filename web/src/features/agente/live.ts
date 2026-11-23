@@ -1,0 +1,135 @@
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiGet, apiPost, API_URL, connectLive, PERSON_ID } from "../../lib/api";
+import { people, type Category, type PersonId, type PriceInfo, type Recado, type Task, type WeekDay, type WeekGroup } from "./data";
+import type { AgenteAction } from "./state";
+
+/**
+ * The Agente screen on real data: the messages ("recados") and the tasks come from the active-listening API
+ * and refresh when `/ws/dashboard` says something changed. Without `VITE_API_URL` none of this runs and the
+ * screen keeps its demo fixtures.
+ */
+
+/* ------------------------------------------------------------ server shapes */
+
+interface ApiPrices { source: "web" | "demo_recorded"; found_at: string; offers: Array<{ store: string; price_brl: number; url: string }> }
+interface ApiMessage {
+  id: string; at: string; quote: string; category: Category; status: "recorded" | "waiting" | "working" | "done" | "failed" | "rejected"; action: string; task_id: string | null; urgent: boolean;
+  prices: ApiPrices | null; google_event: { link: string } | null; agenda: { label: string; ics: string } | null;
+  importance: { level: number };
+}
+interface ApiTask {
+  id: string; category: Category; requested_at: string; title: string; quote: string | null;
+  place: { name: string; distance: string; detail: string; maps_query: string } | null;
+  prices: ApiPrices | null;
+  event_id: string | null;
+  importance: { level: number };
+  owner: { kind: "none" } | { kind: "person"; caregiver_id: string; name: string; since: string; via: string | null } | { kind: "group"; since: string | null };
+  done: { by: string; name: string; at: string } | null;
+}
+
+export interface LiveData { recados: Recado[]; tasks: Task[]; weekDays: WeekDay[]; weekGroups: WeekGroup[] }
+
+/* ------------------------------------------------------------------ mapping */
+
+const hm = (iso: string) => { const d = new Date(iso); return `${d.getHours()}h${String(d.getMinutes()).padStart(2, "0")}`; };
+const quoted = (q: string) => `"${q}"`;
+const STATUS_TEXT: Record<ApiMessage["status"], string> = { recorded: "Registrado", waiting: "Aguardando conferência", working: "Em andamento", done: "Concluído", failed: "Falhou", rejected: "Corrigido" };
+
+/** The demo caregivers are `cg_maria`, `cg_pedro`, `cg_ana`; the screen knows them as `maria`, `pedro`, `ana`. */
+export const toPersonId = (caregiverId: string): PersonId => {
+  const id = caregiverId.replace(/^cg_/, "");
+  return people.some((p) => p.id === id) ? (id as PersonId) : "maria";
+};
+export const toCaregiverId = (id: PersonId) => `cg_${id}`;
+
+const brl = (n: number) => `R$ ${n.toFixed(2).replace(".", ",")}`;
+const toPrices = (p: ApiPrices | null): PriceInfo | undefined =>
+  p && p.offers.length ? { source: p.source, foundAt: hm(p.found_at), offers: p.offers.map((o) => ({ store: o.store, price: brl(o.price_brl), url: o.url })) } : undefined;
+
+export function toRecado(m: ApiMessage): Recado {
+  const proof = { googleLink: m.google_event?.link, agendaIcs: m.agenda ? `${API_URL ?? ""}${m.agenda.ics}` : undefined, prices: toPrices(m.prices) };
+  return {
+    id: m.id, time: hm(m.at), quote: quoted(m.quote), action: m.action, category: m.category, taskId: m.task_id ?? undefined, status: STATUS_TEXT[m.status], importance: m.importance.level,
+    ...(proof.googleLink || proof.agendaIcs || proof.prices ? { proof } : {}),
+  };
+}
+
+export function toTask(t: ApiTask): Task {
+  const owner: Task["owner"] =
+    t.owner.kind === "person" ? { kind: "person", person: toPersonId(t.owner.caregiver_id), since: `às ${hm(t.owner.since)}`, via: t.owner.via === "panel" ? "pelo painel" : undefined }
+    : t.owner.kind === "group" ? { kind: "group" } : { kind: "none" };
+  return {
+    id: t.id, category: t.category, requestedAt: hm(t.requested_at), title: t.title, short: t.title.replace(/^Comprar /, ""),
+    quote: t.quote ? quoted(t.quote) : "",
+    place: t.place ? { name: t.place.name, distance: t.place.distance, detail: t.place.detail, mapsQuery: t.place.maps_query } : undefined,
+    prices: toPrices(t.prices),
+    eventId: t.event_id ?? undefined,
+    importance: t.importance.level,
+    owner,
+    done: t.done ? { by: toPersonId(t.done.by), when: hm(t.done.at), quoteWhen: "hoje" } : undefined,
+  };
+}
+
+const WEEKDAY = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+const SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+/** The last seven days (today last), with the count and the messages of each day. */
+export function toWeek(messages: ApiMessage[], now = new Date()): { weekDays: WeekDay[]; weekGroups: WeekGroup[] } {
+  const keyOf = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  const days: Date[] = [];
+  for (let i = 6; i >= 0; i--) days.push(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
+  const byDay = new Map<string, ApiMessage[]>();
+  for (const m of messages) {
+    const k = keyOf(new Date(m.at));
+    byDay.set(k, [...(byDay.get(k) ?? []), m]);
+  }
+  const weekDays = days.map((d, i) => ({ short: i === 6 ? "Hoje" : SHORT[d.getDay()]!, date: d.getDate(), count: byDay.get(keyOf(d))?.length ?? 0, ...(i === 6 ? { today: true } : {}) }));
+  const weekGroups = [...days].reverse().filter((d) => byDay.has(keyOf(d))).map((d, i) => ({
+    id: `d${d.getDate()}`,
+    label: `${WEEKDAY[d.getDay()]}, ${d.getDate()}${i === 0 && keyOf(d) === keyOf(now) ? " · hoje" : ""}`,
+    ...(keyOf(d) === keyOf(now) ? { today: true } : {}),
+    items: byDay.get(keyOf(d))!.sort((a, b) => b.at.localeCompare(a.at)).map((m) => ({ time: hm(m.at), quote: quoted(m.quote), category: m.category, ...(m.task_id ? { taskId: m.task_id } : {}) })),
+  }));
+  return { weekDays, weekGroups };
+}
+
+/* -------------------------------------------------------------------- hooks */
+
+const base = `/api/persons/${PERSON_ID}`;
+export const liveEnabled = API_URL !== undefined;
+
+/** Fetches the messages (today and the week) and the tasks, and keeps them fresh. `undefined` while loading or when the API is not set. */
+export function useLiveData(): { data: LiveData | undefined; error: boolean } {
+  const qc = useQueryClient();
+  useEffect(() => connectLive(() => void qc.invalidateQueries({ queryKey: ["voice"] })), [qc]);
+  const week = useQuery({ queryKey: ["voice", "messages", "week"], enabled: liveEnabled, refetchInterval: 20_000, queryFn: () => apiGet<{ items: ApiMessage[] }>(`${base}/messages?range=week`) });
+  const day = useQuery({ queryKey: ["voice", "messages", "day"], enabled: liveEnabled, refetchInterval: 20_000, queryFn: () => apiGet<{ items: ApiMessage[] }>(`${base}/messages?range=day`) });
+  const tasks = useQuery({ queryKey: ["voice", "tasks"], enabled: liveEnabled, refetchInterval: 20_000, queryFn: () => apiGet<{ items: ApiTask[] }>(`${base}/tasks`) });
+  const error = week.isError || day.isError || tasks.isError;
+  // Memoised on the fetched payloads: a new object on every render would make the screen's effect run forever.
+  const data = useMemo<LiveData | undefined>(
+    () => (week.data && day.data && tasks.data ? { recados: day.data.items.map(toRecado), tasks: tasks.data.items.map(toTask), ...toWeek(week.data.items) } : undefined),
+    [week.data, day.data, tasks.data],
+  );
+  return { data, error };
+}
+
+/**
+ * Wraps the screen's dispatch: the four task actions ("Eu cuido", "Pedir para alguém", "Perguntar no grupo",
+ * "Marcar como feito") also go to the server. The screen updates at once and the next refresh settles it.
+ */
+export function useLiveDispatch(dispatch: (a: AgenteAction) => void): (a: AgenteAction) => void {
+  const qc = useQueryClient();
+  const ref = useRef(dispatch);
+  ref.current = dispatch;
+  return useCallback((action: AgenteAction) => {
+    ref.current(action);
+    if (!liveEnabled) return;
+    const send = (path: string, body: object = {}) => apiPost(`${base}/tasks/${path}`, body).catch(() => undefined).finally(() => void qc.invalidateQueries({ queryKey: ["voice"] }));
+    if (action.type === "take") void send(`${action.taskId}/claim`, { caregiver_id: toCaregiverId("maria") }); // the viewer of the demo is Maria
+    else if (action.type === "assign") void send(`${action.taskId}/assign`, { caregiver_id: toCaregiverId(action.person) });
+    else if (action.type === "askGroup") void send(`${action.taskId}/ask-group`);
+    else if (action.type === "done") void send(`${action.taskId}/done`, { caregiver_id: toCaregiverId("maria") });
+  }, [qc]);
+}

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
-import { recadosHoje, weekDays, weekGroups, type Recado, type Task } from "./data";
+import type { Recado, Task } from "./data";
 import { personById, taskStatus, useAgente } from "./state";
 
 export type RecadosView = "hoje" | "semana";
@@ -38,7 +38,7 @@ export function Recados({ view, onView }: { view: RecadosView; onView: (v: Recad
   );
 }
 
-function ViewToggle({ view, onView }: { view: RecadosView; onView: (v: RecadosView) => void }) {
+export function ViewToggle({ view, onView }: { view: RecadosView; onView: (v: RecadosView) => void }) {
   const opts: { id: RecadosView; label: string }[] = [
     { id: "hoje", label: "Hoje" },
     { id: "semana", label: "Semana" },
@@ -73,7 +73,24 @@ function ViewToggle({ view, onView }: { view: RecadosView; onView: (v: RecadosVi
   );
 }
 
-function recadoStatus(r: Recado, tasks: Task[]): { text: string; tone: "ink" | "pending" | "resolved" } {
+/** Links that prove what the agent did: the event in Google Agenda, the Nolie agenda file, the cheapest offer found. */
+export function Proof({ proof }: { proof: NonNullable<Recado["proof"]> }) {
+  const link = "font-medium text-ink underline underline-offset-4";
+  const cheapest = proof.prices ? [...proof.prices.offers].sort((a, b) => a.price.localeCompare(b.price, "pt-BR", { numeric: true }))[0] : undefined;
+  return (
+    <p className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs leading-[18px] text-ink-muted" data-testid="proof">
+      {proof.googleLink && <a className={link} href={proof.googleLink} target="_blank" rel="noreferrer">Ver o evento no Google Agenda ↗</a>}
+      {proof.agendaIcs && <a className={link} href={proof.agendaIcs}>Baixar o evento (.ics)</a>}
+      {proof.prices && cheapest && (
+        <span>
+          {proof.prices.source === "web" ? "Preços na web" : "Preços de exemplo"}: {proof.prices.offers.length} {proof.prices.offers.length === 1 ? "oferta" : "ofertas"}, a mais barata {cheapest.price} ({cheapest.store}). Detalhes em “Precisa de alguém”.
+        </span>
+      )}
+    </p>
+  );
+}
+
+export function recadoStatus(r: Recado, tasks: Task[]): { text: string; tone: "ink" | "pending" | "resolved" } {
   const task = r.taskId ? tasks.find((t) => t.id === r.taskId) : undefined;
   if (!task) return { text: r.status ?? "", tone: "ink" };
   if (task.done) return { text: `Feito por ${personById(task.done.by).name}`, tone: "resolved" };
@@ -86,25 +103,27 @@ function recadoStatus(r: Recado, tasks: Task[]): { text: string; tone: "ink" | "
   }
 }
 
-const toneClass = { ink: "text-ink", pending: "text-pending", resolved: "text-resolved" };
+export const toneClass = { ink: "text-ink", pending: "text-pending", resolved: "text-resolved" };
 
 function TodayList() {
   const { state } = useAgente();
   return (
     <ul>
-      {recadosHoje.map((r, i) => {
+      {state.recados.length === 0 && <li className="py-[18px] text-sm text-ink-muted">Nenhum recado hoje.</li>}
+      {state.recados.map((r, i) => {
         const s = recadoStatus(r, state.tasks);
         return (
           <li
             key={r.id}
             className={`flex flex-wrap gap-x-[20px] gap-y-2 py-[18px] md:flex-nowrap ${
               i === 0 ? "border-t border-ink" : "border-t border-rule"
-            } ${i === recadosHoje.length - 1 ? "border-b border-b-rule" : ""}`}
+            } ${i === state.recados.length - 1 ? "border-b border-b-rule" : ""}`}
           >
             <p className="w-[52px] shrink-0 text-sm leading-[22px] font-semibold text-ink">{r.time}</p>
             <div className="flex min-w-0 grow basis-0 flex-col gap-1">
               <p className="text-[16px] leading-[22px] font-medium text-ink">{r.quote}</p>
               <p className="text-sm leading-[22px] text-ink-muted">{r.action}</p>
+              {r.proof && <Proof proof={r.proof} />}
             </div>
             <div className="flex shrink-0 basis-full items-baseline gap-2 pl-[72px] md:w-[150px] md:basis-auto md:flex-col md:items-end md:gap-[2px] md:pl-0">
               <p className="text-xs leading-[18px] text-ink-muted">{r.category}</p>
@@ -128,13 +147,13 @@ function TodayList() {
   );
 }
 
-function WeekView() {
+export function WeekView() {
   const { state } = useAgente();
   const reduce = useReducedMotion();
   return (
     <div className="flex flex-col gap-4">
       <ol className="flex gap-1 sm:gap-2" aria-label="Recados por dia">
-        {weekDays.map((d, i) => (
+        {state.weekDays.map((d, i) => (
           <motion.li
             key={d.date}
             initial={reduce ? false : { opacity: 0, y: 8 }}
@@ -168,7 +187,7 @@ function WeekView() {
       </ol>
 
       {/* Paper splits today and the earlier days into two white blocks. */}
-      {[weekGroups.slice(0, 1), weekGroups.slice(1)].map((groups, bi) => (
+      {[state.weekGroups.slice(0, 1), state.weekGroups.slice(1)].filter((groups) => groups.length > 0).map((groups, bi) => (
         <motion.div
           key={bi}
           initial={reduce ? false : { opacity: 0, y: 8 }}

@@ -1,0 +1,50 @@
+import type { Repository } from "../db/repository.js";
+import type { ContactRow, PeopleDirectory } from "./store.js";
+
+/**
+ * People and caregivers come from the API's own `Repository` (the incident side owns them), so there is one
+ * source of truth. A caregiver gets messages from this module only if they accepted WhatsApp (`consents_whatsapp`), and is
+ * "asked first" (a checker) when they also are not a viewer. The order follows the escalation policy, then the order they were registered.
+ */
+export function repositoryDirectory(repo: Repository): PeopleDirectory {
+  return {
+    async profile(personId, caregiverId) {
+      const m = (await repo.listMemberships(personId)).find((x) => x.caregiver_id === caregiverId);
+      const c = m ? await repo.getCaregiver(caregiverId) : undefined;
+      return m && c ? { caregiver_id: c.caregiver_id, name: c.name, phone: c.phone, label: m.label } : undefined;
+    },
+    async updateProfile(personId, caregiverId, patch) {
+      const m = (await repo.listMemberships(personId)).find((x) => x.caregiver_id === caregiverId);
+      const c = m ? await repo.getCaregiver(caregiverId) : undefined;
+      if (!m || !c) return false;
+      if (patch.name !== undefined || patch.phone !== undefined) await repo.upsertCaregiver({ ...c, ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.phone !== undefined ? { phone: patch.phone } : {}) });
+      if (patch.label !== undefined) await repo.upsertMembership({ ...m, label: patch.label });
+      return true;
+    },
+    async person(personId) {
+      const p = await repo.getPerson(personId);
+      return p ? { id: p.person_id, name: p.display_name, age: p.age ?? null, address: p.address ?? null } : undefined;
+    },
+    async caregivers(personId): Promise<ContactRow[]> {
+      const [memberships, policy] = await Promise.all([repo.listMemberships(personId), repo.getPolicy(personId)]);
+      const policyOrder = new Map<string, number>();
+      for (const step of [...(policy?.steps ?? [])].sort((a, b) => a.order - b.order)) {
+        if (!policyOrder.has(step.caregiver_id)) policyOrder.set(step.caregiver_id, policyOrder.size);
+      }
+      const rank = (id: string, index: number) => policyOrder.get(id) ?? 100 + index;
+      const rows: ContactRow[] = [];
+      for (const [index, m] of memberships.entries()) {
+        const c = await repo.getCaregiver(m.caregiver_id);
+        if (!c) continue;
+        const consents = m.channels.includes("whatsapp_message");
+        const checker = m.role !== "viewer" && consents;
+        rows.push({
+          id: c.caregiver_id, elder_id: personId, name: c.name, phone: c.phone,
+          role: m.kind === "family" ? "dependent" : "companion",
+          is_checker: checker, checker_order: checker ? rank(c.caregiver_id, index) + 1 : 0, consents_whatsapp: consents,
+        });
+      }
+      return rows.sort((a, b) => (a.checker_order || 999) - (b.checker_order || 999));
+    },
+  };
+}

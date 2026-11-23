@@ -10,7 +10,7 @@ nolie/
 ├─ web/          Vite + React front end: dashboard, agent, virtual wristband (Robério)
 ├─ api/          Server: receives wristband events, feeds the web
 │  ├─ alerts/      fall and alarm logic, escalation                     (Eric)
-│  └─ voice/       audio, speech, insights, voice agent                 (Mateus)
+│  └─ voice/       voice agent notes and the dev lab pages (lab/); the code is in api/src/voice/   (Mateus)
 ├─ firmware/     Program that runs inside the wristband                 (Eric)
 ├─ shared/       Agreed data shapes (contracts)                         (shared)
 ├─ docs/         Numbered product documentation

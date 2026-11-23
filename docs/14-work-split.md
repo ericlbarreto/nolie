@@ -17,7 +17,7 @@
 | `web/**` | Robério | Read only |
 | `api/alerts/**` | Eric | Read only |
 | `firmware/**` | Eric | Read only |
-| `api/voice/**` | Mateus | Read only |
+| `api/voice/**` and `api/src/voice/**` | Mateus | Read only |
 | `shared/**` | **Shared** (agreed shapes) | Additive PR only, with a message to the other two |
 | `api/` skeleton (server bootstrap, config, wiring) | **[Open]** one person creates it (Q8 in `11-decisions.md`) | Small additive edits, announced |
 | `docs/**` | The person who changes the behaviour updates the doc | |

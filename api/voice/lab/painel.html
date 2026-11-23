@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Painel · Nolie</title><link rel="stylesheet" href="/ui/nolie.css">
+<style>
+main{max-width:1120px;margin:0 auto;padding:22px 20px 40px}
+.hero h1{font-size:30px}.hero p{margin:4px 0 0}
+.grid{display:grid;grid-template-columns:1.25fr 1fr;gap:18px;margin-top:18px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.stack{display:flex;flex-direction:column;gap:18px}
+.summary{background:var(--lav);border-color:#dccff5}
+.summary .t{font-size:17px;font-weight:600;color:var(--ink)}
+.tl{list-style:none;padding:0;margin:12px 0 0;display:flex;flex-direction:column}
+.tl li{display:grid;grid-template-columns:54px 1fr;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.tl li:first-child{border-top:0}
+.tl .h{font-size:13px;color:var(--muted);padding-top:2px}
+.quote{font-size:15px;margin:4px 0 6px}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.bars{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;align-items:end;height:110px;margin-top:10px}
+.bars div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%}
+.bars i{display:block;width:100%;max-width:34px;background:var(--accent);border-radius:8px 8px 4px 4px;min-height:4px}
+.bars span{font-size:12px;color:var(--muted)}.bars b{font-size:12px}
+.empty{padding:18px;text-align:center;color:var(--muted);font-size:14px}
+.bubble{background:#E7FFDB;border:1px solid #cfe9c3;border-radius:12px 12px 12px 4px;padding:10px 12px;white-space:pre-wrap;font-size:13.5px;margin-top:6px}
+.offer{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.offer:first-child{border-top:0}
+.task{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.task:first-child{border-top:0}
+.alert{background:var(--red-bg);border-color:#f3c3be;color:#7a1710}
+.hide{display:none}
+</style></head>
+<body>
+<nav class="top"><div class="row"><div class="logo">nolie</div>
+  <div class="tabs"><button id="t1" class="on">Painel</button><button id="t2">Agente</button><button id="t3">Google</button></div></div>
+  <div class="row"><span class="small muted" id="live">●</span><div class="avatar">M</div><div><b style="font-size:14px">Maria</b><div class="small muted" style="margin-top:-2px">Filha do Seu José</div></div></div>
+</nav>
+<main>
+  <div class="hero"><h1 id="greet">Olá, Maria</h1><p class="muted" id="sub">—</p></div>
+  <div id="alerts"></div>
+
+  <!-- ABA PAINEL -->
+  <div id="p1" class="grid">
+    <div class="stack">
+      <div class="card summary"><div class="small muted">Resumo da semana · só o que ele contou, em contagens</div><div class="t" id="weekText" style="margin-top:6px">—</div></div>
+      <div class="card"><h2>O dia do Seu José</h2><ul class="tl" id="timeline"></ul></div>
+    </div>
+    <div class="stack">
+      <div class="card"><h2>Insights da semana</h2><div class="small muted">Relatos por dia (o que ele disse, sem interpretação)</div><div class="bars" id="bars"></div><div class="row" id="pills" style="margin-top:12px"></div></div>
+      <div class="card"><div class="row" style="justify-content:space-between"><h2>Agente da família</h2></div><div id="agentSummary" class="muted small" style="margin:4px 0 8px">—</div><div id="todosMini"></div></div>
+    </div>
+  </div>
+
+  <!-- ABA GOOGLE (teste da conexao por conta Google) -->
+  <div id="p3" class="grid hide">
+    <div class="stack">
+      <div class="card"><h2>Conectar uma conta Google</h2>
+        <div class="small muted">Teste do “Conectar com o Google”: o Google abre numa <b>nova aba</b>; entre com qualquer conta que esteja nos <i>usuários de teste</i> do app.</div>
+        <div id="gxBanner"></div>
+        <div id="gxState" style="margin:12px 0"></div>
+        <div id="gxModes" class="small" style="margin:8px 0"></div>
+        <div class="row" id="gxBtns" style="gap:8px;flex-wrap:wrap"></div><div id="gxOut" class="small" style="margin-top:10px"></div>
+      </div>
+      <div class="card"><h2>Antes de testar</h2><div class="small muted">O que o servidor precisa ter. Itens em vermelho impedem a conexão.</div><div id="gxCheck" style="margin-top:8px"></div></div>
+    </div>
+    <div class="stack">
+      <div class="card"><h2>Ver o agente usando a agenda</h2>
+        <div class="small muted">Manda uma fala de exemplo como se o Seu José tivesse dito. O agente cria a consulta na agenda conectada (a janela de 10 s é pulada) e mostra o resultado aqui.</div>
+        <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><input id="gxText" value="Minha consulta ficou pra sexta às quatro." style="flex:1;min-width:220px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;font:inherit"><button class="btn small" id="gxSay">Enviar fala</button></div>
+        <div id="gxRun" style="margin-top:12px"></div>
+      </div>
+      <div class="card"><h2>Últimos eventos criados no Google</h2><div class="small muted">Só título e horário vão para a agenda; nada de sintoma ou remédio.</div><div id="gxEvents" style="margin-top:8px"></div></div>
+    </div>
+  </div>
+
+  <!-- ABA AGENTE -->
+  <div id="p2" class="grid hide">
+    <div class="stack">
+      <div class="card"><h2>Precisa de alguém</h2><div id="todos"></div></div>
+      <div class="card"><h2>Ofertas e farmácias perto</h2><div class="small muted" id="offersNote"></div><div id="offers"></div></div>
+      <div class="card"><h2>Conferências pendentes</h2><div class="small muted">Ações retidas por baixa confiança. Nunca rodam sozinhas.</div><div id="holds"></div></div>
+    </div>
+    <div class="stack">
+      <div class="card"><h2>Mensagens para a família</h2><div class="small muted">Prévia do WhatsApp (envio simulado até conectar um provedor)</div><div id="outbox"></div></div>
+      <div class="card"><h2>Configurações do agente</h2><div class="small muted">O agente só usa o que está configurado aqui.</div>
+        <div class="row" id="capChips" style="margin:10px 0"></div>
+        <div class="small"><b>Médicos cadastrados</b></div><div id="docs"></div>
+        <div class="row small" style="margin-top:8px"><input id="dName" placeholder="Nome (Dra. Lúcia)" style="flex:2;min-width:120px;padding:7px 9px;border:1px solid var(--line);border-radius:9px"><input id="dSpec" placeholder="Especialidade" style="flex:1;min-width:100px;padding:7px 9px;border:1px solid var(--line);border-radius:9px"><input id="dPhone" placeholder="WhatsApp +55…" style="flex:1;min-width:120px;padding:7px 9px;border:1px solid var(--line);border-radius:9px"><button class="btn small" id="dAdd">Adicionar</button></div>
+        <div class="row small" style="margin-top:10px">Mensagem ao médico: <select id="autoThird" style="padding:6px;border:1px solid var(--line);border-radius:8px"><option value="confirm">pedir confirmação do cuidador</option><option value="auto">enviar automaticamente</option></select></div>
+      </div>
+      <div class="card" id="gcard"><h2>Google Agenda</h2>
+        <div class="row" id="gStatus" style="margin:8px 0"></div>
+        <div id="gInfo" class="small muted"></div><div id="gSecretWarn"></div>
+        <div style="margin-top:10px"><a class="btn small" href="/conectar-google?elder=elder_jose">Conectar com o Google (recomendado)</a> <span class="small muted">entra com a sua conta, sem colar chave</span></div>
+        <details style="margin-top:10px"><summary class="small" style="cursor:pointer"><b>Avançado: conta de serviço</b> (5 passos, uma vez só)</summary>
+          <ol class="small" style="margin:8px 0 0 18px;padding:0;line-height:1.6">
+            <li>Abra o <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a> e crie um projeto (ex.: “Nolie”).</li>
+            <li>Ative a <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Google Calendar API</a> nesse projeto.</li>
+            <li>Em <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener">Contas de serviço</a>, crie uma conta, abra-a e vá em <b>Chaves → Adicionar chave → JSON</b>. Baixe o arquivo.</li>
+            <li>No <a href="https://calendar.google.com/calendar/u/0/r/settings" target="_blank" rel="noopener">Google Agenda</a>, abra as configurações da agenda da família → <b>Compartilhar com pessoas específicas</b> → adicione o e-mail da conta de serviço (o <code>client_email</code> do JSON) com <b>Fazer alterações em eventos</b>.</li>
+            <li>Nas mesmas configurações, copie o <b>ID da agenda</b> (seção “Integrar agenda”). Cole aqui o arquivo JSON e o ID e clique em <b>Testar conexão</b>.</li>
+          </ol></details>
+        <div style="margin-top:12px">
+          <div class="small"><b>Chave da conta de serviço (arquivo JSON)</b></div>
+          <div class="row small" style="margin:4px 0"><input type="file" id="gFile" accept=".json,application/json"><span class="muted">ou cole abaixo</span></div>
+          <textarea id="gJson" rows="3" placeholder='{"type":"service_account", ...}' style="width:100%;padding:8px;border:1px solid var(--line);border-radius:9px;font-family:monospace;font-size:12px"></textarea>
+          <div class="small" style="margin-top:6px"><b>ID da agenda</b></div>
+          <input id="gCal" placeholder="xxxx@group.calendar.google.com" style="width:100%;padding:8px;border:1px solid var(--line);border-radius:9px;margin:4px 0">
+          <div class="row" style="margin-top:6px"><button class="btn ghost small" id="gTest">Testar conexão</button><button class="btn small" id="gSave">Salvar</button><button class="btn ghost small" id="gDel">Desconectar</button></div>
+          <div id="gOut" class="small" style="margin-top:8px"></div>
+          <div class="small muted" style="margin-top:6px">A chave é enviada uma vez, testada e guardada criptografada. Ela nunca volta para esta tela.</div>
+        </div></div>
+      <div class="card"><h2>Agenda e lembretes</h2><div id="agenda"></div></div>
+      <div class="card"><h2>Checklist da próxima consulta</h2><div id="check"></div></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:18px">
+    <h3>Ajustes da demo</h3>
+    <div class="row small" style="margin-top:8px">
+      <input id="addr" placeholder="Endereço do Seu José (para achar farmácias)" style="flex:2;min-width:220px;padding:8px 10px;border:1px solid var(--line);border-radius:10px">
+      <input id="city" placeholder="Cidade" style="flex:1;min-width:120px;padding:8px 10px;border:1px solid var(--line);border-radius:10px">
+      <button class="btn small" id="saveAddr">Salvar endereço</button>
+      <button class="btn ghost small" id="reset">Limpar relatos da demo</button>
+    </div>
+    <div class="small muted" style="margin-top:6px">O endereço vai só ao OpenStreetMap, para buscar farmácias. Use um endereço fictício ou público.</div>
+  </div>
+  <p class="disclaimer">Dados sintéticos. Não substitui o 192.</p>
+</main>
+<script>
+const ELDER='elder_jose', $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const T={pain:['Dor',''],symptom:['Sintoma',''],cough:['Tosse',''],medication_out:['Remédio acabando','amber'],medication_missed:['Esqueceu o remédio','amber'],exam_to_schedule:['Exame para marcar',''],appointment_to_schedule:['Consulta para marcar',''],appointment:['Consulta','green'],question_for_doctor:['Pergunta ao médico',''],urgent:['Emergência','red']};
+const A={price_quote:'Preços e farmácias',whatsapp:'WhatsApp',todo:'Tarefa',reminder:'Lembrete',calendar:'Agenda',google_calendar:'Google Agenda',message_doctor:'Mensagem ao médico',checker_request:'Conferência'};
+const hhmm=iso=>new Date(iso).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+const dm=iso=>new Date(iso).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',timeZone:'America/Sao_Paulo'});
+let D=null, now=Date.now();
+
+function planHtml(ev){ const p=ev.plan; if(!p||!p.steps||!p.steps.length&&!(p.notes||[]).length) return '';
+  const src=p.source==='agent'?'agente (Claude)':p.source==='rules_fallback'?'plano padrão (o agente não respondeu)':'plano padrão';
+  const steps=p.steps.map(s=>`<li><b>${esc(A[s.tool]||s.tool)}</b>: ${esc(s.reason)}${s.stop_on_failure?' <span class="muted">(se falhar, para)</span>':''}</li>`).join('');
+  const notes=(p.notes||[]).map(n=>`<li class="muted">${esc(n)}</li>`).join('');
+  return `<details class="small" style="margin:2px 0 6px"><summary class="muted" style="cursor:pointer">Por que estes passos · ${esc(src)}</summary><ul style="margin:4px 0 0 16px;padding:0">${steps}${notes}</ul></details>`; }
+function chipFor(a){
+  const left=a.execute_at?Math.round((new Date(a.execute_at)-Date.now())/1000):0;
+  if(a.status==='done') return `<span class="chip green">✓ ${A[a.kind]}</span>`;
+  if(a.status==='failed') return `<span class="chip red" title="${esc(a.error)}">✗ ${A[a.kind]} falhou <a href="#" data-retry="${a.id}">tentar de novo</a></span>`;
+  if(a.status==='running') return `<span class="chip">⏳ ${A[a.kind]} · executando…</span>`;
+  if(a.status==='cancelled') return `<span class="chip gray">${A[a.kind]} cancelado</span>`;
+  if(a.status==='needs_confirmation') return `<span class="chip amber">${A[a.kind]} · precisa de conferência</span>`;
+  return `<span class="chip">${A[a.kind]} · ${left>0?'em '+left+' s':'agora'}</span>`;
+}
+function render(){
+  if(!D) return;
+  const e=D.elder, h=new Date().getHours();
+  $('greet').textContent=(h<12?'Bom dia':h<18?'Boa tarde':'Boa noite')+', Maria';
+  $('sub').textContent=`${new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',timeZone:'America/Sao_Paulo'})} · ${e.name}${e.age?', '+e.age+' anos':''} · pulseira simulada`;
+  if(document.activeElement!==$('addr')&&!$('addr').value) $('addr').value=e.address||''; if(document.activeElement!==$('city')&&!$('city').value) $('city').value=e.city||'';
+
+  const urg=D.events_today.filter(x=>x.urgent);
+  $('alerts').innerHTML=urg.length?`<div class="card alert" style="margin-top:14px"><b>Fala de emergência registrada às ${hhmm(urg[0].occurred_at)}:</b> “${esc(urg[0].raw_quote)}”<div class="small" style="margin-top:4px">Esta tela não chama ninguém. Se for grave, ligue para o SAMU 192.</div></div>`:'';
+
+  $('weekText').textContent=D.week.text;
+  const tl=D.events_today;
+  $('timeline').innerHTML=tl.length?tl.map(ev=>`<li><div class="h">${hhmm(ev.occurred_at)}</div><div><span class="chip ${T[ev.type]?.[1]||''}">${T[ev.type]?.[0]||ev.type}${ev.details.body_part?' · '+esc(ev.details.body_part):''}${ev.details.symptom?' · '+esc(ev.details.symptom):''}</span> ${ev.confidence<0.7?'<span class="chip amber">baixa confiança</span>':''}
+    <div class="quote">“${esc(ev.raw_quote)}”</div>${planHtml(ev)}<div class="acts">${ev.actions.filter(a=>a.kind!=='checker_request').map(chipFor).join('')||(ev.urgent?'<span class="chip red">emergência registrada · nenhuma ação automática · se for grave, ligue 192</span>':'<span class="small muted">só salvo, entra no resumo da semana</span>')}</div></div></li>`).join('')
+    :'<li class="empty" style="display:block">Nenhum relato hoje. Fale no relógio simulado.</li>';
+
+  const days=Object.entries(D.week.counts.by_day); const max=Math.max(1,...days.map(([,c])=>Object.values(c).reduce((a,b)=>a+b,0)));
+  const wd=['D','S','T','Q','Q','S','S'];
+  $('bars').innerHTML=days.map(([d,c])=>{const n=Object.values(c).reduce((a,b)=>a+b,0);return `<div><b>${n||''}</b><i style="height:${n?Math.max(10,n/max*80):4}px;${n?'':'opacity:.25'}"></i><span>${wd[new Date(d+'T12:00:00').getDay()]}</span></div>`}).join('');
+  const bt=D.week.counts.by_type, sy=D.week.counts.symptoms, pp=D.week.counts.pain_by_body_part;
+  const pills=[];
+  for(const [k,v] of Object.entries(bt)) pills.push(`<span class="chip ${T[k]?.[1]||''}">${v}× ${T[k]?.[0]||k}</span>`);
+  for(const [k,v] of Object.entries(pp)) pills.push(`<span class="chip gray">dor: ${esc(k)} ${v}×</span>`);
+  for(const [k,v] of Object.entries(sy)) pills.push(`<span class="chip gray">${esc(k)} ${v}×</span>`);
+  $('pills').innerHTML=pills.join('')||'<span class="small muted">Sem relatos nesta semana.</span>';
+
+  const open=D.todos.filter(t=>!t.done);
+  $('agentSummary').textContent=`${tl.length} relato(s) hoje. ${open.length} coisa(s) precisam de alguém.`;
+  const todoHtml=open.length?open.map(t=>`<div class="task"><div><b style="font-size:14px">${esc(t.text)}</b><div class="small muted">${t.kind==='buy_medication'?'Remédio':t.kind==='schedule_appointment'?'Consulta':'Exame'} · sem responsável</div></div><span class="chip amber">Sem responsável</span></div>`).join(''):'<div class="empty">Nada pendente.</div>';
+  $('todosMini').innerHTML=todoHtml; $('todos').innerHTML=todoHtml;
+
+  // ofertas e farmacias: ultima busca concluida
+  let pq=null; for(const ev of D.events_recent){ const a=ev.actions.find(x=>x.kind==='price_quote'&&x.status==='done'); if(a){pq={a,ev};break;} }
+  if(pq){ const r=pq.a.result; const src=r.source==='web'?'encontradas na web':'EXEMPLO de demonstração (não são preços reais)';
+    $('offersNote').textContent=`Pedido: ${pq.ev.details.alias||pq.ev.details.medication_name||'remédio'} · ofertas ${src}${r.found_at?' · '+hhmm(r.found_at):''} · podem mudar; nada foi comprado`;
+    $('offers').innerHTML=(r.offers?.length?r.offers.map(o=>`<div class="offer"><div><b style="font-size:14px">${esc(o.store)}</b><div class="small"><a href="${esc(o.url)}" target="_blank" rel="noopener">ver oferta</a></div></div><b>R$ ${Number(o.price_brl).toFixed(2).replace('.',',')}</b></div>`).join(''):`<div class="empty">Sem ofertas de preço${r.price_error?' ('+esc(r.price_error)+')':''}.</div>`)
+      +`<div class="small muted" style="margin-top:10px">Farmácias perto (${r.pharmacies_source==='osm'?'OpenStreetMap':'exemplo'}):</div>`
+      +((r.pharmacies||[]).map(p=>`<div class="offer"><div><b style="font-size:14px">${esc(p.name)}</b><div class="small muted">${esc(p.address||'')} · ${p.distance_m} m${p.opening_hours?' · '+esc(p.opening_hours):''}${p.phone?' · '+esc(p.phone):''}</div></div>${p.route_url?`<a class="small" href="${esc(p.route_url)}" target="_blank" rel="noopener">Ver rota →</a>`:''}</div>`).join('')||'<div class="small muted">nenhuma encontrada</div>');
+  } else { $('offersNote').textContent=''; $('offers').innerHTML='<div class="empty">Diga “o remédio da pressão tá acabando” no relógio.</div>'; }
+
+  $('holds').innerHTML=D.holds.length?D.holds.map(ev=>{const c=ev.actions.find(a=>a.check_url);return `<div class="task"><div><span class="chip amber">${T[ev.type]?.[0]}</span><div class="quote">“${esc(ev.raw_quote)}”</div></div>${c?`<a class="btn small" href="${esc(c.check_url)}" target="_blank">Conferir</a>`:''}</div>`}).join(''):'<div class="empty">Nada retido.</div>';
+
+  $('outbox').innerHTML=D.outbox.length?D.outbox.slice(0,6).map(m=>`<div style="margin-top:10px"><div class="small muted">para ${esc(m.to_name)} · ${hhmm(m.created_at)} · ${esc(m.status)}</div><div class="bubble">${esc(m.text)}</div></div>`).join(''):'<div class="empty">Nenhuma mensagem ainda.</div>';
+
+  const ag=[]; for(const a of D.appointments) ag.push(`<div class="task"><div><b style="font-size:14px">Consulta</b><div class="small muted">${new Date(a.starts_at).toLocaleString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'})}</div></div><a class="small" href="/v1/appointments/${a.id}.ics">Baixar .ics</a></div>`);
+  for(const r of D.reminders) ag.push(`<div class="task"><div><b style="font-size:14px">Lembrete</b><div class="small muted">${esc(r.text)}</div></div><span class="chip ${r.sent?'green':''}">${r.sent?'enviado':dm(r.remind_at)+' '+hhmm(r.remind_at)}</span></div>`);
+  $('agenda').innerHTML=ag.join('')||'<div class="empty">Sem consultas nem lembretes.</div>';
+  const ck=D.next_checklist;
+  $('check').innerHTML=ck?(ck.items.map(i=>`<div class="task"><div class="small">${esc(i.text)}</div></div>`).join('')||'<div class="empty">Sem relatos desde a última consulta.</div>')+`<div class="small muted" style="margin-top:8px">${esc(ck.note)}</div>`:'<div class="empty">Diga “minha consulta ficou pra quinta às três”.</div>';
+  const cap=D.capabilities||{};
+  $('capChips').innerHTML=[`<span class="chip ${cap.planner==='agent'?'green':'amber'}">decisão: ${cap.planner==='agent'?'agente (Claude)':'regras padrão'}</span>`,`<span class="chip ${cap.google_calendar?'green':'gray'}">Google Agenda: ${cap.google_calendar?'configurado':'não configurado'}</span>`,`<span class="chip ${(cap.doctors||[]).length?'green':'gray'}">médicos: ${(cap.doctors||[]).length}</span>`].join('');
+  $('docs').innerHTML=(cap.doctors||[]).map(d=>`<div class="task"><div><b style="font-size:14px">${esc(d.name)}</b><div class="small muted">${esc(d.specialty||'sem especialidade')}</div></div><button class="btn ghost small" data-deldoc="${esc(d.id)}">Remover</button></div>`).join('')||'<div class="small muted">Nenhum. Sem médico cadastrado, o agente não tenta marcar consulta.</div>';
+  if(document.activeElement!==$('autoThird')&&cap.autonomy) $('autoThird').value=cap.autonomy.third_party;
+  document.querySelectorAll('[data-deldoc]').forEach(b=>b.onclick=async()=>{ await fetch(`/v1/elders/${ELDER}/doctors/${b.dataset.deldoc}`,{method:'DELETE'}); D=null; load(); });
+  document.querySelectorAll('[data-retry]').forEach(a=>a.onclick=async ev=>{ev.preventDefault();await fetch('/v1/actions/'+a.dataset.retry+'/retry',{method:'POST'});load();});
+}
+async function load(){ try{ D=await (await fetch(`/v1/elders/${ELDER}/dashboard`)).json(); $('live').style.color='#2F7D4F'; render(); }catch{ $('live').style.color='#C4281C'; } }
+// Sondagem adaptativa: rapida (1,5 s) so enquanto ha atividade; calma (5 s) quando parado; muito lenta (15 s) com a aba escondida.
+// O relogio simulado (mesma origem) avisa por postMessage quando alguem fala, para acelerar na hora.
+let boostUntil=0; const FINAL_A=['done','failed','cancelled'];
+function isActive(){ if(Date.now()<boostUntil||!D) return true;
+  return D.events_recent.some(e=>e.actions.some(a=>!FINAL_A.includes(a.status)&&a.status!=='needs_confirmation'))||D.events_recent.some(e=>Date.now()-new Date(e.occurred_at)<60000); }
+async function loop(){ await load(); setTimeout(loop,document.hidden?15000:(isActive()?1500:5000)); }
+addEventListener('message',e=>{ if(e.data==='nolie-activity'){ boostUntil=Date.now()+45000; load(); } });
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) load(); });
+setInterval(render,1000); loop();
+const tab=n=>{ for(const i of [1,2,3]){ $('p'+i).classList.toggle('hide',n!==i); $('t'+i).classList.toggle('on',n===i); } if(n===3) gxLoad(); };
+$('t1').onclick=()=>tab(1); $('t2').onclick=()=>tab(2); $('t3').onclick=()=>tab(3);
+
+// ---------- Google Agenda (configuracao) ----------
+let G=null;
+async function loadGoogle(){ try{ G=await (await fetch(`/v1/elders/${ELDER}/integrations/google`)).json(); renderGoogle(); }catch{} }
+function renderGoogle(){ if(!G) return;
+  $('gStatus').innerHTML=G.configured?`<span class="chip green">conectado${G.source==='env'?' (pelo servidor)':G.mode==='oauth'?` (${esc(G.account_email||'conta Google')})`:''}</span>`+(G.calendar_summary?`<span class="chip">${esc(G.calendar_summary)}</span>`:''):'<span class="chip gray">não configurado</span>';
+  $('gInfo').innerHTML=G.configured?`Agenda: <code>${esc(G.calendar_id||'')}</code>${G.client_email?` · conta de serviço: <code>${esc(G.client_email)}</code>`:''}${G.verified_at?` · verificado em ${new Date(G.verified_at).toLocaleString('pt-BR')}`:''}. O agente já pode criar as consultas no Google Agenda.`:'Enquanto não estiver configurado, o agente nem considera criar evento no Google Agenda.';
+  $('gSecretWarn').innerHTML=!G.can_store?'<div class="small" style="background:var(--amber-bg);padding:8px 10px;border-radius:10px;margin-top:8px">Para <b>salvar pela tela</b>, defina <code>APP_SECRET</code> no <code>.env</code> (gere com <code>openssl rand -base64 32</code>) e reinicie o servidor. A chave fica criptografada no banco. Você ainda pode <b>testar</b> aqui. Alternativa sem tela: <code>GOOGLE_SERVICE_ACCOUNT_JSON</code> + <code>GOOGLE_CALENDAR_ID</code> no .env.</div>':(G.saved_but_unreadable?'<div class="small" style="background:var(--red-bg);padding:8px 10px;border-radius:10px;margin-top:8px">Há uma credencial salva, mas não consigo abri-la (APP_SECRET diferente). Salve de novo.</div>':'');
+  $('gDel').style.display=(G.source==='ui')?'':'none'; }
+async function gCall(method,path,body){ const r=await fetch(`/v1/elders/${ELDER}/integrations/google${path}`,{method,headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined}); return {status:r.status,data:await r.json().catch(()=>({}))}; }
+const gBody=()=>({service_account_json:$('gJson').value.trim()||undefined,calendar_id:$('gCal').value.trim()||undefined});
+const gShow=(ok,t)=>{ $('gOut').innerHTML=`<span style="color:${ok?'var(--green)':'var(--red)'}">${ok?'✓':'✗'} ${esc(t)}</span>`; };
+const gBusy=(b)=>{ for(const id of ['gTest','gSave','gDel']) $(id).disabled=b; };
+$('gFile').onchange=async e=>{ const f=e.target.files[0]; if(f) $('gJson').value=await f.text(); };
+$('gTest').onclick=async()=>{ gBusy(true); gShow(true,'testando…'); const {data}=await gCall('POST','/test',gBody()); gBusy(false);
+  data.ok?gShow(true,`Conexão ok. Agenda “${data.calendar_summary}”. Criei e apaguei um evento de teste${data.wrote_and_removed_test_event?'':' (não consegui apagar o de teste: apague “Teste Nolie” se aparecer)'}.`):gShow(false,data.hint||'Falhou.'); };
+$('gSave').onclick=async()=>{ gBusy(true); gShow(true,'testando e salvando…'); const {data}=await gCall('PUT','',gBody()); gBusy(false);
+  if(data.ok){ $('gJson').value=''; gShow(true,`Salvo. Conectado à agenda “${data.calendar_summary}”.`); loadGoogle(); load(); } else gShow(false,data.hint||'Falhou.'); };
+$('gDel').onclick=async()=>{ if(!confirm('Desconectar o Google Agenda? O agente deixa de criar eventos nele.')) return; await gCall('DELETE',''); $('gOut').textContent=''; loadGoogle(); load(); };
+loadGoogle();
+
+$('dAdd').onclick=async()=>{ const r=await fetch(`/v1/elders/${ELDER}/doctors`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:$('dName').value,specialty:$('dSpec').value||undefined,phone:$('dPhone').value})}); if(r.ok){ $('dName').value=$('dSpec').value=$('dPhone').value=''; load(); } else alert('Informe nome e um WhatsApp válido.'); };
+$('autoThird').onchange=async()=>{ await fetch(`/v1/elders/${ELDER}/settings`,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({autonomy:{third_party:$('autoThird').value}})}); load(); };
+$('saveAddr').onclick=async()=>{ await fetch(`/v1/elders/${ELDER}`,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({address:$('addr').value,city:$('city').value})}); load(); };
+$('reset').onclick=async()=>{ if(confirm('Apagar os relatos, tarefas e mensagens da demo?')){ await fetch('/v1/dev/reset',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({elder_id:ELDER})}); load(); } };
+
+// ---------- Aba Google: testar a conexao com outra conta ----------
+const GX_ERR={denied:['amber','Você cancelou no Google. Nada foi conectado.'],missing_permission:['red','Faltou aceitar a permissão da agenda. Conecte de novo e deixe a opção de agenda marcada.'],no_refresh_token:['red','O Google não devolveu a autorização duradoura. Tente de novo aceitando tudo.'],reauthorize:['red','O Google recusou o código ou a autorização expirou. Tente de novo.'],api_disabled:['red','A Google Calendar API não está ativada no projeto do app.'],network:['red','Não consegui falar com o Google.'],unknown:['red','Algo deu errado ao conectar.']};
+let gxPoll=null, gxMode='app_calendar', gxActs=[], gxSeen=null;
+const gxQ=new URLSearchParams(location.search);
+function gxBanner(){ const g=gxQ.get('google'); if(!g) return ''; if(g==='connected') return '<div class="alert" style="background:var(--green-bg);border-color:#bfe3cc;color:#1f5a38;margin-top:10px">Conta conectada. Veja abaixo e faça o teste do agente.</div>';
+  const [c,m]=g==='denied'?GX_ERR.denied:(GX_ERR[gxQ.get('code')]||GX_ERR.unknown); return `<div class="alert" style="margin-top:10px${c==='amber'?';background:var(--amber-bg);border-color:#f0d9a8;color:#6b4000':''}">${esc(m)}${gxQ.get('code')?` <span class="small">(${esc(gxQ.get('code'))})</span>`:''}</div>`; }
+async function gxLoad(){ try{ G=await (await fetch(`/v1/elders/${ELDER}/integrations/google`)).json(); }catch{ G=null; } gxRender(); renderGoogle&&renderGoogle(); }
+function gxRender(){
+  $('gxBanner').innerHTML=gxBanner();
+  if(!G){ $('gxState').innerHTML='<span class="chip red">sem resposta do servidor</span>'; return; }
+  const row=(ic,t,sub)=>`<div class="task"><div><b style="font-size:14px">${ic} ${esc(t)}</b>${sub?`<div class="small muted">${sub}</div>`:''}</div></div>`;
+  const oauth=G.mode==='oauth'&&G.configured, reco=G.needs_reconnect;
+  $('gxState').innerHTML=reco?`<span class="chip red">precisa conectar de novo</span>${row('👤',G.account_email||'conta Google','O Google encerrou a autorização (expirou ou foi revogada). As consultas seguem na agenda do Nolie.')}`
+    :oauth?`<span class="chip green">conectado</span>${row('👤',G.account_email||'conta Google','conta conectada'+(G.connected_at?' · '+new Date(G.connected_at).toLocaleString('pt-BR'):''))}${row('📅',G.calendar_summary||'Agenda',G.oauth_mode==='primary'?'agenda principal da conta':'agenda criada pelo Nolie só para isso')}`
+    :G.configured?`<span class="chip green">conectado (${G.mode==='env'?'pelo servidor':'chave de conta de serviço'})</span>${row('📅',G.calendar_summary||G.calendar_id||'Agenda','Conectar uma conta aqui passa a ter prioridade.')}`
+    :'<span class="chip gray">não conectado</span>';
+  $('gxModes').innerHTML=oauth&&!reco?'':`<label style="display:block"><input type="radio" name="gxm" value="app_calendar" ${gxMode==='app_calendar'?'checked':''}> <b>Agenda só do Nolie</b> (recomendado): cria “Nolie – Seu José” e não vê o resto.</label><label style="display:block;margin-top:4px"><input type="radio" name="gxm" value="primary" ${gxMode==='primary'?'checked':''}> <b>Agenda principal</b>: pede mais permissão.</label>`;
+  document.querySelectorAll('input[name=gxm]').forEach(r=>r.onchange=()=>{gxMode=r.value;});
+  const can=G.oauth_available&&G.can_store;
+  $('gxBtns').innerHTML=(oauth&&!reco?`<button class="btn small" id="gxTest">Testar agora</button><button class="btn ghost small" id="gxConn">Trocar de conta</button><button class="btn ghost small" id="gxDel">Desconectar</button>`
+    :`<button class="btn" id="gxConn" ${can?'':'disabled'}>${reco?'Conectar de novo':'Conectar com o Google'}</button>${reco?'<button class="btn ghost small" id="gxDel">Desconectar</button>':''}`);
+  if($('gxConn')) $('gxConn').onclick=gxConnect; if($('gxTest')) $('gxTest').onclick=gxTest; if($('gxDel')) $('gxDel').onclick=gxDisconnect;
+  const ck=(ok,t,h)=>`<div class="task"><div><span class="chip ${ok?'green':'red'}">${ok?'ok':'falta'}</span> <b style="font-size:14px">${t}</b>${ok?'':`<div class="small muted" style="margin-top:4px">${h}</div>`}</div></div>`;
+  $('gxCheck').innerHTML=ck(G.oauth_available,'Cliente OAuth do Google no servidor',`Crie um ID do cliente “Aplicativo da Web” no Google Cloud e ponha <code>GOOGLE_OAUTH_CLIENT_ID</code> e <code>GOOGLE_OAUTH_CLIENT_SECRET</code> no <code>.env</code>; reinicie.`)
+    +ck(G.can_store,'APP_SECRET no servidor','Rode <code>npm run gen:secret</code>, cole como <code>APP_SECRET=</code> no <code>.env</code> e reinicie.')
+    +`<div class="task"><div><b style="font-size:14px">URI de retorno a cadastrar no Google</b><div class="small" style="margin-top:4px"><code style="word-break:break-all">${esc(G.redirect_uri)}</code> <button class="btn ghost small" id="gxCopy">copiar</button></div><div class="small muted" style="margin-top:4px">Em “URIs de redirecionamento autorizados”, exatamente assim. Se a conta for diferente da dona do projeto, adicione-a em “Usuários de teste” da tela de permissão.</div></div></div>`;
+  $('gxCopy').onclick=()=>{ navigator.clipboard.writeText(G.redirect_uri); $('gxCopy').textContent='copiado'; };
+}
+async function gxConnect(){
+  const w=window.open('about:blank','_blank'); // abre ja no clique: depois do fetch o navegador bloquearia
+  $('gxOut').textContent='abrindo o Google…';
+  const d=await (await fetch(`/v1/elders/${ELDER}/integrations/google/oauth/start`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:gxMode,return_to:'/painel'})})).json().catch(()=>({}));
+  if(!d.ok||!d.url){ if(w) w.close(); $('gxOut').innerHTML=`<span style="color:var(--red)">${esc(d.hint||'Não consegui iniciar a conexão.')}</span>`; return; }
+  if(w){ w.location.href=d.url; $('gxOut').textContent='Continue na nova aba. Esta tela atualiza sozinha quando terminar.'; }
+  else { $('gxOut').innerHTML=`O navegador bloqueou a nova aba. <a href="${esc(d.url)}" target="_blank" rel="noopener">Clique aqui para abrir o Google</a>.`; }
+  clearInterval(gxPoll); let n=0; gxPoll=setInterval(async()=>{ await gxLoad(); if((G&&G.mode==='oauth'&&G.configured&&!G.needs_reconnect&&G.connected_at&&Date.now()-Date.parse(G.connected_at)<120000)||++n>100){ clearInterval(gxPoll); if(G?.configured) $('gxOut').innerHTML='<span style="color:var(--green)">Conectado.</span>'; } },3000);
+}
+async function gxTest(){ $('gxOut').textContent='testando…'; const d=await (await fetch(`/v1/elders/${ELDER}/integrations/google/test`,{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).json().catch(()=>({}));
+  $('gxOut').innerHTML=d.ok?`<span style="color:var(--green)">✓ Funcionando: criei e apaguei um evento de teste em “${esc(d.calendar_summary)}”.</span>`:`<span style="color:var(--red)">✗ ${esc(d.hint||'Falhou.')}</span>`; gxLoad(); }
+async function gxDisconnect(){ if(!confirm('Desconectar o Google? A autorização é revogada no Google.')) return; await fetch(`/v1/elders/${ELDER}/integrations/google`,{method:'DELETE'}); history.replaceState(null,'',location.pathname); gxQ.delete('google'); gxQ.delete('code'); $('gxOut').textContent='Desconectado.'; gxLoad(); }
+async function gxSay(){
+  const text=$('gxText').value.trim(); if(!text) return; $('gxSay').disabled=true; $('gxRun').innerHTML='<span class="small muted">enviando…</span>';
+  try{
+    const r=await (await fetch('/v1/ingest/text',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({elder_id:ELDER,text})})).json();
+    const evId=r.events?.[0]?.id; if(evId) await fetch(`/v1/events/${evId}/confirm`,{method:'POST'}).catch(()=>{}); // pula a janela de 10 s
+    gxActs=(r.actions||[]).map(a=>a.id); gxSeen=r; gxPollRun(0);
+  }catch{ $('gxRun').innerHTML='<span style="color:var(--red)">Não consegui enviar.</span>'; $('gxSay').disabled=false; }
+}
+async function gxPollRun(n){
+  const list=gxActs.length?await (await fetch(`/v1/elders/${ELDER}/actions?ids=${gxActs.join(',')}`)).json().catch(()=>[]):[];
+  const st={done:['green','feito'],failed:['red','falhou'],running:['amber','executando'],pending:['amber','na fila'],needs_confirmation:['amber','aguardando conferência'],cancelled:['gray','cancelado']};
+  $('gxRun').innerHTML=`<div class="quote">“${esc($('gxText').value)}”</div>`+(list.length?list.map(a=>{const [c,t]=st[a.status]||['gray',a.status]; const link=a.kind==='google_calendar'&&a.result?.link; return `<div class="task"><div><b style="font-size:14px">${esc(A[a.kind]||a.kind)}</b>${link?`<div class="small"><a href="${esc(link)}" target="_blank" rel="noopener">abrir o evento no Google Agenda</a></div>`:''}${a.status==='failed'?`<div class="small muted">${esc(String(a.error||'').replace('google_reconnect_needed','a autorização do Google expirou: conecte de novo'))}</div>`:''}</div><span class="chip ${c}">${t}</span></div>`;}).join(''):'<div class="small muted">Nenhuma ação planejada.</div>')
+    +(list.length&&!list.some(a=>a.kind==='google_calendar')?'<div class="small muted" style="margin-top:8px">O agente não planejou o Google Agenda: conecte uma conta primeiro, ou a fala não era sobre consulta.</div>':'');
+  if(list.some(a=>['pending','running'].includes(a.status))&&n<40) setTimeout(()=>gxPollRun(n+1),700); else { $('gxSay').disabled=false; gxLoad(); gxEvents(); }
+}
+async function gxEvents(){ try{ const l=(await (await fetch(`/v1/elders/${ELDER}/actions`)).json()).filter(a=>a.kind==='google_calendar'&&a.status==='done').slice(0,5);
+  $('gxEvents').innerHTML=l.length?l.map(a=>`<div class="task"><div><b style="font-size:14px">${esc(a.result?.event_id?'Consulta':'Evento')}</b><div class="small muted">${a.created_at?new Date(a.created_at).toLocaleString('pt-BR'):''}</div></div>${a.result?.link?`<a class="small" href="${esc(a.result.link)}" target="_blank" rel="noopener">abrir</a>`:''}</div>`).join(''):'<div class="empty">Nenhum evento criado ainda.</div>'; }catch{} }
+$('gxSay').onclick=gxSay; gxEvents();
+if(gxQ.get('google')) tab(3);
+</script></body></html>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relógio + UI real · Nolie</title><link rel="stylesheet" href="/ui/nolie.css">
+<style>
+body{height:100vh;display:flex;flex-direction:column}
+.bar{padding:10px 18px;background:#fff;border-bottom:1px solid var(--line)}
+.script{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.say{border:1px solid var(--line);background:var(--lav2);border-radius:12px;padding:6px 10px;font-size:13px;max-width:330px}
+.say b{display:block;color:var(--ink)}.say span{color:var(--muted);font-size:12px}
+.split{flex:1;display:grid;grid-template-columns:minmax(430px,520px) 1fr;min-height:0}
+.right{display:flex;flex-direction:column;min-height:0}
+.rbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:#fff}
+iframe{border:0;width:100%;height:100%;background:var(--bg)}
+.split>iframe{border-right:1px solid var(--line)}
+.right iframe{flex:1}
+.tab{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 12px;font-size:13px;cursor:pointer}
+.tab.on{background:var(--ink,#1b1530);color:#fff}
+@media(max-width:1000px){.split{grid-template-columns:1fr;grid-template-rows:60% 40%}}
+</style></head><body>
+<div class="bar">
+  <div class="row" style="justify-content:space-between">
+    <div class="row"><div class="logo">nolie</div><b>Relógio simulado + UI real</b><span id="chips" class="row"></span></div>
+    <div class="row"><button class="btn ghost small" id="reset">Limpar relatos</button><a class="btn ghost small" href="/watch" target="_blank">Relógio em outra janela</a><a class="btn ghost small" id="openReal" href="__WEB_URL__/agente" target="_blank">UI real em outra aba</a></div>
+  </div>
+  <div class="small muted" style="margin-top:6px">À esquerda, o <b>relógio simulado</b> (aperte <b>A</b> e fale, ou use “Digite a fala”). À direita, a <b>UI real</b> do Nolie: as mensagens, tarefas e a farmácia aparecem sozinhas, sem recarregar. A janela de correção é de 10 s (A = Certo, B = Corrigir).</div>
+  <div class="script">
+    <div class="say"><b>“O remédio da pressão tá acabando.”</b><span>preços + farmácias + tarefa + aviso à família</span></div>
+    <div class="say"><b>“Minha consulta ficou pra quinta às três.”</b><span>agenda (+ Google Agenda se conectado) + aviso</span></div>
+    <div class="say"><b>“O doutor pediu exame de sangue.”</b><span>tarefa + lembrete amanhã 9h</span></div>
+    <div class="say"><b>“Tô meio tonto hoje.” · “Tô com dor no joelho.”</b><span>só registra; entra no resumo</span></div>
+    <div class="say"><b>“Faltou o remédio.”</b><span>ambíguo: retido, pede conferência</span></div>
+    <div class="say"><b>“Socorro, caí no banheiro.”</b><span>só marca urgente; nenhuma ação</span></div>
+  </div>
+</div>
+<div class="split">
+  <iframe src="/watch" allow="microphone; autoplay" title="Relógio simulado"></iframe>
+  <div class="right">
+    <div class="rbar"><button class="tab on" data-p="/agente">Agente</button><button class="tab" data-p="/painel">Painel</button><span class="small muted" id="hint"></span></div>
+    <iframe id="real" src="__WEB_URL__/agente" title="UI real do Nolie"></iframe>
+  </div>
+</div>
+<script>
+const WEB='__WEB_URL__';
+fetch('/health').then(r=>r.json()).then(h=>{
+  const c=(k,v,ok)=>`<span class="chip ${ok?'green':'amber'}">${k}: ${v}</span>`;
+  document.getElementById('chips').innerHTML=[c('voz→texto',h.stt==='mock'?'navegador (Chrome)':h.stt,h.stt!=='mock'),c('IA',h.extractor,h.extractor==='llm'),c('preços',h.prices,h.prices!=='demo'),c('farmácias',h.pharmacies,h.pharmacies==='openstreetmap')]
+});
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));
+  document.getElementById('real').src=WEB+b.dataset.p;
+  document.getElementById('openReal').href=WEB+b.dataset.p;
+});
+// If the web app is not running, say how to start it instead of showing an empty frame.
+fetch(WEB,{mode:'no-cors'}).catch(()=>{ document.getElementById('hint').textContent='A UI real não responde em '+WEB+'. Rode: cd web && VITE_API_URL='+location.origin+' npx vite --port 5173'; });
+document.getElementById('reset').onclick=async()=>{ if(confirm('Apagar os relatos, tarefas e mensagens da demo?')){ await fetch('/v1/dev/reset',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({elder_id:'elder_jose'})}); } };
+</script></body></html>

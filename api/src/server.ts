@@ -1,9 +1,11 @@
+import mongoose from "mongoose";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { createRepository } from "./db/factory.js";
 import { seedDemoData } from "./db/seed.js";
 import { buildProviders } from "./alerts/escalation/providers/registry.js";
 import { Notifier } from "./notifications/notifier.js";
+import { DEMO_PERSON_ID } from "./db/seed.js";
 
 const config = loadConfig();
 const { repo, kind, close: closeRepository } = await createRepository(config.MONGODB_URI);
@@ -21,6 +23,8 @@ const notifier = providers.whatsapp
     })
   : undefined;
 
+const voiceDb = config.voiceEnabled && kind === "mongodb" ? mongoose.connection.db : undefined;
+
 const app = await buildApp({
   webOrigin: config.WEB_ORIGIN,
   logger: true,
@@ -35,8 +39,12 @@ const app = await buildApp({
   webhooks: providers.webhooks,
   notifier,
   internalToken: config.INTERNAL_TOKEN,
+  voice: voiceDb
+    ? { config: config.voice, db: voiceDb, demoPersonId: DEMO_PERSON_ID, startWorker: true, log: (m) => console.log(m) }
+    : undefined,
 });
 app.log.info(`storage: ${kind}`);
+app.log.info(voiceDb ? "active listening: on (needs the keys of the speech and language providers; see docs/27)" : "active listening: off (set MONGODB_URI to turn it on)");
 app.log.info(`real channels: ${providers.real.length ? providers.real.join(", ") : "none (all simulated)"}`);
 if (providers.real.length && !config.DEMO_PHONE_MARIA && !config.DEMO_PHONE_PEDRO) {
   app.log.warn("real channels are on but the demo caregivers still have fake phone numbers (DEMO_PHONE_*)");

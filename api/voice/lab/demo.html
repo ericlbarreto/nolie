@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demo ponta a ponta · Nolie</title><link rel="stylesheet" href="/ui/nolie.css">
+<style>
+body{height:100vh;display:flex;flex-direction:column}
+.bar{padding:10px 18px;background:#fff;border-bottom:1px solid var(--line)}
+.script{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.say{border:1px solid var(--line);background:var(--lav2);border-radius:12px;padding:6px 10px;font-size:13px;max-width:330px}
+.say b{display:block;color:var(--ink)}.say span{color:var(--muted);font-size:12px}
+.split{flex:1;display:grid;grid-template-columns:minmax(430px,520px) 1fr;min-height:0}
+iframe{border:0;width:100%;height:100%;background:var(--bg)}
+.split iframe:first-child{border-right:1px solid var(--line)}
+@media(max-width:1000px){.split{grid-template-columns:1fr;grid-template-rows:60% 40%}}
+</style></head><body>
+<div class="bar">
+  <div class="row" style="justify-content:space-between">
+    <div class="row"><div class="logo">nolie</div><b>Demo ponta a ponta</b><span id="chips" class="row"></span></div>
+    <div class="row"><button class="btn ghost small" id="reset">Limpar relatos</button><a class="btn ghost small" href="/watch" target="_blank">Relógio em outra janela</a><a class="btn ghost small" href="/painel" target="_blank">Painel em outra janela</a></div>
+  </div>
+  <div class="small muted" style="margin-top:6px">1) Aperte <b>A</b> no relógio: ele fica <b>ouvindo</b> e cada frase completa é analisada à parte, sem parar de ouvir (ou use um exemplo digitado). 2) Veja à esquerda cada fala passando por ouviu → analisou → janela de correção → ações. 3) À direita, o resultado no site do cuidador (aba Agente: preços, farmácias, WhatsApp, agenda).</div>
+  <div class="script">
+    <div class="say"><b>“O remédio da pressão tá acabando.”</b><span>preços + farmácias + WhatsApp + tarefa</span></div>
+    <div class="say"><b>“Esqueci de tomar o remédio da pressão.”</b><span>avisa a família (sem orientar dose)</span></div>
+    <div class="say"><b>“O doutor pediu exame de sangue.”</b><span>tarefa + lembrete amanhã 9h</span></div>
+    <div class="say"><b>“Minha consulta ficou pra quinta às três.”</b><span>agenda (.ics) + checklist</span></div>
+    <div class="say"><b>“Eu esqueci de marcar meu médico.”</b><span>tarefa + lembrete (sem inventar data)</span></div>
+    <div class="say"><b>“Tô com dor no joelho de novo.” · “Tô meio tonto hoje.”</b><span>só salva; entra no resumo da semana</span></div>
+    <div class="say"><b>“Faltou o remédio.”</b><span>ambíguo: fica retido; link de conferência</span></div>
+    <div class="say"><b>“Socorro, caí no banheiro.”</b><span>só marca urgente; nenhuma ação</span></div>
+  </div>
+</div>
+<div class="split"><iframe src="/watch" allow="microphone; autoplay" title="Relógio simulado"></iframe><iframe src="/painel" title="Painel do cuidador"></iframe></div>
+<script>
+fetch('/health').then(r=>r.json()).then(h=>{
+  const c=(k,v,ok)=>`<span class="chip ${ok?'green':'amber'}">${k}: ${v}</span>`;
+  document.getElementById('chips').innerHTML=[c('voz→texto',h.stt==='mock'?'navegador (Chrome)':h.stt,h.stt!=='mock'),c('IA',h.extractor,h.extractor==='llm'),c('preços',h.prices,h.prices!=='demo'),c('farmácias',h.pharmacies,h.pharmacies==='openstreetmap')].join('');
+});
+document.getElementById('reset').onclick=async()=>{ if(confirm('Apagar os relatos, tarefas e mensagens da demo?')){ await fetch('/v1/dev/reset',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({elder_id:'elder_jose'})}); } };
+</script></body></html>

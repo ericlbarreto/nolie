@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { clipReadySchema, deviceEventSchema, phoneLocationSchema } from "./events.js";
 import { deviceStatusSchema, incidentUpdatedSchema } from "./incident.js";
+import { voiceUpdatedSchema } from "./voice.js";
 
 /** What the server pushes to dashboards on `/ws/dashboard`. */
 export const liveMessageSchema = z.object({
@@ -13,6 +14,7 @@ export const liveMessageSchema = z.object({
     clipReadySchema,
     incidentUpdatedSchema,
     deviceStatusSchema,
+    voiceUpdatedSchema,
   ]),
 });
 export type LiveMessage = z.infer<typeof liveMessageSchema>;

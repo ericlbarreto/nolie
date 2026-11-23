@@ -2,6 +2,8 @@ import { NavLink, Outlet, useLocation } from "react-router";
 import { motion } from "motion/react";
 import { Avatar, Logo } from "./brand";
 import { PageTransition, easeOutSoft } from "./motion";
+import { ProfileLink } from "../features/settings/profile-link";
+import { AgenteProvider } from "../features/agente/provider";
 
 const tabs = [
   { to: "/painel", label: "Painel" },
@@ -44,13 +46,8 @@ export function TopNav() {
           );
         })}
       </nav>
-      <div className="flex items-center gap-2.5">
-        <Avatar />
-        <div className="flex flex-col">
-          <span className="text-[14px] leading-[18px] font-medium text-ink">Maria</span>
-          <span className="text-[12px] leading-4 text-ink-muted">Filha do Seu José</span>
-        </div>
-      </div>
+      {/* The name opens the settings page (/config/:userId) when the API is on. */}
+      <ProfileLink />
     </header>
   );
 }
@@ -62,7 +59,7 @@ export function MobileTopBar() {
       <NavLink to="/" aria-label="Início">
         <Logo size={24} textSize={19} />
       </NavLink>
-      <Avatar />
+      <ProfileLink compact />
     </header>
   );
 }
@@ -112,6 +109,8 @@ export function Footer({ className = "" }: { className?: string }) {
 export function FamilyLayout() {
   const { pathname } = useLocation();
   return (
+    // The Agente state sits above the pages, so the home, the lists and the detail pages share it.
+    <AgenteProvider>
     <div className="flex min-h-dvh flex-col bg-white">
       <div className="hidden md:block">
         <TopNav />
@@ -129,5 +128,6 @@ export function FamilyLayout() {
         <MobileTabs />
       </div>
     </div>
+    </AgenteProvider>
   );
 }
