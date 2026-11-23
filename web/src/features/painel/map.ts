@@ -1,0 +1,211 @@
+import type { DayTimeline, IncidentView, Overview } from "@nolie/shared";
+import type { ApiInsights } from "../agente/live";
+import { hhmm } from "../alerta/data";
+import type { ActiveAlert, AgentSummary, AllClearSummary, DayEvent, EscalationStep, Greeting, WeeklyInsights } from "./data";
+
+
+const FINAL: ReadonlyArray<IncidentView["status"]> = ["resolved", "cancelled", "dismissed"];
+export const isFinal = (status: IncidentView["status"]) => FINAL.includes(status);
+
+/**
+ * Applies an `incident_updated` push to the cached overview: the card shows the incident while it is open and
+ * clears when it ends. An update about another incident than the one shown never clears the card.
+ */
+export function applyIncidentUpdate(overview: Overview, incident: IncidentView): Overview {
+  if (!isFinal(incident.status)) return { ...overview, active_incident: incident };
+  if (overview.active_incident && overview.active_incident.id !== incident.id) return overview;
+  return { ...overview, active_incident: null };
+}
+
+/* ---------------------------------------------- voice shapes (the parts the Painel reads) */
+
+/** `GET /messages`: the fields the Painel uses (the full shape lives in features/agente/live.ts). */
+export interface ApiMessage { id: string; at: string; quote: string; category: string; urgent?: boolean }
+/** `GET /tasks`: the fields the Painel uses. */
+export interface ApiTask {
+  id: string;
+  category: string;
+  title: string;
+  owner: { kind: "none" } | { kind: "person"; caregiver_id: string; name: string } | { kind: "group" };
+  done: unknown | null;
+}
+
+/* --------------------------------------------------------------- Painel mappers */
+
+/** São Paulo is UTC−03:00 all year (no daylight saving since 2019). */
+const spParts = (d: Date) => {
+  const sp = new Date(d.getTime() - 3 * 3_600_000);
+  return { hour: sp.getUTCHours(), weekday: sp.getUTCDay(), day: sp.getUTCDate(), month: sp.getUTCMonth() };
+};
+const WEEKDAYS = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
+const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+
+export function greetingFrom(o: Overview, caregiverName: string, now: Date): Greeting {
+  const p = spParts(now);
+  const salutation = p.hour >= 5 && p.hour < 12 ? "Bom dia" : p.hour >= 12 && p.hour < 18 ? "Boa tarde" : "Boa noite";
+  const date = `${WEEKDAYS[p.weekday]}, ${p.day} de ${MONTHS[p.month]}`;
+  const person = o.person.age !== undefined ? `${o.person.display_name}, ${o.person.age} anos` : o.person.display_name;
+  const online = o.device ? `pulseira ${o.device.online ? "online" : "offline"}` : null;
+  const battery = o.device && typeof o.device.battery === "number" ? o.device.battery : null;
+  return {
+    title: caregiverName ? `${salutation}, ${caregiverName}` : salutation,
+    meta: [date, person, online, battery !== null ? `bateria ${battery}%` : null].filter(Boolean).join(" · "),
+    metaShort: [date, online, battery !== null ? `${battery}%` : null].filter(Boolean).join(" · "),
+  };
+}
+
+const VERDICT_TEXT: Record<NonNullable<IncidentView["triage"]>["verdict"], string> = {
+  no_response: "Seu José não respondeu à pulseira.",
+  needs_help: "Seu José pediu ajuda.",
+  ok: "Seu José disse que está bem.",
+  unclear: "Verificando com o Seu José.",
+};
+const STEP_STATUS_TEXT: Record<NonNullable<IncidentView["escalation"]>["steps"][number]["status"], string> = {
+  pending: "Aguardando",
+  sending: "Em andamento",
+  sent: "Enviado",
+  delivered: "Entregue",
+  read: "Lido",
+  answered: "Atendeu",
+  failed: "Não deu certo",
+  skipped: "Pulado",
+};
+
+function stepTitle(channel: string, name: string, state: EscalationStep["state"]): string {
+  if (channel === "whatsapp_message") return `WhatsApp para ${name}`;
+  if (channel === "whatsapp_call") return state === "current" ? `Ligando no WhatsApp para ${name}` : `Ligação no WhatsApp para ${name}`;
+  return state === "current" ? `Ligando para ${name}` : state === "next" ? `Ligar para ${name}` : `Ligação para ${name}`;
+}
+
+const MASCULINE_ROOMS = ["quarto", "banheiro", "escritório"];
+/** "na sala", "no quarto": the article follows the room's gender (default feminine). */
+export function inRoom(room: string): string {
+  const r = room.trim().toLowerCase();
+  return `${MASCULINE_ROOMS.includes(r) ? "no" : "na"} ${r}`;
+}
+
+export function alertFrom(inc: IncidentView, names: Record<string, string>, now: Date): ActiveAlert {
+  const room = inc.location?.room?.trim();
+  const title = inc.type === "sos" ? "Pedido de ajuda (SOS)" : room ? `Possível queda ${inRoom(room)}` : "Possível queda";
+  const steps: EscalationStep[] = [];
+  const raw = inc.escalation?.steps ?? [];
+  const currentIdx = raw.findIndex((s) => s.status === "sending" || s.status === "pending");
+  raw.forEach((s, i) => {
+    const state: EscalationStep["state"] = currentIdx === -1 || i < currentIdx ? "done" : i === currentIdx ? "current" : "next";
+    const when = state === "current" ? "Agora" : state === "next" ? "Depois" : s.sent_at ? hhmm(s.sent_at) : "Antes";
+    steps.push({
+      id: `s${s.order}`,
+      title: `${when} · ${stepTitle(s.channel, names[s.caregiver_id] ?? "a família", state)}`,
+      detail: s.detail ?? STEP_STATUS_TEXT[s.status],
+      state,
+    });
+  });
+  const samu = inc.escalation?.samu_guidance_at;
+  if (samu && new Date(samu).getTime() > now.getTime()) {
+    steps.push({ id: "samu", title: "Depois · Orientar SAMU 192", detail: "Se ninguém confirmar", state: "next" });
+  }
+  return {
+    id: inc.id,
+    clock: hhmm(inc.opened_at),
+    title,
+    description: VERDICT_TEXT[inc.triage?.verdict ?? "unclear"],
+    steps,
+  };
+}
+
+export function dayEventsFrom(timeline: DayTimeline, messages: ApiMessage[] | undefined): DayEvent[] {
+  const rows: Array<{ at: string; event: DayEvent }> = [];
+  for (const it of timeline.items) {
+    rows.push({
+      at: it.at,
+      event: {
+        id: `inc-${it.incident_id}-${it.at}`,
+        time: hhmm(it.at),
+        text: it.room ? `${it.title} · ${it.room}` : it.title,
+        tone: isFinal(it.status) ? "muted" : "urgent",
+      },
+    });
+  }
+  for (const m of messages ?? []) {
+    rows.push({ at: m.at, event: { id: `msg-${m.id}`, time: hhmm(m.at), text: `Recado: "${m.quote}"`, tone: "default" } });
+  }
+  return rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).map((r) => r.event);
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** Tasks nobody took yet (or only asked in the group). */
+const needSomeone = (tasks: ApiTask[]) => tasks.filter((t) => !t.done && t.owner.kind !== "person").length;
+
+export function agentSummaryFrom(messages: ApiMessage[], tasks: ApiTask[]): AgentSummary {
+  const need = needSomeone(tasks);
+  const parts = [
+    messages.length === 0 ? "Nenhum recado hoje." : `${count(messages.length, "recado", "recados")} hoje.`,
+    need === 0 ? "" : `${count(need, "coisa precisa", "coisas precisam")} de alguém.`,
+  ].filter(Boolean);
+  const last = [...messages].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  return {
+    title: "Agente da família",
+    summary: parts.join(" "),
+    lastMessage: last ? { time: hhmm(last.at), text: `"${last.quote}"` } : null,
+    tasks: tasks
+      .filter((t) => !t.done)
+      .slice(0, 3)
+      .map((t) => ({ id: t.id, label: t.title, owner: t.owner.kind === "person" ? t.owner.name : t.owner.kind === "group" ? "No grupo" : null })),
+  };
+}
+
+/**
+ * `messages`/`tasks` are `undefined` when the voice side is off. `incidentsToday` is the number of incidents in
+ * today's timeline: the card never calls the day quiet when one was closed earlier. Counts only, no verdict.
+ */
+export function allClearFrom(messages: ApiMessage[] | undefined, tasks: ApiTask[] | undefined, now: Date, incidentsToday: number | null = 0): AllClearSummary {
+  // `null`: the timeline has not loaded, so the card cannot say anything about the day yet.
+  if (incidentsToday === null) {
+    return { status: "Nenhum alerta agora.", title: "Sem alerta agora", summary: "Carregando o resumo do dia…", meta: `Atualizado às ${hhmm(now.toISOString())}`, phone: "" };
+  }
+  const closed = incidentsToday > 0 ? `${count(incidentsToday, "alerta", "alertas")} hoje, já ${incidentsToday === 1 ? "encerrado" : "encerrados"}.` : "";
+  let summary: string;
+  if (!messages || !tasks) summary = closed || "Nenhum alerta hoje.";
+  else {
+    const need = needSomeone(tasks);
+    if (messages.length === 0 && need === 0 && !closed) summary = "Nenhum alerta e nenhum recado hoje.";
+    else
+      summary = [
+        closed,
+        messages.length === 0 ? "Nenhum recado hoje." : `Mandou ${count(messages.length, "recado", "recados")} hoje.`,
+        need === 0 ? "" : `${count(need, "coisa precisa", "coisas precisam")} de alguém.`,
+      ].filter(Boolean).join(" ");
+  }
+  return {
+    status: incidentsToday > 0 ? "Nenhum alerta agora." : "Sem alertas hoje",
+    title: "Sem alerta agora",
+    summary,
+    meta: `Atualizado às ${hhmm(now.toISOString())}`,
+    phone: "",
+  };
+}
+
+/** Counts and quotes only. `null` when the week has nothing to show. */
+export function weeklyInsightsFrom(insights: ApiInsights, tasks: ApiTask[]): WeeklyInsights | null {
+  const top = insights.highlights[0];
+  if (!top) return null;
+  const rows: WeeklyInsights["rows"] = [];
+  const med = tasks.find((t) => t.category === "Remédio" && !t.done);
+  if (med) {
+    rows.push({
+      id: `task-${med.id}`,
+      label: med.title,
+      status: med.owner.kind === "person" ? { tone: "ink", label: med.owner.name } : { tone: "pending", label: "Sem responsável" },
+    });
+  }
+  const second = insights.highlights[1];
+  if (second) rows.push({ id: "highlight-1", label: second.label, status: { tone: "muted", label: `${second.count}×` } });
+  return { title: "Insights da semana", highlight: { value: top.count, suffix: "×", text: `${top.label} esta semana.` }, rows };
+}
+
+/** What the detail screen says when "Falso alarme" or "Marcar como resolvido" fails (`status` 0 = no connection). */
+export function actionError(status: number): string {
+  if (status === 409) return "Esse alerta já foi encerrado.";
+  if (status === 0) return "Sem conexão com o servidor. Nada foi salvo.";
+  return "Não deu para salvar. Tente de novo.";
+}

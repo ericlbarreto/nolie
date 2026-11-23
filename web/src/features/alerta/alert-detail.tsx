@@ -1,13 +1,18 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
+import type { IncidentView } from "@nolie/shared";
 import { demoActions, useDemo } from "../../lib/demo-store";
+import { ApiError, API_URL, apiPost, CAREGIVER_ID } from "../../lib/api";
+import { isFinal, actionError } from "../painel/map";
+import { useIncident, useOverview, usePainelLive } from "../painel/live";
 import { easeOutSoft } from "../../components/motion";
 import { AlertHeader } from "./header";
 import { Escalation } from "./escalation";
 import { MotionChart } from "./motion-chart";
-import { Triage } from "./triage";
-import { CLIP_SECONDS, escalationRows, getIncident, hhmm, resolvedSummary } from "./data";
+import { ClipCard, Triage } from "./triage";
+import { caregiverNames, CLIP_SECONDS, audioPlacement, clipSource, escalationRows, getIncident, hhmm, resolvedSummary } from "./data";
 
 const MD = "(min-width: 768px)";
 function useIsDesktop(): boolean {
@@ -57,50 +62,60 @@ function SamuCard({ desktop }: { desktop: boolean }) {
   );
 }
 
-export function AlertDetail() {
-  // The demo has a single incident, so the :id param is not read yet.
-  const demo = useDemo();
+interface DetailProps {
+  incident: IncidentView;
+  names: Record<string, string>;
+  resolved: boolean;
+  ago: { long: string; short: string };
+  /** Header: place and what the triage found (`undefined` keeps the demo wording). */
+  room: string;
+  lead?: string | null;
+  title: string;
+  triage: { transcript: string; reading: string; verdict?: { label: string; urgent: boolean } } | null;
+  /** See `Triage`: `undefined` is the demo placeholder. */
+  clip?: { src: string } | null;
+  /** Server data: real numbers only. */
+  live?: { freeFallMs?: number; calm?: boolean };
+  error?: string | null;
+  busy?: boolean;
+  onFalseAlarm: () => void;
+  onResolve: () => void;
+}
+
+function DetailView(p: DetailProps) {
   const desktop = useIsDesktop();
-  const [params, setParams] = useSearchParams();
-  const estado = params.get("estado");
-  const resolved = estado === "resolvido" ? true : estado === "andamento" ? false : demo.incident === "resolved";
-
-  const incident = getIncident(resolved ? "resolved" : "active", demo.resolution ?? "ok_confirmed");
-  const rows = escalationRows(incident);
-  const prompt = incident.timeline.find((t) => t.kind === "triage_prompt");
-  const triage = (prompt?.data ?? {}) as { transcript?: string; reading?: string };
-  const ago = useAgo(demo.startedAt);
-
-  const act = (fn: () => void) => () => {
-    if (estado) {
-      const next = new URLSearchParams(params);
-      next.delete("estado");
-      setParams(next, { replace: true });
-    }
-    fn();
-  };
+  const { incident, resolved } = p;
+  const rows = escalationRows(incident, p.names, !!p.live);
 
   const header = (
     <AlertHeader
       desktop={desktop}
       resolved={resolved}
-      title={`Possível queda às ${hhmm(incident.opened_at)}`}
-      room={incident.location?.room ?? "Casa"}
-      ago={ago}
+      title={p.title}
+      room={p.room}
+      lead={p.lead}
+      ago={p.ago}
       resolvedAt={incident.closed_at ? hhmm(incident.closed_at) : ""}
-      resolvedSummary={resolvedSummary(incident)}
-      onFalseAlarm={act(demoActions.falseAlarm)}
-      onResolve={act(demoActions.resolve)}
+      resolvedSummary={resolvedSummary(incident, p.names, !!p.live)}
+      error={p.error}
+      busy={p.busy}
+      onFalseAlarm={p.onFalseAlarm}
+      onResolve={p.onResolve}
     />
   );
   const escalation = <Escalation rows={rows} desktop={desktop} />;
-  const chart = <MotionChart desktop={desktop} impactG={incident.sensor_trace.impact_g ?? 0} />;
-  const triageCard = (
-    <Triage
+  const chart = <MotionChart desktop={desktop} impactG={incident.sensor_trace.impact_g} live={p.live} />;
+  const clipOnly = audioPlacement(!!p.triage, p.clip) === "clip-only";
+  const triageCard = clipOnly ? (
+    <ClipCard desktop={desktop} seconds={incident.clip?.seconds ?? CLIP_SECONDS} clip={p.clip ?? null} />
+  ) : (
+    p.triage && <Triage
       desktop={desktop}
       seconds={incident.clip?.seconds ?? CLIP_SECONDS}
-      transcript={triage.transcript ?? ""}
-      reading={triage.reading ?? ""}
+      transcript={p.triage.transcript}
+      reading={p.triage.reading}
+      verdict={p.triage.verdict}
+      clip={p.clip}
     />
   );
   const samu = <AnimatePresence initial={false}>{!resolved && <SamuCard desktop={desktop} />}</AnimatePresence>;
@@ -134,4 +149,117 @@ export function AlertDetail() {
       </div>
     </>
   );
+}
+
+function DemoAlertDetail() {
+  // The demo has a single incident, so the :id param is not read.
+  const demo = useDemo();
+  const [params, setParams] = useSearchParams();
+  const estado = params.get("estado");
+  const resolved = estado === "resolvido" ? true : estado === "andamento" ? false : demo.incident === "resolved";
+
+  const incident = getIncident(resolved ? "resolved" : "active", demo.resolution ?? "ok_confirmed");
+  const prompt = incident.timeline.find((t) => t.kind === "triage_prompt");
+  const triage = (prompt?.data ?? {}) as { transcript?: string; reading?: string };
+  const ago = useAgo(demo.startedAt);
+
+  const act = (fn: () => void) => () => {
+    if (estado) {
+      const next = new URLSearchParams(params);
+      next.delete("estado");
+      setParams(next, { replace: true });
+    }
+    fn();
+  };
+
+  return (
+    <DetailView
+      incident={incident}
+      names={caregiverNames}
+      resolved={resolved}
+      ago={ago}
+      room={incident.location?.room ?? "Casa"}
+      title={`Possível queda às ${hhmm(incident.opened_at)}`}
+      triage={{ transcript: triage.transcript ?? "", reading: triage.reading ?? "" }}
+      onFalseAlarm={act(demoActions.falseAlarm)}
+      onResolve={act(demoActions.resolve)}
+    />
+  );
+}
+
+const VERDICT: Record<NonNullable<IncidentView["triage"]>["verdict"], { label: string; urgent: boolean; lead: string | null }> = {
+  no_response: { label: "Sem resposta", urgent: true, lead: "Seu José não respondeu" },
+  needs_help: { label: "Pediu ajuda", urgent: true, lead: "Seu José pediu ajuda" },
+  ok: { label: "Disse que está bem", urgent: false, lead: "Seu José disse que está bem" },
+  unclear: { label: "Não ficou claro", urgent: false, lead: null },
+};
+
+function BackToPainel({ message }: { message: string }) {
+  return (
+    <div className="flex flex-col items-start gap-4 px-5 py-10 md:px-16">
+      <p className="text-lg/normal text-ink">{message}</p>
+      <Link to="/painel" className="text-base font-bold text-ink underline underline-offset-4">
+        Voltar ao painel
+      </Link>
+    </div>
+  );
+}
+
+/** The incident from the server; both caregiver actions send the acting caregiver and show the server's answer. */
+function LiveAlertDetail({ id }: { id: string }) {
+  usePainelLive();
+  const qc = useQueryClient();
+  const incidentQuery = useIncident(id);
+  const overview = useOverview();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inc = incidentQuery.data;
+  const ago = useAgo(inc?.opened_at ?? new Date().toISOString());
+
+  if (incidentQuery.error instanceof ApiError && incidentQuery.error.status === 404) {
+    return <BackToPainel message="Alerta não encontrado." />;
+  }
+  if (incidentQuery.isError && !inc) return <BackToPainel message="Não deu para carregar o alerta." />;
+  if (!inc) return <p className="px-5 py-10 text-base text-ink-muted md:px-16">Carregando o alerta…</p>;
+
+  const names = Object.fromEntries((overview.data?.members ?? []).map((m) => [m.caregiver_id, m.name]));
+  const send = async (path: string, body: object) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await apiPost<IncidentView>(`/api/incidents/${id}/${path}`, { caregiver_id: CAREGIVER_ID, ...body });
+      qc.setQueryData(["painel", "incident", id], updated);
+    } catch (e) {
+      setError(actionError(e instanceof ApiError ? e.status : 0));
+    } finally {
+      setBusy(false);
+      // On success and on a conflict alike, the screen shows what the server holds.
+      void qc.invalidateQueries({ queryKey: ["painel"] });
+    }
+  };
+
+  const verdict = inc.triage ? VERDICT[inc.triage.verdict] : undefined;
+  const room = inc.location?.room?.trim() ?? "";
+  return (
+    <DetailView
+      incident={inc}
+      names={names}
+      resolved={isFinal(inc.status)}
+      ago={ago}
+      room={room}
+      lead={verdict?.lead ?? null}
+      title={`${inc.type === "sos" ? "Pedido de ajuda" : "Possível queda"} às ${hhmm(inc.opened_at)}`}
+      triage={inc.triage ? { transcript: inc.triage.transcript ?? "", reading: inc.triage.explanation ?? "", verdict } : null}
+      clip={clipSource(inc, API_URL!)}
+      live={{ freeFallMs: inc.sensor_trace.free_fall_ms, calm: inc.sensor_trace.checked?.calm }}
+      error={error}
+      busy={busy}
+      onFalseAlarm={() => void send("false-alarm", {})}
+      onResolve={() => void send("resolve", { resolution: "ok_confirmed" })}
+    />
+  );
+}
+
+export function AlertDetail({ id }: { id?: string }) {
+  return API_URL && id ? <LiveAlertDetail id={id} /> : <DemoAlertDetail />;
 }

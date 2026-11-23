@@ -98,7 +98,7 @@ export interface AgentTask {
 export interface AgentSummary {
   title: string;
   summary: string;
-  lastMessage: { time: string; text: string };
+  lastMessage: { time: string; text: string } | null;
   tasks: AgentTask[];
 }
 

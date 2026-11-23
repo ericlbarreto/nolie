@@ -19,13 +19,15 @@ export function AgentCard({ data }: { data: AgentSummary }) {
         <p className="text-sm leading-[22px] text-ink-muted">{data.summary}</p>
       </div>
 
-      <Link
-        to="/agente"
-        className="flex flex-col gap-[2px] rounded-[10px] bg-white px-[14px] py-3 transition-shadow duration-200 hover:shadow-[0_0_0_1px_var(--color-rule)] md:px-4 md:py-[14px]"
-      >
-        <span className="text-xs leading-[18px] text-ink-muted">Último recado · {data.lastMessage.time}</span>
-        <span className="text-[16px] leading-[22px] font-medium text-ink">{data.lastMessage.text}</span>
-      </Link>
+      {data.lastMessage && (
+        <Link
+          to="/agente"
+          className="flex flex-col gap-[2px] rounded-[10px] bg-white px-[14px] py-3 transition-shadow duration-200 hover:shadow-[0_0_0_1px_var(--color-rule)] md:px-4 md:py-[14px]"
+        >
+          <span className="text-xs leading-[18px] text-ink-muted">Último recado · {data.lastMessage.time}</span>
+          <span className="text-[16px] leading-[22px] font-medium text-ink">{data.lastMessage.text}</span>
+        </Link>
+      )}
 
       <ul className="m-0 flex list-none flex-col p-0 md:pt-1 md:pb-1.5">
         {data.tasks.map((t, i) => (

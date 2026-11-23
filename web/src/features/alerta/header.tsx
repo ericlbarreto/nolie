@@ -27,8 +27,25 @@ export interface HeaderProps {
   ago: { long: string; short: string };
   resolvedAt: string;
   resolvedSummary: string;
+  /** "Seu José não respondeu": what the triage found. `undefined` keeps the demo wording, `null` omits it. */
+  lead?: string | null;
+  /** Shown under the buttons when an action fails. */
+  error?: string | null;
+  /** True while an action is being sent. */
+  busy?: boolean;
   onFalseAlarm: () => void;
   onResolve: () => void;
+}
+
+const DEMO_LEAD = "Seu José não respondeu";
+const join = (parts: Array<string | null | undefined>) => parts.filter(Boolean).join(" · ");
+
+function ActionError({ error }: { error?: string | null }) {
+  return error ? (
+    <p role="alert" className="text-sm leading-[18px] text-urgent">
+      {error}
+    </p>
+  ) : null;
 }
 
 function AlertStatus({ resolved, resolvedAt, desktop }: { resolved: boolean; resolvedAt: string; desktop: boolean }) {
@@ -69,19 +86,22 @@ export function AlertHeader(p: HeaderProps) {
           </div>
           <AnimatePresence mode="wait" initial={false}>
             <motion.p key={p.resolved ? "r" : "a"} {...fade} className="text-lg leading-[28px] text-ink">
-              {p.resolved ? `${p.room} · ${p.resolvedSummary}` : `${p.room} · Seu José não respondeu · ${p.ago.long}`}
+              {p.resolved ? join([p.room, p.resolvedSummary]) : join([p.room, p.lead === undefined ? DEMO_LEAD : p.lead, p.ago.long])}
             </motion.p>
           </AnimatePresence>
         </div>
         <AnimatePresence initial={false}>
           {!p.resolved && (
-            <motion.div key="actions" {...fade} className="flex shrink-0 items-center gap-3">
-              <button type="button" onClick={p.onFalseAlarm} className={`${button} px-5 font-bold`}>
-                Falso alarme
-              </button>
-              <button type="button" onClick={p.onResolve} className={`${button} px-5 font-bold`}>
-                Marcar como resolvido
-              </button>
+            <motion.div key="actions" {...fade} className="flex shrink-0 flex-col items-end gap-2">
+              <div className="flex items-center gap-3">
+                <button type="button" disabled={p.busy} onClick={p.onFalseAlarm} className={`${button} px-5 font-bold disabled:opacity-60`}>
+                  Falso alarme
+                </button>
+                <button type="button" disabled={p.busy} onClick={p.onResolve} className={`${button} px-5 font-bold disabled:opacity-60`}>
+                  Marcar como resolvido
+                </button>
+              </div>
+              <ActionError error={p.error} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -98,7 +118,7 @@ export function AlertHeader(p: HeaderProps) {
       <h1 className="font-display text-xl/tight font-semibold text-ink">{p.title}</h1>
       <div className="flex flex-wrap items-center gap-x-[10px]">
         <AlertStatus resolved={p.resolved} resolvedAt={p.resolvedAt} desktop={false} />
-        <span className="text-sm leading-[18px] text-ink">{p.resolved ? p.room : `${p.room} · ${p.ago.short}`}</span>
+        <span className="text-sm leading-[18px] text-ink">{p.resolved ? p.room : join([p.room, p.ago.short])}</span>
       </div>
       <AnimatePresence initial={false} mode="popLayout">
         {p.resolved ? (
@@ -106,13 +126,16 @@ export function AlertHeader(p: HeaderProps) {
             {p.resolvedSummary}
           </motion.p>
         ) : (
-          <motion.div key="actions" {...fade} className="flex gap-2 pt-[6px]">
-            <button type="button" onClick={p.onFalseAlarm} className={`${button} grow basis-0 font-medium`}>
-              Falso alarme
-            </button>
-            <button type="button" onClick={p.onResolve} className={`${button} grow basis-0 font-medium`}>
-              Resolvido
-            </button>
+          <motion.div key="actions" {...fade} className="flex flex-col gap-2 pt-[6px]">
+            <div className="flex gap-2">
+              <button type="button" disabled={p.busy} onClick={p.onFalseAlarm} className={`${button} grow basis-0 font-medium disabled:opacity-60`}>
+                Falso alarme
+              </button>
+              <button type="button" disabled={p.busy} onClick={p.onResolve} className={`${button} grow basis-0 font-medium disabled:opacity-60`}>
+                Resolvido
+              </button>
+            </div>
+            <ActionError error={p.error} />
           </motion.div>
         )}
       </AnimatePresence>
