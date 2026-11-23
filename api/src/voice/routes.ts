@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { VoiceConfig as Config } from "./config.js";
 import { IngestTextBody } from "./contract.js";
 import { buildDeps } from "./deps.js";
+import { applyMedicationChoice, MED_TYPES } from "./check.js";
 import { buildIcs } from "./ics.js";
 import { makeIngest, runPendingAnalyses } from "./ingest.js";
 import { confirmEvent, describePendingSteps, rejectEvent, retryAction, type Deps } from "./engine.js";
@@ -213,7 +214,6 @@ export function registerVoiceRoutes(host: FastifyInstance, o: VoiceRoutesOptions
   app.get<{ Params: { id: string }; Querystring: { end?: string } }>("/v1/elders/:id/weekly-summary", async (req) => weeklySummary(store, req.params.id, req.query.end, now()));
 
   // ---------- conferencia por link (cuidador) ----------
-  const MED_TYPES = ["medication_out", "medication_missed"];
   app.get<{ Params: { token: string } }>("/c/:token", async (req, reply) => {
     const a = await store.actionByToken(req.params.token);
     if (!a) return reply.code(404).type("text/html").send("<p>Link inválido ou expirado.</p>");
@@ -256,17 +256,10 @@ ${steps.length ? `<p><b>Se você confirmar, eu vou:</b></p><ul>${steps.map((x) =
     const ev = await store.getEvent(a.event_id);
     if (!ev || ev.status !== "pending" || !MED_TYPES.includes(ev.type)) return reply.code(409).send({ error: "not_waiting_for_medication" });
     const b = z.object({ registry_id: z.string().optional(), name: z.string().max(60).optional(), dose: z.string().max(30).optional() }).parse(req.body);
-    const clean = (x?: string) => (x ?? "").replace(/[^\p{L}\p{N} .,%/+-]/gu, "").replace(/\s+/g, " ").trim();
-    let patch: Record<string, unknown> | null = null;
-    if (b.registry_id) {
-      const m = (await store.medsOf(ev.elder_id)).find((x) => x.id === b.registry_id);
-      if (m) patch = { medication_id: m.id, alias: m.alias, medication_name: m.name, medication_dose: m.dose, medication_source: "checker" };
-    }
-    if (!patch && clean(b.name)) patch = { medication_name: clean(b.name), medication_dose: clean(b.dose) || null, medication_source: "checker" };
-    if (!patch) return reply.code(400).send({ error: "medication_required" });
-    await store.setEventDetails(ev.id, patch);
+    if (!(await applyMedicationChoice(deps, ev, { medication_id: b.registry_id, medication_name: b.name, medication_dose: b.dose }))) return reply.code(400).send({ error: "medication_required" });
     await confirmEvent(deps, ev.id, { fromChecker: true, wait: false });
-    return { ok: true, medication: patch.medication_name, dose: patch.medication_dose ?? null };
+    const done = (await store.getEvent(ev.id))!.details;
+    return { ok: true, medication: done.medication_name, dose: done.medication_dose ?? null };
   });
 
   app.post<{ Params: { token: string; decision: string } }>("/v1/check/:token/:decision", async (req, reply) => {

@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { bearerAuthorizer } from "../routes/authorize.js";
-import { changed, type Deps } from "./engine.js";
+import { applyMedicationChoice, confirmationOf } from "./check.js";
+import { changed, confirmEvent, rejectEvent, type Deps } from "./engine.js";
 import type { ActionRow, EventRow, PeopleDirectory, TodoRow } from "./store.js";
 import { weeklySummary } from "./summary.js";
 
@@ -231,6 +232,8 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
         ...item,
         confidence: ev.confidence,
         held: !!ev.held,
+        /** What a caregiver must check before this runs (null when nothing is waiting). */
+        confirmation: await confirmationOf(deps, ev, actions),
         transcript: utt?.transcript ?? null,
         /** What was understood, in the person's own terms. No interpretation beyond what was extracted. */
         understood: {
@@ -253,6 +256,38 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
     app.get<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId", async (req, reply) => {
       const d = await messageDetail(req.params.personId, req.params.eventId);
       return d ?? reply.code(404).send({ error: "message_not_found" });
+    });
+
+    // ---- a caregiver checks a held message in the panel (same effect as the WhatsApp link) ----
+    const Confirm = z.object({ caregiver_id: z.string().min(1), medication_id: z.string().optional(), medication_name: z.string().max(60).optional(), medication_dose: z.string().max(30).optional() });
+    const Reject = z.object({ caregiver_id: z.string().min(1) });
+
+    /** The message of this person that is still waiting; otherwise the reply to send (404, 409 or 400). */
+    async function waitingMessage(personId: string, eventId: string, caregiverId: string) {
+      const ev = await store.getEvent(eventId);
+      if (!ev || ev.elder_id !== personId) return { error: { status: 404, error: "message_not_found" } };
+      if (!(await directory.caregivers(personId)).some((c) => c.id === caregiverId)) return { error: { status: 400, error: "unknown_caregiver" } };
+      const confirmation = await confirmationOf(deps, ev, await store.actionsOfEvent(ev.id));
+      if (!confirmation) return { error: { status: 409, error: "not_waiting" } };
+      return { ev, confirmation };
+    }
+
+    app.post<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId/confirm", async (req, reply) => {
+      const b = Confirm.parse(req.body);
+      const w = await waitingMessage(req.params.personId, req.params.eventId, b.caregiver_id);
+      if (w.error) return reply.code(w.error.status).send({ error: w.error.error });
+      if (w.confirmation.kind === "medication" && !(await applyMedicationChoice(deps, w.ev, b))) return reply.code(400).send({ error: "medication_required" });
+      await confirmEvent(deps, w.ev.id, { fromChecker: true, wait: false });
+      changed(deps, req.params.personId);
+      return { ok: true };
+    });
+
+    app.post<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId/reject", async (req, reply) => {
+      const b = Reject.parse(req.body);
+      const w = await waitingMessage(req.params.personId, req.params.eventId, b.caregiver_id);
+      if (w.error) return reply.code(w.error.status).send({ error: w.error.error });
+      await rejectEvent(deps, w.ev.id);
+      return { ok: true };
     });
 
     // ---- tasks ("Precisa de alguém") ----
