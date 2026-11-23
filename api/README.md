@@ -26,7 +26,10 @@ The server: receives events from the wristband and feeds the dashboard. Design a
 - A seed script: `pnpm --filter @nolie/api seed` loads the demo data into the configured database.
 - Tests in `test/`: 184 passing (with the MongoDB tests, see below).
 
-Not built: real authentication, speech-to-text, the voice pipeline. The real phone call (Twilio) and WhatsApp message exist but stay off until configured (see Real channels).
+- **Active listening** (`src/voice`, [`../docs/27-active-listening-api.md`](../docs/27-active-listening-api.md)): the person speaks, the module records what was said (with the literal quote) and runs the agent's actions. Routes `/api/voice/v1/...` (engine) and `/api/persons/:personId/(messages|tasks|insights|members)` (what the web app reads), the live message `voice_updated` on `/ws/dashboard`, and a development lab: `/voice-lab/real` (a simulated wristband next to the real web app) and `/voice-lab/demo`. **Turns on only when `MONGODB_URI` is set.** Tests: `test/voice/` (they use a real MongoDB, so they run with `MONGO_MEMORY=1`).
+- A pretend wristband that listens: `pnpm --filter @nolie/api fake-listener demo --confirm` (see the tool's header for options).
+
+Not built: real authentication. The real phone call (Twilio) and WhatsApp message exist but stay off until configured (see Real channels).
 
 ## Environment variables
 
@@ -50,6 +53,8 @@ Read only in `src/config.ts`. An empty value counts as not set.
 | `WHATSAPP_API_VERSION` | `v21.0` | Graph API version |
 | `WHATSAPP_TEMPLATE_FALL`, `WHATSAPP_TEMPLATE_SYMPTOM`, `WHATSAPP_TEMPLATE_WEEKLY` | `queda_detectada`, `sintoma_detectado`, `resumo_semanal` | Names of the approved templates |
 | `INTERNAL_TOKEN` | unset | Secret (at least 8 characters) for the internal notification routes. Unset = those routes do not exist |
+| `VOICE_ENABLED` | on when `MONGODB_URI` is set | `0` turns the active-listening module off even with a database |
+| `DEEPGRAM_API_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `APP_SECRET`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and others | unset | Active listening: speech to text, the language model, text to speech, encryption of saved Google credentials, "Conectar com o Google". The full list with defaults is in `../docs/27-active-listening-api.md` (section 6). Without keys the module runs in a simulated mode |
 | `DEMO_PHONE_MARIA`, `DEMO_PHONE_PEDRO`, `DEMO_PHONE_ANA` | fake numbers | Real numbers (international format, `+55...`) for the demo caregivers |
 
 ## Run it

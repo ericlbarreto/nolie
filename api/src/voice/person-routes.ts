@@ -1,0 +1,402 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { bearerAuthorizer } from "../routes/authorize.js";
+import { changed, type Deps } from "./engine.js";
+import type { ActionRow, EventRow, PeopleDirectory, TodoRow } from "./store.js";
+import { weeklySummary } from "./summary.js";
+
+/**
+ * Routes the web app reads, in the shape the screens need (docs/20-ui-to-api-map.md): the messages ("recados"),
+ * the tasks ("Precisa de alguém"), the weekly insights and who looks after what. They sit next to the incident
+ * routes under `/api/persons/:personId`. The data comes from what the person said (the phrase stays literal)
+ * and from what the agent did; nothing here interprets health.
+ */
+
+/** Screen categories. "Pedido" (a general request to the family) and "Sono" are not produced yet. */
+export type Category = "Remédio" | "Consulta" | "Saúde" | "Pedido" | "Sono";
+
+const CATEGORY: Record<string, Category> = {
+  medication_out: "Remédio", medication_missed: "Remédio",
+  appointment: "Consulta", appointment_to_schedule: "Consulta", exam_to_schedule: "Consulta", question_for_doctor: "Consulta",
+  pain: "Saúde", symptom: "Saúde", cough: "Saúde", urgent: "Saúde",
+};
+
+const STEP_DONE: Record<string, string> = {
+  price_quote: "buscou preços e farmácias perto",
+  todo: "criou uma tarefa",
+  reminder: "agendou um lembrete",
+  calendar: "marcou na agenda do Nolie",
+  google_calendar: "criou o evento no Google Agenda",
+  whatsapp: "avisou a família",
+  message_doctor: "pediu horário ao médico",
+  checker_request: "pediu a conferência de um cuidador",
+};
+
+/** What the price search found, with where it came from, so the screen can show proof instead of a bare number. */
+export interface PriceInfo {
+  /** `web` = found now by a web search (every offer has a link that was checked); `demo_recorded` = a recorded EXAMPLE, not real prices. */
+  source: "web" | "demo_recorded";
+  found_at: string;
+  offers: Array<{ store: string; price_brl: number; url: string }>;
+  pharmacies: Array<{ name: string; distance: string; address: string; opening_hours?: string; phone?: string; route_url?: string }>;
+  pharmacies_source: string | null;
+}
+
+type PriceResult = { offers?: PriceInfo["offers"]; source?: PriceInfo["source"]; found_at?: string; pharmacies?: Array<{ name: string; address: string; distance_m: number; opening_hours?: string; phone?: string; route_url?: string }>; pharmacies_source?: string };
+
+/** The price search of an event, if it ran and finished. */
+export function priceInfoOf(actions: ActionRow[]): PriceInfo | null {
+  const done = actions.find((a) => a.kind === "price_quote" && a.status === "done");
+  const r = done?.result as PriceResult | null | undefined;
+  if (!r) return null;
+  return {
+    source: r.source === "web" ? "web" : "demo_recorded",
+    found_at: r.found_at ?? done!.created_at,
+    offers: (r.offers ?? []).map((o) => ({ store: o.store, price_brl: o.price_brl, url: o.url })),
+    pharmacies: (r.pharmacies ?? []).slice(0, 3).map((p) => ({ name: p.name, distance: distance(p.distance_m), address: p.address, ...(p.opening_hours ? { opening_hours: p.opening_hours } : {}), ...(p.phone ? { phone: p.phone } : {}), ...(p.route_url ? { route_url: p.route_url } : {}) })),
+    pharmacies_source: r.pharmacies_source ?? null,
+  };
+}
+
+export interface Importance { level: 0 | 1 | 2 | 3; label: string }
+const IMPORTANCE: Record<Importance["level"], string> = { 3: "emergência", 2: "precisa de um cuidador", 1: "em andamento", 0: "normal" };
+const importance = (level: Importance["level"]): Importance => ({ level, label: IMPORTANCE[level] });
+
+export type MessageStatus = "recorded" | "waiting" | "working" | "done" | "failed" | "rejected";
+
+/** One message ("recado"): what he said, what the agent did with it, and how it stands. */
+export interface MessageItem {
+  id: string;
+  at: string;
+  quote: string;
+  category: Category;
+  type: string;
+  urgent: boolean;
+  status: MessageStatus;
+  /** Short sentence in Portuguese for the screen. */
+  action: string;
+  task_id: string | null;
+  steps: Array<{ kind: string; status: string }>;
+  /**
+   * How much it needs a person, decided here so no screen has to read the Portuguese text:
+   * 3 emergency, 2 waits for a caregiver or failed, 1 the agent is working on it, 0 ordinary.
+   */
+  importance: Importance;
+  /** A caregiver must check it before anything runs. */
+  needs_caregiver: boolean;
+  /** Proof of what the agent did, when it did it: the price search, the Google event, the Nolie agenda entry. */
+  prices: PriceInfo | null;
+  google_event: { link: string } | null;
+  agenda: { label: string; ics: string } | null;
+}
+
+function describeEvent(ev: EventRow, actions: ActionRow[], taskId: string | null): MessageItem {
+  const steps = actions.map((a) => ({ kind: a.kind, status: a.status }));
+  let status: MessageStatus = "recorded";
+  let action = "Registrado.";
+  if (ev.status === "rejected") { status = "rejected"; action = "Corrigido: nada foi feito."; }
+  else if (ev.urgent) { action = "Emergência registrada. Nenhuma ação automática."; }
+  else if (actions.some((a) => a.status === "needs_confirmation") || ev.status === "pending" && actions.length > 0 && ev.held) {
+    status = "waiting"; action = "Aguardando a conferência de um cuidador.";
+  } else if (actions.some((a) => a.status === "pending" || a.status === "running")) { status = "working"; action = "Em andamento."; }
+  else if (actions.some((a) => a.status === "failed")) { status = "failed"; action = "Alguma ação falhou. Dá para tentar de novo."; }
+  else if (actions.length) {
+    status = "done";
+    const done = actions.filter((a) => a.status === "done").map((a) => STEP_DONE[a.kind]).filter((x): x is string => !!x);
+    action = done.length ? `Agente ${done.join(", ")}.` : "Registrado.";
+  }
+  const doneResult = <T,>(kind: string) => actions.find((a) => a.kind === kind && a.status === "done")?.result as T | null | undefined;
+  const g = doneResult<{ link?: string }>("google_calendar");
+  const cal = doneResult<{ label?: string; ics?: string }>("calendar");
+  return {
+    id: ev.id, at: ev.occurred_at, quote: ev.raw_quote, category: CATEGORY[ev.type] ?? "Saúde", type: ev.type, urgent: ev.urgent, status, action, task_id: taskId, steps,
+    importance: importance(ev.urgent ? 3 : status === "waiting" || status === "failed" ? 2 : status === "working" ? 1 : 0), needs_caregiver: status === "waiting",
+    prices: priceInfoOf(actions), google_event: g?.link ? { link: g.link } : null, agenda: cal?.ics ? { label: cal.label ?? "", ics: cal.ics } : null,
+  };
+}
+
+const distance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`);
+
+export interface TaskItem {
+  id: string;
+  category: Category;
+  requested_at: string;
+  title: string;
+  quote: string | null;
+  place: { name: string; distance: string; detail: string; maps_query: string; route_url?: string } | null;
+  /** The offers the search found for this medicine (medication tasks), with their source and time. */
+  prices: PriceInfo | null;
+  owner: { kind: "none" } | { kind: "person"; caregiver_id: string; name: string; since: string; via: string | null } | { kind: "group"; since: string | null };
+  done: { by: string; name: string; at: string } | null;
+  /** The message this task came from (its detail has what the agent did). */
+  event_id: string | null;
+  /** 3 nobody has it, 2 asked in the group, 1 someone is on it, 0 done. */
+  importance: Importance;
+}
+
+export interface PersonRoutesOptions {
+  deps: Deps;
+  directory: PeopleDirectory;
+  demoToken?: string;
+}
+
+export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptions): void {
+  const { deps, directory } = o;
+  const { store, cfg } = deps;
+  const authorized = bearerAuthorizer(o.demoToken);
+
+  host.register(async (app) => {
+    app.addHook("onRequest", async (req, reply) => { if (req.method !== "OPTIONS" && !authorized(req)) return reply.code(401).send({ error: "unauthorized" }); });
+    app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
+      if (err instanceof z.ZodError) return reply.code(400).send({ error: "invalid_request", issues: err.issues });
+      const code = err.statusCode ?? 500;
+      if (code === 500) console.error("voice person route:", err.message);
+      reply.code(code).send({ error: code === 500 ? "internal_error" : err.message });
+    });
+
+    const known = async (personId: string) => !!(await store.getElder(personId));
+    const nameOf = async (personId: string) => new Map((await directory.caregivers(personId)).map((c) => [c.id, c.name]));
+
+    /** Start of today (Brasília, UTC-3 all year) as an instant. */
+    const startOfToday = () => {
+      const sp = new Date(deps.now().getTime() - 3 * 3600_000);
+      return new Date(Date.UTC(sp.getUTCFullYear(), sp.getUTCMonth(), sp.getUTCDate(), 3, 0, 0));
+    };
+
+    // ---- messages ("recados") ----
+    /** `?sort=importance` puts what needs a person first (then the newest); `?limit=3` is what the home shows. `total` and `counts` are before the limit. */
+    const ListQuery = z.object({ sort: z.enum(["recent", "importance"]).default("recent"), limit: z.coerce.number().int().min(1).max(200).optional() });
+    const byRecent = (a: { at: string }, b: { at: string }) => b.at.localeCompare(a.at);
+
+    const messageItems = async (personId: string, from: Date, to: Date): Promise<MessageItem[]> => {
+      const events = (await store.eventsBetween(personId, from.toISOString(), to.toISOString())).filter((e) => !(e.held && e.status === "pending" && e.type === "pain"));
+      const actions = await store.actionsOfEvents(events.map((e) => e.id));
+      const todos = await store.todosOf(personId, 200);
+      const taskByEvent = new Map(todos.filter((t) => t.source_event_id).map((t) => [t.source_event_id as string, t.id]));
+      const byEvent = new Map<string, ActionRow[]>();
+      for (const a of actions) (byEvent.get(a.event_id) ?? byEvent.set(a.event_id, []).get(a.event_id)!).push(a);
+      return events.map((e) => describeEvent(e, byEvent.get(e.id) ?? [], taskByEvent.get(e.id) ?? null));
+    };
+
+    app.get<{ Params: { personId: string }; Querystring: { range?: string; sort?: string; limit?: string } }>("/api/persons/:personId/messages", async (req, reply) => {
+      if (!(await known(req.params.personId))) return reply.code(404).send({ error: "person_not_found" });
+      const range = z.enum(["day", "week"]).default("day").parse(req.query.range ?? "day");
+      const q = ListQuery.parse({ sort: req.query.sort, limit: req.query.limit });
+      const to = deps.now();
+      const from = range === "day" ? startOfToday() : new Date(startOfToday().getTime() - 6 * 86400_000);
+      const all = await messageItems(req.params.personId, from, to);
+      const sorted = [...all].sort(q.sort === "importance" ? (a, b) => b.importance.level - a.importance.level || byRecent(a, b) : byRecent);
+      const counts = { needs_caregiver: all.filter((m) => m.needs_caregiver).length, urgent: all.filter((m) => m.urgent).length };
+      return { range, sort: q.sort, from: from.toISOString(), to: to.toISOString(), total: all.length, counts, items: q.limit ? sorted.slice(0, q.limit) : sorted };
+    });
+
+    // ---- one message, in full: what he said, what was understood, what the agent planned and did ----
+    const STEP_LABEL: Record<string, string> = {
+      price_quote: "Buscar preços e farmácias perto", todo: "Criar a tarefa", reminder: "Agendar o lembrete", calendar: "Marcar na agenda do Nolie",
+      google_calendar: "Criar o evento no Google Agenda", whatsapp: "Avisar a família", message_doctor: "Pedir horário ao médico", checker_request: "Pedir a conferência de um cuidador",
+    };
+    const ERROR_HINT: Record<string, string> = {
+      google_reconnect_needed: "A autorização do Google expirou: conecte a conta de novo.", google_not_configured: "O Google Agenda não está conectado.",
+      no_datetime: "Não consegui entender o dia e a hora.", send_failed: "Não consegui enviar a mensagem.", all_sends_failed: "Não consegui enviar a mensagem.", no_checker: "Não há cuidador para conferir.",
+    };
+    /** One line about what a step did, from its result. Nothing here is interpreted: it only restates what was recorded. */
+    function stepSummary(a: ActionRow): string | null {
+      const r = (a.result ?? {}) as Record<string, unknown>;
+      switch (a.kind) {
+        case "price_quote": { const p = priceInfoOf([a]); return p ? `${p.offers.length} ${p.offers.length === 1 ? "oferta" : "ofertas"} ${p.source === "web" ? "encontradas na web" : "de exemplo"} e ${p.pharmacies.length} ${p.pharmacies.length === 1 ? "farmácia" : "farmácias"} perto` : null; }
+        case "todo": return typeof r.text === "string" ? r.text : null;
+        case "reminder": return typeof r.remind_at === "string" ? `Lembrete para ${new Date(r.remind_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}` : null;
+        case "calendar": return typeof r.label === "string" ? `Na agenda: ${r.label}` : null;
+        case "google_calendar": return r.link ? "Evento criado no Google Agenda" : null;
+        case "whatsapp": case "checker_request": {
+          const sent = (Array.isArray(r.recipients) ? r.recipients : Array.isArray(r.sent_to) ? r.sent_to : []) as Array<string | { name?: string }>;
+          const names = sent.map((x) => (typeof x === "string" ? x : x.name)).filter(Boolean);
+          return names.length ? `Para ${names.join(", ")}` : null;
+        }
+        case "message_doctor": return typeof r.doctor === "string" ? `Para ${r.doctor}` : null;
+        default: return null;
+      }
+    }
+
+    const messageDetail = async (personId: string, eventId: string) => {
+      const ev = await store.getEvent(eventId);
+      if (!ev || ev.elder_id !== personId) return null;
+      const [actions, utt, todos] = await Promise.all([store.actionsOfEvent(ev.id), store.getUtterance(ev.utterance_id), store.todosOf(personId, 200)]);
+      const item = describeEvent(ev, actions, todos.find((t) => t.source_event_id === ev.id)?.id ?? null);
+      const d = ev.details as Record<string, unknown>;
+      const str = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : undefined);
+      const plan = (ev.plan ?? {}) as { source?: string; model?: string; notes?: string[] };
+      const link = (a: ActionRow) => (a.kind === "google_calendar" ? ((a.result as { link?: string } | null)?.link ?? null) : a.kind === "calendar" ? ((a.result as { ics?: string } | null)?.ics ?? null) : null);
+      return {
+        ...item,
+        confidence: ev.confidence,
+        held: !!ev.held,
+        transcript: utt?.transcript ?? null,
+        /** What was understood, in the person's own terms. No interpretation beyond what was extracted. */
+        understood: {
+          medication: str("medication_name") ? { name: str("medication_name")!, dose: str("medication_dose") ?? null, alias: str("alias") ?? null, suggested: str("medication_suggested") ?? null } : str("medication_suggested") ? { name: null, dose: null, alias: null, suggested: str("medication_suggested")! } : null,
+          exam: str("exam_text") ?? null,
+          when: str("when_iso") ? { iso: str("when_iso")!, text: str("when_text") ?? null, assumed: !!d.when_assumed } : str("when_text") ? { iso: null, text: str("when_text")!, assumed: false } : null,
+          body_part: str("body_part") ?? null,
+          symptom: str("symptom") ?? null,
+        },
+        plan: {
+          source: plan.source ?? null, model: plan.model ?? null, notes: plan.notes ?? [],
+          steps: actions.map((a) => ({
+            kind: a.kind, label: STEP_LABEL[a.kind] ?? a.kind, reason: a.reason ?? null, status: a.status, summary: stepSummary(a),
+            error: a.error ? (ERROR_HINT[a.error.split(":")[0]!.trim()] ?? a.error.slice(0, 120)) : null, needs_caregiver: !!a.needs_caregiver, link: link(a),
+          })),
+        },
+      };
+    };
+
+    app.get<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId", async (req, reply) => {
+      const d = await messageDetail(req.params.personId, req.params.eventId);
+      return d ?? reply.code(404).send({ error: "message_not_found" });
+    });
+
+    // ---- tasks ("Precisa de alguém") ----
+    async function taskItems(personId: string, only?: string): Promise<TaskItem[]> {
+      const todos = (await store.todosOf(personId, 100)).filter((t) => !only || t.id === only);
+      if (!todos.length) return [];
+      const names = await nameOf(personId);
+      const eventIds = todos.map((t) => t.source_event_id).filter((x): x is string => !!x);
+      const events = new Map((await store.eventsOf(personId, 300)).filter((e) => eventIds.includes(e.id)).map((e) => [e.id, e]));
+      const actions = await store.actionsOfEvents(eventIds);
+      return todos.map((t: TodoRow) => {
+        const ev = t.source_event_id ? events.get(t.source_event_id) : undefined;
+        const quote = actions.find((a) => a.event_id === t.source_event_id && a.kind === "price_quote" && a.status === "done");
+        const first = ((quote?.result as { pharmacies?: Array<{ name: string; address: string; distance_m: number; opening_hours?: string; phone?: string; route_url?: string }> } | null)?.pharmacies ?? [])[0];
+        const place = first ? {
+          name: first.name, distance: distance(first.distance_m),
+          detail: [first.address, first.opening_hours, first.phone].filter(Boolean).join(" · "),
+          maps_query: `${first.name}, ${first.address}`, ...(first.route_url ? { route_url: first.route_url } : {}),
+        } : null;
+        const owner: TaskItem["owner"] = t.owner_kind === "person" && t.owner_id
+          ? { kind: "person", caregiver_id: t.owner_id, name: names.get(t.owner_id) ?? t.owner_id, since: t.owner_since ?? t.created_at, via: t.owner_via ?? null }
+          : t.owner_kind === "group" ? { kind: "group", since: t.owner_since ?? null } : { kind: "none" };
+        return {
+          id: t.id, category: t.kind === "buy_medication" ? "Remédio" : "Consulta", requested_at: t.created_at, title: t.text,
+          quote: ev?.raw_quote ?? null, place, prices: priceInfoOf(actions.filter((a) => a.event_id === t.source_event_id)), owner,
+          done: t.done && t.done_by ? { by: t.done_by, name: names.get(t.done_by) ?? t.done_by, at: t.done_at ?? t.created_at } : null,
+          event_id: t.source_event_id ?? null,
+          importance: importance(t.done ? 0 : owner.kind === "none" ? 3 : owner.kind === "group" ? 2 : 1),
+        } satisfies TaskItem;
+      });
+    }
+
+    /** `?status=open|done|all`, `?sort=importance` (nobody has it first, then asked in the group, then someone is on it) and `?limit=3` for the home. */
+    app.get<{ Params: { personId: string }; Querystring: { status?: string; sort?: string; limit?: string } }>("/api/persons/:personId/tasks", async (req, reply) => {
+      if (!(await known(req.params.personId))) return reply.code(404).send({ error: "person_not_found" });
+      const status = z.enum(["all", "open", "done"]).default("all").parse(req.query.status ?? "all");
+      const q = ListQuery.parse({ sort: req.query.sort, limit: req.query.limit });
+      const all = await taskItems(req.params.personId);
+      const counts = { open: all.filter((t) => !t.done).length, nobody: all.filter((t) => t.importance.level === 3).length, in_group: all.filter((t) => t.importance.level === 2).length, in_progress: all.filter((t) => t.importance.level === 1).length, done: all.filter((t) => !!t.done).length };
+      const shown = all.filter((t) => (status === "open" ? !t.done : status === "done" ? !!t.done : true));
+      const newest = (a: TaskItem, b: TaskItem) => b.requested_at.localeCompare(a.requested_at);
+      const sorted = [...shown].sort(q.sort === "importance" ? (a, b) => b.importance.level - a.importance.level || newest(a, b) : newest);
+      return { status, sort: q.sort, total: shown.length, counts, items: q.limit ? sorted.slice(0, q.limit) : sorted };
+    });
+
+    /** One task, with the message it came from (what he said and what the agent did). */
+    app.get<{ Params: { personId: string; taskId: string } }>("/api/persons/:personId/tasks/:taskId", async (req, reply) => {
+      const t = (await store.getTodo(req.params.taskId));
+      if (!t || t.elder_id !== req.params.personId) return reply.code(404).send({ error: "task_not_found" });
+      const task = (await taskItems(req.params.personId, t.id))[0];
+      return { ...task, source: t.source_event_id ? await messageDetail(req.params.personId, t.source_event_id) : null };
+    });
+
+    const Who = z.object({ caregiver_id: z.string().min(1) });
+    /** Applies one change to a task; unknown task, unknown caregiver or a finished task are refused. */
+    async function change(personId: string, taskId: string, reply: { code: (n: number) => { send: (b: unknown) => unknown } }, patch: (now: string) => Partial<TodoRow>, caregiverId?: string) {
+      const t = await store.getTodo(taskId);
+      if (!t || t.elder_id !== personId) return reply.code(404).send({ error: "task_not_found" });
+      if (t.done) return reply.code(409).send({ error: "task_already_done" });
+      if (caregiverId && !(await directory.caregivers(personId)).some((c) => c.id === caregiverId)) return reply.code(400).send({ error: "unknown_caregiver" });
+      await store.patchTodo(taskId, patch(deps.now().toISOString()));
+      changed(deps, personId);
+      return { ok: true, task: (await taskItems(personId, taskId))[0] };
+    }
+
+    /** "Eu cuido disso". */
+    app.post<{ Params: { personId: string; taskId: string } }>("/api/persons/:personId/tasks/:taskId/claim", async (req, reply) => {
+      const b = Who.parse(req.body);
+      return change(req.params.personId, req.params.taskId, reply, (now) => ({ owner_kind: "person", owner_id: b.caregiver_id, owner_since: now, owner_via: "panel" }), b.caregiver_id);
+    });
+    /** "Pedir para alguém" (and "Passar para outra pessoa"). */
+    app.post<{ Params: { personId: string; taskId: string } }>("/api/persons/:personId/tasks/:taskId/assign", async (req, reply) => {
+      const b = Who.parse(req.body);
+      return change(req.params.personId, req.params.taskId, reply, (now) => ({ owner_kind: "person", owner_id: b.caregiver_id, owner_since: now, owner_via: "assigned" }), b.caregiver_id);
+    });
+    /** "Perguntar no grupo". */
+    app.post<{ Params: { personId: string; taskId: string } }>("/api/persons/:personId/tasks/:taskId/ask-group", async (req, reply) =>
+      change(req.params.personId, req.params.taskId, reply, (now) => ({ owner_kind: "group", owner_id: null, owner_since: now, owner_via: null })));
+    /** "Marcar como feito". */
+    app.post<{ Params: { personId: string; taskId: string } }>("/api/persons/:personId/tasks/:taskId/done", async (req, reply) => {
+      const b = Who.parse(req.body);
+      return change(req.params.personId, req.params.taskId, reply, (now) => ({ done: true, done_by: b.caregiver_id, done_at: now }), b.caregiver_id);
+    });
+
+    // ---- insights of the week ----
+    app.get<{ Params: { personId: string }; Querystring: { end?: string } }>("/api/persons/:personId/insights", async (req, reply) => {
+      if (!(await known(req.params.personId))) return reply.code(404).send({ error: "person_not_found" });
+      const end = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().parse(req.query.end);
+      const s = await weeklySummary(store, req.params.personId, end, deps.now());
+      const c = s.counts;
+      const highlights = [
+        ...Object.entries(c.symptoms).map(([label, count]) => ({ kind: "symptom", label, count })),
+        ...Object.entries(c.pain_by_body_part).map(([label, count]) => ({ kind: "pain", label, count })),
+        ...(c.by_type.medication_out ? [{ kind: "medication_out", label: "remédio acabando", count: c.by_type.medication_out }] : []),
+        ...(c.by_type.medication_missed ? [{ kind: "medication_missed", label: "esqueceu o remédio", count: c.by_type.medication_missed }] : []),
+        ...(c.by_type.appointment ? [{ kind: "appointment", label: "consulta registrada", count: c.by_type.appointment }] : []),
+      ].sort((a, b) => b.count - a.count);
+      return { from: s.from, to: s.to, text: s.text, counts: c, highlights, total: Object.values(c.by_type).reduce((n, v) => n + v, 0) };
+    });
+
+    // ---- who looks after what ----
+    app.get<{ Params: { personId: string } }>("/api/persons/:personId/members", async (req, reply) => {
+      if (!(await known(req.params.personId))) return reply.code(404).send({ error: "person_not_found" });
+      const [people, tasks] = await Promise.all([directory.caregivers(req.params.personId), taskItems(req.params.personId)]);
+      return {
+        items: people.map((p) => ({
+          caregiver_id: p.id, name: p.name, is_checker: p.is_checker,
+          open_tasks: tasks.filter((t) => !t.done && t.owner.kind === "person" && t.owner.caregiver_id === p.id).map((t) => ({ id: t.id, title: t.title })),
+        })),
+        unassigned: tasks.filter((t) => !t.done && t.owner.kind === "none").length,
+        asked_in_group: tasks.filter((t) => !t.done && t.owner.kind === "group").length,
+      };
+    });
+
+    // ---- the caregiver's own profile (the settings menu) ----
+    const relation = (label: string, person: string) => (label ? `${label.charAt(0).toUpperCase()}${label.slice(1)} do ${person}` : `Cuida do ${person}`);
+    const readProfile = async (personId: string, caregiverId: string) => {
+      const [p, person, extra] = await Promise.all([directory.profile(personId, caregiverId), directory.person(personId), store.getProfileExtra(caregiverId)]);
+      if (!p || !person) return null;
+      return { caregiver_id: p.caregiver_id, name: p.name, email: extra.email, phone: p.phone, label: p.label, person: { id: person.id, name: person.name }, relation: relation(p.label, person.name) };
+    };
+
+    app.get<{ Params: { personId: string; caregiverId: string } }>("/api/persons/:personId/caregivers/:caregiverId/profile", async (req, reply) => {
+      const p = await readProfile(req.params.personId, req.params.caregiverId);
+      return p ?? reply.code(404).send({ error: "caregiver_not_found" });
+    });
+
+    /** The phone is where the family messages go, so it is checked; an empty e-mail removes it. */
+    const ProfilePatch = z.object({
+      name: z.string().trim().min(1).max(80).optional(),
+      email: z.union([z.literal(""), z.string().trim().max(120).pipe(z.email())]).optional(),
+      phone: z.string().trim().regex(/^\+?[0-9][0-9 ()-]{7,19}$/, "invalid_phone").optional(),
+      label: z.string().trim().max(30).optional(),
+    }).strict();
+
+    app.put<{ Params: { personId: string; caregiverId: string } }>("/api/persons/:personId/caregivers/:caregiverId/profile", async (req, reply) => {
+      const { personId, caregiverId } = req.params;
+      const patch = ProfilePatch.parse(req.body);
+      if (!(await directory.updateProfile(personId, caregiverId, { name: patch.name, phone: patch.phone, label: patch.label }))) return reply.code(404).send({ error: "caregiver_not_found" });
+      if (patch.email !== undefined) await store.saveProfileExtra(caregiverId, { email: patch.email === "" ? null : patch.email });
+      changed(deps, personId);
+      return { ok: true, profile: await readProfile(personId, caregiverId) };
+    });
+
+    void cfg;
+  });
+}

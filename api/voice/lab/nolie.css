@@ -1,0 +1,30 @@
+:root{
+  --purple:#4A2C82; --ink:#2B1747; --ink2:#1D1729; --bg:#F8F6FB; --lav:#EFEAF8; --lav2:#F4F1FA; --accent:#B79CF0;
+  --line:#E6E2EC; --muted:#5A5466; --red:#C4281C; --red-bg:#FDEDEB; --green:#2F7D4F; --green-bg:#EEF6F0; --amber:#8A5200; --amber-bg:#FFF4E0;
+  --radius:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:Onest,Inter,-apple-system,system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.4}
+a{color:var(--purple)}
+h1,h2,h3{margin:0;letter-spacing:-.01em}
+h2{font-size:18px} h3{font-size:15px}
+button{font:inherit;cursor:pointer}
+.card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.muted{color:var(--muted)} .small{font-size:12.5px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:999px;background:var(--lav);color:var(--purple);border:1px solid transparent;white-space:nowrap}
+.chip.green{background:var(--green-bg);color:var(--green)}
+.chip.red{background:var(--red-bg);color:var(--red)}
+.chip.amber{background:var(--amber-bg);color:var(--amber)}
+.chip.gray{background:#F2F1F4;color:var(--muted)}
+.btn{background:var(--purple);color:#fff;border:0;border-radius:12px;padding:9px 14px}
+.btn.ghost{background:#fff;color:var(--purple);border:1px solid var(--line)}
+.btn.small{padding:5px 10px;font-size:12.5px;border-radius:9px}
+.disclaimer{font-size:12px;color:var(--muted);text-align:center;margin:18px 0 8px}
+.logo{font-weight:700;font-size:20px;color:var(--purple);letter-spacing:-.02em}
+nav.top{display:flex;align-items:center;justify-content:space-between;padding:12px 24px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+nav.top .tabs{display:flex;gap:6px}
+nav.top .tabs button{border:0;background:transparent;padding:8px 14px;border-radius:10px;color:var(--muted)}
+nav.top .tabs button.on{background:var(--lav);color:var(--purple);font-weight:600}
+.avatar{width:32px;height:32px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { loadVoiceConfig, type VoiceConfig } from "./voice/config.js";
 
 /** An empty value (`NAME=` in an env file) counts as not set. */
 const emptyAsUnset = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v === "" ? undefined : v), schema);
@@ -43,11 +44,23 @@ const envSchema = z.object({
   DEMO_PHONE_ANA: emptyAsUnset(z.string().optional()),
   /** Folder where the 30 s clips are saved (git-ignored). Empty = memory only. */
   CLIPS_DIR: z.string().default("data/clips"),
+  /** The active-listening module needs MongoDB. "0" turns it off even with a URI. */
+  VOICE_ENABLED: z.enum(["0", "1"]).optional(),
 });
 
-export type Config = z.infer<typeof envSchema>;
+export type Config = z.infer<typeof envSchema> & {
+  /** Settings of the active-listening module (`src/voice`), read from the same environment. */
+  voice: VoiceConfig;
+  /** True when the module runs: it needs MONGODB_URI and is not turned off with VOICE_ENABLED=0. */
+  voiceEnabled: boolean;
+};
 
 /** Environment variables are read only here (docs/16-repo-structure.md). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  return envSchema.parse(env);
+  const base = envSchema.parse(env);
+  return {
+    ...base,
+    voice: loadVoiceConfig(env, { port: base.PORT, publicBaseUrl: base.PUBLIC_BASE_URL, mongoUri: base.MONGODB_URI }),
+    voiceEnabled: !!base.MONGODB_URI && base.VOICE_ENABLED !== "0",
+  };
 }

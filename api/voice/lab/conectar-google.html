@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Conectar o Google Agenda · Nolie</title><link rel="stylesheet" href="/ui/nolie.css">
+<style>
+main{max-width:560px;margin:0 auto;padding:28px 18px 48px}
+.hero{text-align:center;margin:18px 0 22px}
+.hero h1{font-size:26px;margin:10px 0 6px}
+.gbtn{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;padding:13px 16px;background:#fff;border:1px solid #dadce0;border-radius:12px;font-size:16px;font-weight:600;color:#3c4043;box-shadow:0 1px 2px #0001}
+.gbtn:hover{background:#f8f9fa}.gbtn:disabled{opacity:.6;cursor:wait}
+.perm{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}.perm:first-child{border-top:0}
+.perm .ic{width:34px;height:34px;border-radius:10px;background:var(--lav);display:grid;place-items:center;flex:none;font-size:17px}
+.banner{padding:12px 14px;border-radius:12px;margin:14px 0;font-size:14px}
+.ok{background:var(--green-bg);color:#1f5a38}.warn{background:var(--amber-bg);color:#6b4000}.bad{background:var(--red-bg);color:#7a1710}
+code{background:#f1eff5;padding:1px 6px;border-radius:6px;font-size:12.5px;word-break:break-all}
+ol.steps{margin:8px 0 0 18px;padding:0;line-height:1.65}
+.copy{cursor:pointer;border:0;background:var(--lav);color:var(--purple);border-radius:8px;padding:3px 9px;font-size:12px;margin-left:6px}
+</style></head>
+<body>
+<nav class="top"><div class="logo">nolie</div><a class="btn ghost small" href="/painel">Voltar ao painel</a></nav>
+<main>
+  <div class="hero"><div style="font-size:40px">📅</div><h1>Conectar o Google Agenda</h1>
+    <p class="muted" style="margin:0">Quando o <b id="elderName">Seu José</b> falar de uma consulta, o Nolie coloca na sua agenda.</p></div>
+  <div id="banner"></div>
+  <div class="card" id="main"></div>
+  <div id="setup"></div>
+  <p class="disclaimer">Você pode desconectar quando quiser. Também dá para revogar em <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">myaccount.google.com/permissions</a>.</p>
+</main>
+<script>
+const Q=new URLSearchParams(location.search), ELDER=Q.get('elder')||'elder_jose', $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const API=p=>`/v1/elders/${ELDER}/integrations/google${p}`;
+const G_LOGO='<svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.5-4.1 7-10.2 7-17.6z"/><path fill="#FBBC05" d="M10.5 28.7c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.5 0 20.1 0 24s.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>';
+const ERR={denied:['warn','Você cancelou. Nada foi conectado.'],missing_permission:['bad','Faltou aceitar a permissão da agenda. Conecte de novo e deixe a opção de agenda marcada.'],no_refresh_token:['bad','O Google não devolveu a autorização duradoura. Tente de novo e aceite todas as permissões.'],reauthorize:['bad','A autorização expirou ou foi revogada. Conecte de novo.'],invalid_json:['bad','Resposta inesperada do Google.'],calendar_not_found:['bad','Não encontrei a agenda.'],no_write_permission:['bad','O Google não deixou criar eventos nessa agenda.'],api_disabled:['bad','A Google Calendar API não está ativada no projeto do app.'],network:['bad','Não consegui falar com o Google. Tente de novo.'],unknown:['bad','Algo deu errado ao conectar. Tente de novo.']};
+let S=null, busy=false;
+
+async function load(){ try{ S=await (await fetch(API(''))).json(); }catch{ S=null; } render(); }
+function banner(){ const g=Q.get('google'); if(!g) return '';
+  if(g==='connected') return '<div class="banner ok"><b>Pronto! Conta conectada.</b> Vamos testar abaixo se está tudo certo.</div>';
+  const [cls,msg]=g==='denied'?ERR.denied:(ERR[Q.get('code')]||ERR.unknown); return `<div class="banner ${cls}">${esc(msg)}${g==='error'&&Q.get('code')?` <span class="small muted">(${esc(Q.get('code'))})</span>`:''}</div>`; }
+
+function render(){
+  $('banner').innerHTML=banner();
+  if(!S){ $('main').innerHTML='<div class="small">Não consegui falar com o servidor.</div>'; return; }
+  if(S.needs_reconnect){ $('main').innerHTML=`<div class="banner warn"><b>Precisa conectar de novo.</b> O Google encerrou a autorização${S.account_email?` de <b>${esc(S.account_email)}</b>`:''}. As consultas continuam na agenda do Nolie e a família continua sendo avisada; só a criação no Google Agenda está parada.</div><button class="gbtn" id="bConnect">${G_LOGO} Conectar com o Google de novo</button><div id="out" class="small" style="margin-top:10px"></div><div class="row" style="margin-top:12px"><button class="btn ghost small" id="bDel">Desconectar</button></div>`; $('bConnect').onclick=connect; $('bDel').onclick=disconnect; $('setup').innerHTML=''; return; }
+  if(S.mode==='oauth'){ // conectado pela conta do usuario
+    $('main').innerHTML=`<div class="row" style="justify-content:space-between"><h2>Conectado</h2><span class="chip green">ativo</span></div>
+      <div class="perm"><div class="ic">👤</div><div><b>${esc(S.account_email||'sua conta Google')}</b><div class="small muted">conta conectada</div></div></div>
+      <div class="perm"><div class="ic">📅</div><div><b>${esc(S.calendar_summary||'Agenda')}</b><div class="small muted">${S.oauth_mode==='primary'?'sua agenda principal':'agenda criada pelo Nolie só para isso'} · verificada em ${S.verified_at?new Date(S.verified_at).toLocaleString('pt-BR'):'—'}</div></div></div>
+      <div class="row" style="margin-top:14px"><button class="btn small" id="bTest">Testar agora</button><button class="btn ghost small" id="bDel">Desconectar</button></div><div id="out" class="small" style="margin-top:10px"></div>`;
+    $('bTest').onclick=test; $('bDel').onclick=disconnect; $('setup').innerHTML=''; return; }
+  const other=S.configured&&S.mode!=='oauth'?`<div class="banner warn small">Já existe uma configuração por <b>${S.mode==='service_account'?'chave de conta de serviço':'variáveis do servidor'}</b>. Conectar sua conta aqui passa a ter prioridade.</div>`:'';
+  $('main').innerHTML=`${other}<h2>O que você vai autorizar</h2>
+    <div class="perm"><div class="ic">✉️</div><div><b>Ver seu e-mail</b><div class="small muted">só para mostrar qual conta está conectada.</div></div></div>
+    <div class="perm"><div class="ic">📅</div><div><b>Criar a agenda “Nolie” e os eventos nela</b><div class="small muted">O Nolie <b>não lê nem altera</b> as suas outras agendas nem os seus outros eventos.</div></div></div>
+    <details style="margin:12px 0"><summary class="small" style="cursor:pointer">Avançado</summary>
+      <label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="optPrimary"> Colocar os eventos na minha <b>agenda principal</b> (pede mais permissão: criar e editar eventos nas suas agendas).</label></details>
+    <button class="gbtn" id="bConnect">${G_LOGO} Conectar com o Google</button><div id="out" class="small" style="margin-top:10px"></div>`;
+  $('bConnect').onclick=connect;
+  // painel de configuracao para quem administra o app
+  $('setup').innerHTML=S.oauth_available?'':`<div class="banner warn" style="margin-top:16px"><b>Falta cadastrar o app no Google (uma vez, por quem administra o Nolie).</b>
+    <ol class="steps small"><li>No <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener">Google Cloud → Tela de permissão OAuth</a>: tipo <b>Externo</b>, em <b>Testando</b>, e adicione os e-mails de quem vai conectar em <b>Usuários de teste</b>.</li>
+    <li>Em <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credenciais</a> → <b>Criar credenciais → ID do cliente OAuth</b> → <b>Aplicativo da Web</b>.</li>
+    <li>Em <b>URIs de redirecionamento autorizados</b> coloque: <code id="ru">${esc(S.redirect_uri)}</code><button class="copy" id="cp">copiar</button></li>
+    <li>Copie o <b>ID do cliente</b> e a <b>chave secreta</b> para o <code>.env</code> como <code>GOOGLE_OAUTH_CLIENT_ID</code> e <code>GOOGLE_OAUTH_CLIENT_SECRET</code>, e reinicie o servidor.</li></ol></div>`;
+  const cp=$('cp'); if(cp) cp.onclick=()=>{ navigator.clipboard.writeText(S.redirect_uri); cp.textContent='copiado'; };
+  if(!S.can_store) $('out').innerHTML='<span style="color:var(--amber)">Falta <code>APP_SECRET</code> no <code>.env</code> (rode <code>npm run gen:secret</code>) para guardar a autorização com segurança.</span>';
+}
+async function connect(){ if(busy) return; busy=true; $('bConnect').disabled=true; $('out').textContent='abrindo o Google…';
+  const r=await fetch(API('/oauth/start'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:$('optPrimary')?.checked?'primary':'app_calendar',return_to:location.pathname})}); const d=await r.json().catch(()=>({}));
+  busy=false; if(d.ok&&d.url){ location.href=d.url; return; } $('bConnect').disabled=false; $('out').innerHTML=`<span style="color:var(--red)">${esc(d.hint||'Não consegui iniciar a conexão.')}</span>`; }
+async function test(){ $('out').textContent='testando…'; const d=await (await fetch(API('/test'),{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).json().catch(()=>({}));
+  $('out').innerHTML=d.ok?`<span style="color:var(--green)">✓ Funcionando. Criei e apaguei um evento de teste na agenda “${esc(d.calendar_summary)}”.</span>`:`<span style="color:var(--red)">✗ ${esc(d.hint||'Falhou.')}</span>`; }
+async function disconnect(){ if(!confirm('Desconectar o Google Agenda? O Nolie deixa de criar eventos e a autorização é revogada no Google.')) return; await fetch(API(''),{method:'DELETE'}); history.replaceState(null,'',location.pathname+'?elder='+encodeURIComponent(ELDER)); load(); }
+fetch(`/v1/elders/${ELDER}/dashboard`).then(r=>r.json()).then(d=>{ if(d.elder?.name) $('elderName').textContent=d.elder.name; }).catch(()=>{});
+load();
+</script></body></html>

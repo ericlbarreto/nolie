@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nolie · escuta ativa (demo)</title><link rel="stylesheet" href="/ui/nolie.css"></head>
+<body>
+<main style="max-width:720px;margin:48px auto;padding:0 20px">
+  <div class="logo" style="margin-bottom:8px">nolie</div>
+  <h1 style="font-size:28px;margin-bottom:8px">O que o Seu José conta, a família resolve</h1>
+  <p class="muted">Demonstração da escuta ativa por janela. Abra as duas telas lado a lado: fale no relógio e veja os insights aparecerem no painel.</p>
+  <div class="row" style="margin:20px 0">
+    <a class="btn" href="/real">Relógio simulado + UI real do Nolie (recomendado)</a>
+    <a class="btn ghost" href="/demo">Demo com o painel de teste</a>
+    <a class="btn ghost" href="/watch" target="watch">Abrir relógio simulado</a>
+    <a class="btn ghost" href="/painel" target="painel">Abrir painel do cuidador</a>
+  </div>
+  <div class="card"><h3>Estado da API</h3><div id="h" class="row" style="margin-top:8px"></div></div>
+  <p class="disclaimer">Dados sintéticos. Não substitui o 192.</p>
+</main>
+<script>
+fetch('/health').then(r=>r.json()).then(h=>{
+  const c=(k,v,ok)=>`<span class="chip ${ok?'green':'amber'}">${k}: ${v}</span>`;
+  document.getElementById('h').innerHTML=[
+    c('transcrição',h.stt,h.stt!=='mock'), c('extração',h.extractor,h.extractor==='llm'),
+    c('preços',h.prices,h.prices!=='demo'), c('farmácias',h.pharmacies,h.pharmacies==='openstreetmap'),
+    c('voz',h.tts,h.tts!=='off'), c('janela',h.commit_window_s+' s',true)].join('');
+}).catch(()=>document.getElementById('h').textContent='API fora do ar');
+</script></body></html>

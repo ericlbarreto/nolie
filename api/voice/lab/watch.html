@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relógio simulado · Nolie</title><link rel="stylesheet" href="/ui/nolie.css">
+<style>
+.wrap{display:grid;grid-template-columns:380px 1fr;gap:28px;max-width:1150px;margin:24px auto;padding:0 20px}
+@media(max-width:900px){.wrap{grid-template-columns:1fr}}
+.watch{position:relative;width:330px;margin:0 auto;padding:30px 24px;background:#1D1729;border-radius:56px;box-shadow:0 12px 30px #1d172955}
+.screen{width:270px;height:480px;background:#0e0b14;border-radius:22px;color:#fff;overflow:hidden;position:relative;display:flex;flex-direction:column;justify-content:space-between;padding:18px 14px;text-align:center}
+.screen .top{font-size:13px;color:#cfc7e0;display:flex;justify-content:space-between}
+.screen .mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.screen .big{font-size:24px;font-weight:700;line-height:1.15}
+.screen .sub{font-size:15px;color:#d9ccf0}
+.screen .keys{display:flex;justify-content:space-between;font-size:13px;color:#b79cf0;border-top:1px solid #ffffff22;padding-top:8px}
+.screen.rec{background:#1c1226}.screen.ok{background:#0f2418}.screen.hold{background:#2b2108}.screen.urgent{background:#3a0d0a}
+.dot-live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff6b5e;margin-right:5px;animation:p2 1s infinite}
+.pulse{width:64px;height:64px;border-radius:50%;background:var(--red);animation:p 1.2s infinite}
+@keyframes p{0%{box-shadow:0 0 0 0 #c4281c88}100%{box-shadow:0 0 0 26px #c4281c00}}
+.meter{width:200px;height:8px;border-radius:6px;background:#ffffff22;overflow:hidden}.meter>i{display:block;height:100%;width:0;background:#86EAD4;transition:width .08s}
+.ring{width:78px;height:78px;border-radius:50%;display:grid;place-items:center;font-size:32px;font-weight:700;border:5px solid #86EAD4}
+.sidebtn{position:absolute;right:-6px;width:14px;border-radius:8px;background:#3a3150;border:0}
+#btnA{top:120px;height:60px}#btnB{top:210px;height:60px;background:#4a3f66}
+.bigbtns{display:flex;gap:12px;justify-content:center;margin-top:16px;flex-wrap:wrap}
+.bigbtns button{min-width:104px;padding:12px 16px;border-radius:14px;border:0;font-weight:700;font-size:16px}
+.bigbtns .a{background:var(--purple);color:#fff}.bigbtns .b{background:var(--lav);color:var(--purple)}.bigbtns .s{background:#fff;color:var(--red);border:1px solid var(--line)}
+.item{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:10px}
+.item .q{border-left:3px solid var(--accent);padding:4px 10px;background:var(--lav2);border-radius:0 10px 10px 0;margin:8px 0;font-size:15px}
+.item .steps{font-size:12.5px;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.step{padding:2px 8px;border-radius:999px;background:#F2F1F4}.step.run{background:var(--lav);color:var(--purple)}.step.done{background:var(--green-bg);color:var(--green)}.step.err{background:var(--red-bg);color:var(--red)}
+@keyframes p2{50%{opacity:.35}}
+pre{background:#1D1729;color:#e9e3f7;border-radius:12px;padding:12px;overflow:auto;max-height:260px;font-size:12px}
+input[type=text]{flex:1;min-width:200px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;font:inherit}
+</style></head>
+<body>
+<nav class="top"><div class="logo">nolie · relógio simulado</div><div class="row"><span id="chips" class="row"></span><a class="btn ghost small" href="/painel" target="painel">Abrir painel</a></div></nav>
+<div class="wrap">
+  <section>
+    <div class="watch">
+      <div class="screen" id="screen"></div>
+      <button class="sidebtn" id="btnA" title="Botão A (tecla A ou Espaço)"></button>
+      <button class="sidebtn" id="btnB" title="Botão B (tecla B)"></button>
+    </div>
+    <div class="bigbtns"><button class="a" id="a2">A</button><button class="b" id="b2">B</button><button class="s" id="stop">Parar escuta</button></div>
+    <p class="small muted" style="text-align:center">Fora da escuta, <b>A</b> começa a ouvir. Ouvindo, cada frase completa (pausa de ~1,4 s) é enviada e analisada <b>à parte</b> enquanto o microfone segue aberto. Com um aviso na tela: <b>A</b> = Certo, <b>B</b> = Corrigir. <b>X</b>/<b>Esc</b> para parar.</p>
+    <div class="card" style="margin-top:14px">
+      <h3>Sem microfone? Digite a fala</h3>
+      <div class="row" style="margin-top:8px"><input type="text" id="txt" placeholder="Ex.: O remédio da pressão tá acabando."><button class="btn small" id="send">Enviar como fala</button></div>
+      <div class="row small" style="margin-top:8px;gap:6px">
+        <span class="muted">Exemplos:</span>
+        <a href="#" data-ex="O remédio da pressão tá acabando.">remédio acabando</a>·
+        <a href="#" data-ex="Esqueci de tomar o remédio da pressão.">esqueci a dose</a>·
+        <a href="#" data-ex="O doutor pediu exame de sangue.">exame</a>·
+        <a href="#" data-ex="Minha consulta ficou pra quinta às três.">consulta</a>·
+        <a href="#" data-ex="Eu esqueci de marcar meu médico.">marcar médico</a>·
+        <a href="#" data-ex="Tô com dor no joelho de novo.">dor</a>
+      </div>
+      <label class="small" style="display:block;margin-top:10px"><input type="checkbox" id="tts"> Falar a resposta em voz alta (ElevenLabs)</label>
+    </div>
+  </section>
+  <section>
+    <h2>Falas desta sessão <span class="small muted" style="font-weight:400">· cada uma é analisada à parte, pelo worker</span></h2>
+    <div id="notice"></div>
+    <div id="items"><div class="small muted" style="margin-top:10px">Nenhuma fala ainda. Aperte A e fale, ou digite uma fala.</div></div>
+    <details style="margin-top:12px"><summary class="small muted">Última resposta bruta da API</summary><pre id="raw">—</pre></details>
+  </section>
+</div>
+<p class="disclaimer">Dados sintéticos. Não substitui o 192.</p>
+<script>
+const ELDER='elder_jose', $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ENDPOINT_MS=1400, IDLE_STOP_MS=90000, MAX_SEG_MS=30000, MIN_SPEECH_MS=350, LEAD_SILENCE_MS=8000;
+let sess=null, items=[], seq=0, correctNext=null, errMsg='', sttMock=false, useChrome=false, live='';
+const L={price_quote:'preços e farmácias',whatsapp:'WhatsApp',todo:'tarefa',reminder:'lembrete',calendar:'agenda',google_calendar:'Google Agenda',message_doctor:'mensagem ao médico',checker_request:'conferência'};
+const FINAL=['done','failed','cancelled'];
+
+// ---------- tela do relogio ----------
+const clock=()=>new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+function screen(cls,left,big,sub,keys,mid=''){
+  const s=$('screen'); s.className='screen '+cls;
+  s.innerHTML=`<div class="top"><span>${left}</span><span>78%</span></div><div class="mid">${mid}<div class="big">${esc(big)}</div><div class="sub">${esc(sub)}</div></div><div class="keys"><span>${esc(keys[0]||'')}</span><span>${esc(keys[1]||'')}</span></div>`;
+}
+const lastResultItem=()=>{ for(let i=items.length-1;i>=0;i--) if(items[i].result) return items[i]; return null; };
+const openAck=()=>{ const it=lastResultItem(); return it&&!it.decided&&Date.now()<it.windowEnd?it:null; };
+const queued=()=>items.filter(i=>!i.result&&i.status!=='falhou').length;
+function renderScreen(){
+  const left=esc(clock())+(sess?` · <span class="dot-live"></span>ouvindo`:'');
+  if(errMsg&&!sess) return screen('urgent',left,'Sem escuta',errMsg,['A: tentar','']);
+  if(!sess) return screen('',left,'Fale comigo','Aperte A para o relógio ouvir',['A: ouvir','']);
+  const a=openAck();
+  if(a){ const r=a.result; const left_s=Math.max(0,Math.ceil((a.windowEnd-Date.now())/1000));
+    return screen(r.urgent?'urgent':r.needs_confirmation?'hold':'ok',left,r.ack.title,r.ack.subtitle+(queued()?` · ${queued()} na fila`:''),['A: Certo','B: Corrigir'],`<div class="ring">${left_s}</div>`); }
+  if(correctNext) return screen('hold',left,'Corrigindo','Fale a frase certa',['A: parar',''],'<div class="pulse"></div><div class="meter"><i id="lvl"></i></div>');
+  screen('rec',left,'Ouvindo…',live?'“'+live+'”':(queued()?`${queued()} fala(s) em análise`:'fale quando quiser'),['A: parar',''],'<div class="pulse"></div><div class="meter"><i id="lvl"></i></div>');
+}
+
+// ---------- lista de falas (cada uma passa por: ouviu -> analisou -> janela -> acoes) ----------
+function step(cls,txt){ return `<span class="step ${cls}">${txt}</span>`; }
+function renderItems(){
+  if(!items.length) return;
+  $('items').innerHTML=[...items].reverse().map(it=>{
+    const r=it.result, m=it.meta||{}, st=[];
+    if(it.status==='enviando') st.push(step('run','enviando…'));
+    else if(it.status==='falhou') st.push(step('err','falhou: '+esc(it.error||'')));
+    else{
+      st.push(step('done','✓ ouviu'+(m.stt_ms!=null?` (${esc(m.stt_provider||'')} ${m.stt_ms} ms)`:'')));
+      if(!r) st.push(step('run','analisando…'));
+      else{ const x=r.meta||{}; st.push(step('done','✓ analisou'+(x.extract_ms!=null?` (${x.engine==='llm'?'IA':'regras'} ${x.extract_ms} ms)`:'')));
+        const left=Math.ceil((it.windowEnd-Date.now())/1000);
+        if(it.decided) st.push(step('done',it.decided==='ok'?'✓ confirmada (A)':'✗ corrigida (B)'));
+        else if(left>0) st.push(step('run',`janela: ${left}s`)); else st.push(step('done','janela encerrada'));
+        for(const a of (r.actions||[])){ const s=(it.acts||{})[a.id]||a.status;
+          st.push(step(s==='done'?'done':s==='failed'?'err':s==='cancelled'?'':'run',`${L[a.kind]||a.kind}: ${s==='done'?'✓':s==='failed'?'✗':s==='cancelled'?'cancelado':s==='needs_confirmation'?'aguarda conferência':s==='running'?'executando…':'pendente'}`)); }
+        if(!(r.actions||[]).length&&r.events.length) st.push(step('done','só salvo (resumo da semana)')); }
+    }
+    const evs=(r?.events||[]).map(e=>`<span class="chip ${e.urgent?'red':e.confidence<.7?'amber':''}">${esc(e.type)} ${Math.round(e.confidence*100)}%</span>`).join(' ');
+    const open=r&&!it.decided&&Date.now()<it.windowEnd;
+    return `<div class="item"><div class="row" style="justify-content:space-between"><b>#${it.n}</b><span class="small muted">${esc(it.at)}</span></div>
+      <div class="q">${it.transcript?'“'+esc(it.transcript)+'”':'<span class="muted">transcrevendo…</span>'}</div>
+      <div class="steps">${st.join('')}</div>${r?`<div style="margin-top:8px"><b style="font-size:14px">${esc(r.ack.title)}</b> <span class="small muted">${esc(r.ack.subtitle)}</span><div class="row" style="margin-top:6px">${evs}</div></div>`:''}
+      ${open?`<div class="row" style="margin-top:8px"><button class="btn small" data-ok="${it.n}">Certo agora</button><button class="btn ghost small" data-bad="${it.n}">Corrigir</button></div>`:''}</div>`;
+  }).join('');
+  document.querySelectorAll('[data-ok]').forEach(b=>b.onclick=()=>decide(items.find(i=>i.n==b.dataset.ok),'ok'));
+  document.querySelectorAll('[data-bad]').forEach(b=>b.onclick=()=>decide(items.find(i=>i.n==b.dataset.bad),'bad'));
+}
+
+// ---------- envio e analise (a parte) ----------
+const pingPanel=()=>{ try{ parent!==window&&parent.postMessage('nolie-activity','*'); }catch{} };
+function addItem(){ pingPanel(); const it={n:++seq,at:clock(),status:'enviando',transcript:'',meta:null,result:null,windowEnd:0,decided:null,acts:{},error:''}; items.push(it); renderItems(); return it; }
+async function submit(it,fetchOpts,url){
+  try{
+    const r=await fetch(url,fetchOpts); const d=await r.json().catch(()=>({}));
+    $('raw').textContent=JSON.stringify(d,null,2);
+    if(!r.ok){ it.status='falhou'; it.error=(d.error||('HTTP '+r.status))+(d.detail?' ('+d.detail+')':''); renderItems(); return; }
+    it.status='enviada'; it.transcript=d.transcript||''; it.meta=d.meta||null; it.id=d.utterance_id; renderItems();
+    poll(it);
+  }catch(e){ it.status='falhou'; it.error='servidor fora do ar'; renderItems(); }
+}
+async function poll(it,tries=0){
+  try{
+    const u=await (await fetch('/v1/utterances/'+it.id)).json();
+    if(u.status==='done'){ it.result=u.result; it.windowEnd=Date.now()+(u.result.commit_in_seconds||10)*1000; pingPanel(); $('raw').textContent=JSON.stringify(u,null,2);
+      if(!u.result.events.length&&!u.transcript.trim()) it.decided='ok';
+      renderItems(); renderScreen(); speak(it); return; }
+    if(u.status==='failed'){ it.status='falhou'; it.error=u.error||'análise falhou'; renderItems(); return; }
+  }catch{}
+  if(tries<60) setTimeout(()=>poll(it,tries+1),400); else { it.status='falhou'; it.error='demorou demais'; renderItems(); }
+}
+function submitAudio(blob,startedAt){
+  // The audio is the request body (Content-Type: audio/*); the other fields travel in the query string.
+  const it=addItem();
+  const q=new URLSearchParams({elder_id:ELDER,source:'watch-sim',trigger:'button',recorded_at:new Date(startedAt).toISOString(),mode:'async'});
+  if(correctNext){ q.set('corrects_utterance_id',correctNext); correctNext=null; }
+  submit(it,{method:'POST',headers:{'content-type':blob.type||'audio/webm'},body:blob},'/v1/ingest/audio?'+q.toString());
+}
+function submitText(text,source='watch-sim'){
+  const it=addItem(); const body={elder_id:ELDER,source,text}; if(correctNext){ body.corrects_utterance_id=correctNext; correctNext=null; }
+  it.transcript=text; it.meta=null;
+  submit(it,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)},'/v1/ingest/text?mode=async');
+}
+// acoes: consulta o status uma vez por segundo enquanto houver algo nao finalizado
+setInterval(async()=>{
+  const pend=items.filter(i=>i.result&&(i.result.actions||[]).some(a=>!FINAL.includes((i.acts[a.id]||a.status))));
+  if(!pend.length||document.hidden) return;
+  const ids=pend.flatMap(i=>i.result.actions.filter(a=>!FINAL.includes(i.acts[a.id]||a.status)).map(a=>a.id)).slice(0,50);
+  try{ const acts=await (await fetch(`/v1/elders/${ELDER}/actions?ids=${ids.join(',')}`)).json(); const by=Object.fromEntries(acts.map(a=>[a.id,a.status]));
+    for(const it of pend) for(const a of it.result.actions) if(by[a.id]) it.acts[a.id]=by[a.id]; renderItems(); }catch{}
+},1000);
+setInterval(()=>{ renderScreen(); if(items.some(i=>i.result&&Date.now()<i.windowEnd+1200)) renderItems(); },250);
+
+// ---------- certo / corrigir ----------
+async function decide(it,what){
+  if(!it||!it.result||it.decided) return; it.decided=what==='ok'?'ok':'bad';
+  for(const e of it.result.events) await fetch(`/v1/events/${e.id}/${what==='ok'?'confirm':'reject'}`,{method:'POST'});
+  if(what!=='ok'){ correctNext=it.id; }
+  renderItems(); renderScreen();
+}
+async function speak(it){
+  if(!$('tts').checked||!it.result) return;
+  try{ const r=await fetch('/v1/tts',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:`${it.result.ack.title}. ${it.result.ack.subtitle}`})}); if(r.ok) new Audio(URL.createObjectURL(await r.blob())).play(); }catch{}
+}
+
+// ---------- microfone: sessao continua com corte por silencio ----------
+const FRIENDLY={'not-allowed':'Microfone bloqueado. Libere o microfone para este site.','service-not-allowed':'Microfone bloqueado. Libere o microfone para este site.',
+  'network':'Este navegador não tem o serviço de voz (erro de rede). Use o Chrome oficial, configure o Deepgram no .env, ou digite a fala.','audio-capture':'Nenhum microfone encontrado.'};
+async function openMic(){
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const ac=new AudioContext(); const an=ac.createAnalyser(); an.fftSize=1024; ac.createMediaStreamSource(stream).connect(an);
+  return {stream,ac,an,buf:new Float32Array(1024)};
+}
+async function startSession(){
+  errMsg=''; $('notice').innerHTML='';
+  let mic; try{ mic=await openMic(); }catch(e){ errMsg='Microfone bloqueado. Use o campo de texto.'; renderScreen(); return; }
+  const now=performance.now();
+  sess={mic,t0:now,lastSpeech:now,floor:[],seg:null,timer:null,chrome:null};
+  renderScreen();
+  if(useChrome) startChrome(); else { sess.seg=newSegment(); }
+  sess.timer=setInterval(tick,100);
+}
+function newSegment(){
+  const mic=sess.mic; const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+  const rec=new MediaRecorder(mic.stream,mime?{mimeType:mime}:{}); const chunks=[]; rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  rec.start(250); return {rec,chunks,mime:rec.mimeType,startedAt:Date.now(),t0:performance.now(),spoke:false,speechMs:0,silentSince:null};
+}
+function finalizeSegment(send){
+  const s=sess.seg; if(!s) return; sess.seg=sess.mic?newSegment():null;
+  s.rec.onstop=()=>{ if(send&&s.spoke&&s.speechMs>=MIN_SPEECH_MS) submitAudio(new Blob(s.chunks,{type:s.mime||'audio/webm'}),s.startedAt); };
+  try{ s.rec.stop(); }catch{}
+}
+function tick(){
+  if(!sess) return; const {mic}=sess; const now=performance.now();
+  mic.an.getFloatTimeDomainData(mic.buf); let sum=0; for(const v of mic.buf) sum+=v*v; const rms=Math.sqrt(sum/mic.buf.length);
+  const l=$('lvl'); if(l) l.style.width=Math.min(100,rms*700)+'%';
+  // limiar adaptativo: ruido de fundo medido nos primeiros 0,5 s (funciona com voz baixa)
+  if(now-sess.t0<500){ sess.floor.push(rms); return; }
+  const fl=[...sess.floor].sort((a,b)=>a-b)[Math.floor(sess.floor.length/2)]||0.005; const thr=Math.max(0.01,fl*3);
+  const speaking=rms>thr; if(speaking) sess.lastSpeech=now;
+  const s=sess.seg;
+  if(s){
+    if(speaking){ s.spoke=true; s.speechMs+=100; s.silentSince=null; }
+    else if(s.spoke){ s.silentSince??=now; if(now-s.silentSince>ENDPOINT_MS) finalizeSegment(true); }
+    else if(now-s.t0>LEAD_SILENCE_MS) finalizeSegment(false);   // so silencio: descarta e recomeca (nada e enviado)
+    if(sess.seg&&now-sess.seg.t0>MAX_SEG_MS) finalizeSegment(true);
+  }
+  if(now-sess.lastSpeech>IDLE_STOP_MS) stopSession('inatividade');
+}
+function stopSession(why){
+  if(!sess) return; const s=sess; sess=null; clearInterval(s.timer); live='';
+  try{ if(s.seg){ s.seg.rec.onstop=()=>{ if(s.seg.spoke&&s.seg.speechMs>=MIN_SPEECH_MS) submitAudio(new Blob(s.seg.chunks,{type:s.seg.mime||'audio/webm'}),s.seg.startedAt); }; s.seg.rec.stop(); } }catch{}
+  try{ s.chrome&&s.chrome.stop(); }catch{}
+  try{ s.mic.stream.getTracks().forEach(t=>t.stop()); s.mic.ac.close(); }catch{}
+  if(why==='inatividade') $('notice').innerHTML='<div class="card" style="background:var(--lav2)">Escuta encerrada por inatividade (90 s sem fala).</div>';
+  renderScreen();
+}
+
+// ---------- voz do navegador (so quando a API esta sem transcricao real): reconhecimento continuo ----------
+function startChrome(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition; let restarts=0;
+  const spawn=()=>{ if(!sess) return; const r=new SR(); r.lang='pt-BR'; r.continuous=true; r.interimResults=true; sess.chrome=r;
+    r.onresult=ev=>{ let it=''; for(let i=ev.resultIndex;i<ev.results.length;i++){ const t=ev.results[i][0].transcript.trim(); if(ev.results[i].isFinal){ if(t) submitText(t,'watch-sim-chrome'); live=''; } else it+=t+' '; } if(it) live=it.trim(); };
+    r.onerror=ev=>{ if(FRIENDLY[ev.error]){ errMsg=FRIENDLY[ev.error]; $('notice').innerHTML='<div class="card" style="background:var(--amber-bg)">'+esc(errMsg)+'</div>'; stopSession(); } };
+    r.onend=()=>{ if(sess&&restarts<200){ restarts++; setTimeout(spawn,150); } };
+    try{ r.start(); }catch{} };
+  spawn();
+}
+
+// ---------- botoes ----------
+function pressA(){
+  if(!sess) return startSession();
+  const a=openAck(); if(a) return decide(a,'ok');
+  stopSession('botão A');
+}
+function pressB(){ const a=openAck(); if(a) decide(a,'bad'); }
+$('btnA').onclick=$('a2').onclick=pressA; $('btnB').onclick=$('b2').onclick=pressB; $('stop').onclick=()=>stopSession('botão');
+addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT')return;
+  if(e.key==='a'||e.key==='A'||e.code==='Space'){e.preventDefault();pressA();} else if(e.key==='b'||e.key==='B')pressB(); else if(e.key==='x'||e.key==='X'||e.key==='Escape')stopSession('tecla'); });
+$('send').onclick=()=>{ const v=$('txt').value.trim(); if(v){ submitText(v); $('txt').value=''; } };
+$('txt').addEventListener('keydown',e=>{ if(e.key==='Enter') $('send').click(); });
+document.querySelectorAll('[data-ex]').forEach(a=>a.onclick=e=>{ e.preventDefault(); submitText(a.dataset.ex); });
+
+fetch('/health').then(r=>r.json()).then(h=>{ sttMock=h.stt==='mock';
+  const c=(k,v,ok)=>`<span class="chip ${ok?'green':'amber'}">${k}: ${v}</span>`;
+  $('chips').innerHTML=[c('voz→texto',h.stt,!sttMock),c('IA',h.extractor,h.extractor==='llm'),c('worker',h.worker,true),c('preços',h.prices,h.prices!=='demo')].join('');
+  const SRok=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+  if(sttMock&&SRok){ useChrome=true; $('notice').innerHTML='<div class="card" style="background:var(--amber-bg)"><b>Voz pelo navegador.</b> A API está sem chave de transcrição: o Chrome reconhece a fala (e envia o áudio ao Google). Só a sua voz e dados sintéticos. Com a chave do Deepgram no .env o áudio vai direto para a API.</div>'; }
+  else if(sttMock) $('notice').innerHTML='<div class="card" style="background:var(--amber-bg)"><b>Transcrição em modo simulado.</b> Sem chave de voz e sem reconhecimento de voz neste navegador: use o campo "Digite a fala".</div>';
+}).catch(()=>{});
+setInterval(()=>{ if(!sess) renderScreen(); },15000);
+renderScreen();
+</script></body></html>

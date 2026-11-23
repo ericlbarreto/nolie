@@ -1,0 +1,347 @@
+import mongoose from "mongoose";
+import { MongoMemoryServer } from "mongodb-memory-server";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import WebSocket from "ws";
+import { buildApp } from "../../src/app.js";
+import { loadConfig } from "../../src/config.js";
+import { DEMO_CAREGIVERS, DEMO_PERSON_ID, seedDemoData } from "../../src/db/seed.js";
+import { InMemoryRepository } from "../../src/db/memory.js";
+import { runDueActions } from "../../src/voice/engine.js";
+import type { GoogleCalendar } from "../../src/voice/google.js";
+import { demoPharmacies, demoPrices, type Notifier } from "../../src/voice/providers.js";
+import { RUN, suite } from "./harness.js";
+
+/**
+ * The module inside the real API: people and caregivers come from the incident Repository, the web app reads
+ * the messages, tasks and insights, and `/ws/dashboard` pushes `voice_updated`.
+ */
+let mongod: MongoMemoryServer | undefined;
+beforeAll(async () => { if (RUN) mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 90_000 } }); }, 180_000);
+afterAll(async () => { await mongoose.disconnect(); await mongod?.stop(); });
+
+const PERSON = DEMO_PERSON_ID;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function boot(extra: { demoToken?: string; env?: Record<string, string>; google?: GoogleCalendar } = {}) {
+  await mongoose.disconnect();
+  await mongoose.connect(mongod!.getUri(`t_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true });
+  const repository = new InMemoryRepository();
+  await seedDemoData(repository);
+  let clock = new Date("2026-11-15T17:00:00Z"); // Sunday 14:00 in São Paulo
+  const sent: Array<{ to: string; text: string }> = [];
+  const notifier: Notifier = { async send(to, text) { sent.push({ to: to.name, text }); return { ok: true, id: "t" }; } };
+  const config = loadConfig({ OSM: "0", COMMIT_WINDOW_S: "10", ...(extra.env ?? {}) } as NodeJS.ProcessEnv);
+  const app = await buildApp({
+    repository, clock: () => clock, demoToken: extra.demoToken, webOrigin: "http://localhost:5173",
+    voice: { config: config.voice, db: mongoose.connection.db!, demoPersonId: PERSON, overrides: { notifier, prices: demoPrices(() => clock), pharmacies: demoPharmacies, extractFn: null, planner: undefined, ...(extra.google ? { google: extra.google } : {}) } },
+  });
+  const voice = app.voice!;
+  const say = async (text: string) => (await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", headers: extra.demoToken ? { authorization: `Bearer ${extra.demoToken}` } : {}, payload: { elder_id: PERSON, text } })).json();
+  const get = async (url: string) => (await app.inject({ method: "GET", url })).json();
+  return { app, voice, sent, say, get, adv: (s: number) => { clock = new Date(clock.getTime() + s * 1000); }, repository };
+}
+
+suite("o modulo dentro da API do Nolie", () => {
+  it("sobe junto: a pessoa e os cuidadores vem do Repository; so quem aceitou WhatsApp recebe mensagem", async () => {
+    const { app, voice, sent, say, adv } = await boot();
+    const elder = await voice.store.getElder(PERSON);
+    expect(elder).toMatchObject({ id: PERSON, name: "Seu José", city: "São Paulo" }); // endereço de demonstração semeado
+    expect((await voice.store.checkersOf(PERSON)).map((c) => c.name)).toEqual(["Maria", "Ana"]); // Pedro só aceitou ligação
+    expect((await voice.store.contactsOf(PERSON)).map((c) => c.name)).toEqual(["Maria", "Ana"]);
+
+    const r = await say("O remédio da pressão tá acabando.");
+    expect(r.events[0].type).toBe("medication_out");
+    expect(r.ack.title).toBe("Anotei: remédio da pressão acabou"); // remédio de demonstração semeado
+    adv(11); await runDueActions(voice.deps);
+    expect(sent.map((s) => s.to)).toEqual(["Maria", "Ana"]);
+    await app.close();
+  });
+
+  it("recados: frase literal, categoria da tela e o que o agente fez", async () => {
+    const { app, say, get, adv, voice } = await boot();
+    await say("O remédio da pressão tá acabando.");
+    adv(1);
+    await say("Tô com dor no joelho.");
+    let m = await get(`/api/persons/${PERSON}/messages?range=day`);
+    expect(m.items.map((i: any) => [i.category, i.quote])).toEqual([["Saúde", "Tô com dor no joelho."], ["Remédio", "O remédio da pressão tá acabando."]]);
+    expect(m.items[1]).toMatchObject({ status: "working", task_id: null });
+    adv(11); await runDueActions(voice.deps);
+    m = await get(`/api/persons/${PERSON}/messages?range=day`);
+    const remedio = m.items.find((i: any) => i.category === "Remédio");
+    expect(remedio).toMatchObject({ status: "done", urgent: false });
+    expect(remedio.action).toBe("Agente buscou preços e farmácias perto, criou uma tarefa, avisou a família.");
+    expect(remedio.task_id).toMatch(/^todo_/);
+    expect((await get(`/api/persons/${PERSON}/messages?range=week`)).items).toHaveLength(2);
+    expect((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/messages?range=ano` })).statusCode).toBe(400);
+    expect((await app.inject({ method: "GET", url: "/api/persons/ninguem/messages" })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("preços: o recado e a tarefa trazem as ofertas com a ORIGEM e a hora (aqui, exemplo gravado, rotulado como tal)", async () => {
+    const { app, say, get, adv, voice } = await boot();
+    await say("O remédio da pressão tá acabando.");
+    adv(11); await runDueActions(voice.deps);
+    const task = (await get(`/api/persons/${PERSON}/tasks`)).items[0];
+    expect(task.prices).toMatchObject({ source: "demo_recorded", pharmacies_source: "demo_recorded" });
+    expect(task.prices.found_at).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect(task.prices.offers.length).toBeGreaterThan(0);
+    expect(task.prices.offers[0]).toEqual({ store: expect.any(String), price_brl: expect.any(Number), url: expect.stringMatching(/^https?:\/\//) });
+    expect(task.prices.pharmacies.length).toBeLessThanOrEqual(3);
+    const msg = (await get(`/api/persons/${PERSON}/messages`)).items[0];
+    expect(msg.prices.offers).toEqual(task.prices.offers); // the message proves what the task shows
+    expect(msg.google_event).toBeNull();
+    await app.close();
+  });
+
+  it("consulta: com o Google Agenda configurado o recado traz o link do evento e o .ics; so titulo e horario vao ao Google", async () => {
+    const created: Array<{ calendarId: string; summary: string; startIso: string; description?: string }> = [];
+    const google: GoogleCalendar = {
+      async createEvent(e) { created.push(e); return { id: "ev1", htmlLink: "https://calendar.google.com/event?eid=ev1" }; },
+      async deleteEvent() {}, async getCalendar() { return { summary: "Nolie" }; },
+    };
+    const { app, say, get, adv, voice } = await boot({ env: { GOOGLE_CALENDAR_ID: "familia@group.calendar.google.com" }, google });
+    await say("Tô com dor no joelho e minha consulta ficou pra sexta às quatro.");
+    adv(11); await runDueActions(voice.deps);
+    const consulta = (await get(`/api/persons/${PERSON}/messages`)).items.find((i: any) => i.category === "Consulta");
+    expect(consulta.google_event).toEqual({ link: "https://calendar.google.com/event?eid=ev1" });
+    expect(consulta.agenda).toMatchObject({ label: expect.stringMatching(/Sex 16h/), ics: expect.stringMatching(/^\/api\/voice\/v1\/appointments\/appt_.+\.ics$/) });
+    expect(consulta.action).toContain("criou o evento no Google Agenda");
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ calendarId: "familia@group.calendar.google.com", summary: "Consulta - Seu José", startIso: "2026-11-20T16:00:00-03:00" });
+    expect(JSON.stringify(created[0])).not.toMatch(/dor|joelho/i); // nothing about health goes to Google
+    expect((await app.inject({ method: "GET", url: consulta.agenda.ics })).headers["content-type"]).toContain("text/calendar");
+    await app.close();
+  });
+
+  it("perfil do cuidador: le e edita nome, e-mail, telefone e relacao; nome e telefone valem tambem para quem avisa a familia", async () => {
+    const { app, get, repository, voice } = await boot();
+    const url = `/api/persons/${PERSON}/caregivers/${DEMO_CAREGIVERS.maria}/profile`;
+    const before = await get(url);
+    expect(before).toMatchObject({ caregiver_id: DEMO_CAREGIVERS.maria, name: "Maria", email: null, label: "filha", relation: "Filha do Seu José", person: { id: PERSON, name: "Seu José" } });
+
+    const put = (body: object) => app.inject({ method: "PUT", url, payload: body });
+    const r = (await put({ name: "  Maria Souza ", email: "maria@example.com", phone: "+55 81 99999-0001", label: "neta" })).json();
+    expect(r.ok).toBe(true);
+    expect(r.profile).toMatchObject({ name: "Maria Souza", email: "maria@example.com", phone: "+55 81 99999-0001", label: "neta", relation: "Neta do Seu José" });
+    expect(await get(url)).toMatchObject({ name: "Maria Souza", email: "maria@example.com" });
+    // the incident side (who is alerted on a fall) sees the same name and phone: one source of truth
+    expect(await repository.getCaregiver(DEMO_CAREGIVERS.maria)).toMatchObject({ name: "Maria Souza", phone: "+55 81 99999-0001" });
+    expect((await voice.store.checkersOf(PERSON))[0]).toMatchObject({ name: "Maria Souza", phone: "+55 81 99999-0001" });
+    expect((await get(`/api/persons/${PERSON}/members`)).items.map((m: any) => m.name)).toContain("Maria Souza");
+
+    // a partial edit keeps the rest; an empty e-mail removes it
+    expect((await put({ email: "" })).json().profile).toMatchObject({ name: "Maria Souza", email: null });
+    // bad input is refused and nothing changes
+    for (const bad of [{ name: "" }, { email: "nao-e-email" }, { phone: "abc" }, { phone: "1" }, { role: "owner" }]) expect((await put(bad)).statusCode).toBe(400);
+    expect((await get(url)).name).toBe("Maria Souza");
+    // another person's caregiver is not editable through this person
+    expect((await app.inject({ method: "PUT", url: `/api/persons/${PERSON}/caregivers/cg_inventado/profile`, payload: { name: "X" } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/caregivers/cg_inventado/profile` })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("exame com dia e hora tambem vai ao Google Agenda: so 'Exame - <nome>' e o horario, sem o tipo do exame", async () => {
+    const created: Array<{ calendarId: string; summary: string; startIso: string; description?: string }> = [];
+    const google: GoogleCalendar = {
+      async createEvent(e) { created.push(e); return { id: "ev9", htmlLink: "https://calendar.google.com/event?eid=ev9" }; },
+      async deleteEvent() {}, async getCalendar() { return { summary: "Nolie" }; },
+    };
+    const { app, say, get, adv, voice } = await boot({ env: { GOOGLE_CALENDAR_ID: "familia@group.calendar.google.com" }, google });
+    await say("Eu preciso marcar um exame de sangue amanhã às nove horas.");
+    adv(11); await runDueActions(voice.deps);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ summary: "Exame - Seu José", startIso: "2026-11-16T09:00:00-03:00" });
+    expect(JSON.stringify(created[0])).not.toMatch(/sangue/i); // the kind of exam is health data: it stays out of Google
+    const msg = (await get(`/api/persons/${PERSON}/messages`)).items[0];
+    expect(msg.google_event).toEqual({ link: "https://calendar.google.com/event?eid=ev9" });
+    expect(msg.agenda).toMatchObject({ ics: expect.stringMatching(/\.ics$/) });
+    expect(msg.action).toContain("criou o evento no Google Agenda");
+    await app.close();
+  });
+
+  it("home: os 3 mais importantes (emergencia, depois o que espera um cuidador, depois o mais novo); o total e as contagens vem inteiros", async () => {
+    const { app, say, get, adv } = await boot();
+    await say("Tô com dor no joelho."); adv(1);
+    await say("Faltou o remédio."); adv(1);          // ambiguous: held, a caregiver must say which one
+    await say("Socorro, caí no banheiro."); adv(1);  // emergency
+    await say("Tô meio tonto hoje."); adv(1);
+    await say("Tô com tosse.");
+    const m = await get(`/api/persons/${PERSON}/messages?sort=importance&limit=3`);
+    expect(m.items.map((i: any) => [i.importance.level, i.quote])).toEqual([
+      [3, "Socorro, caí no banheiro."], [2, "Faltou o remédio."], [0, "Tô com tosse."],   // then the newest ordinary one
+    ]);
+    expect(m.items[0]).toMatchObject({ urgent: true, importance: { level: 3, label: "emergência" } });
+    expect(m.items[1]).toMatchObject({ needs_caregiver: true, status: "waiting", importance: { level: 2, label: "precisa de um cuidador" } });
+    expect(m).toMatchObject({ sort: "importance", total: 5, counts: { needs_caregiver: 1, urgent: 1 } }); // the page behind "ver todos" knows the full count
+    // the plain list is newest first and is not cut
+    const all = await get(`/api/persons/${PERSON}/messages?range=week`);
+    expect(all.items.map((i: any) => i.quote)[0]).toBe("Tô com tosse.");
+    expect(all.items).toHaveLength(5);
+    expect((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/messages?limit=0` })).statusCode).toBe(400);
+    expect((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/messages?sort=aleatorio` })).statusCode).toBe(400);
+    await app.close();
+  });
+
+  it("tarefas: 'Precisa de alguem' mostra primeiro as sem dono, depois as perguntadas no grupo, depois as de alguem; as feitas saem de 'open'", async () => {
+    const { app, say, get, adv, voice } = await boot();
+    for (const t of ["O remédio da pressão tá acabando.", "O remédio da diabetes tá acabando.", "O doutor pediu exame de sangue."]) { await say(t); adv(1); }
+    adv(11); await runDueActions(voice.deps);
+    const ids = (await get(`/api/persons/${PERSON}/tasks`)).items.map((t: any) => t.id); // newest first
+    expect(ids).toHaveLength(3);
+    const post = (id: string, action: string, body: object = {}) => app.inject({ method: "POST", url: `/api/persons/${PERSON}/tasks/${id}/${action}`, payload: body });
+    await post(ids[2], "claim", { caregiver_id: DEMO_CAREGIVERS.maria }); // the oldest: someone has it
+    await post(ids[1], "ask-group");                                       // the middle: asked in the group
+    // ids[0] stays with nobody
+    const top = await get(`/api/persons/${PERSON}/tasks?sort=importance&limit=2`);
+    expect(top.items.map((t: any) => t.importance.level)).toEqual([3, 2]);
+    expect(top.items[0].id).toBe(ids[0]);
+    expect(top).toMatchObject({ total: 3, counts: { open: 3, nobody: 1, in_group: 1, in_progress: 1, done: 0 } });
+    await post(ids[2], "done", { caregiver_id: DEMO_CAREGIVERS.maria });
+    const open = await get(`/api/persons/${PERSON}/tasks?status=open&sort=importance`);
+    expect(open.items.map((t: any) => t.id)).toEqual([ids[0], ids[1]]);
+    expect(open).toMatchObject({ total: 2, counts: { open: 2, done: 1 } });
+    const done = await get(`/api/persons/${PERSON}/tasks?status=done`);
+    expect(done.items.map((t: any) => [t.id, t.importance.level])).toEqual([[ids[2], 0]]);
+    await app.close();
+  });
+
+  it("detalhe: a fala, o que foi entendido, o plano com o motivo de cada passo e o que cada um fez", async () => {
+    const { app, say, get, adv, voice } = await boot();
+    await say("O remédio da pressão tá acabando.");
+    adv(11); await runDueActions(voice.deps);
+    const list = (await get(`/api/persons/${PERSON}/messages`)).items;
+    const d = await get(`/api/persons/${PERSON}/messages/${list[0].id}`);
+    expect(d).toMatchObject({ id: list[0].id, quote: "O remédio da pressão tá acabando.", transcript: "O remédio da pressão tá acabando.", type: "medication_out", held: false, status: "done" });
+    expect(d.understood.medication).toMatchObject({ name: "Losartana", dose: "50 mg", alias: "o da pressão" });
+    expect(d.plan.source).toBe("rules");
+    expect(d.plan.steps.map((s: any) => [s.kind, s.status])).toEqual([["price_quote", "done"], ["todo", "done"], ["whatsapp", "done"]]);
+    expect(d.plan.steps[0]).toMatchObject({ label: "Buscar preços e farmácias perto", reason: expect.any(String), summary: expect.stringContaining("ofertas") });
+    expect(d.plan.steps[1].summary).toBe("Comprar remédio da pressão (Losartana 50 mg)");
+    expect(d.plan.steps[2].summary).toBe("Para Maria, Ana");
+    expect(d.prices.offers.length).toBeGreaterThan(0);
+    expect(JSON.stringify(d)).not.toMatch(/check_token|chk_/); // the one-time link is never in a detail
+    // the task has its own page, with the message it came from
+    const task = (await get(`/api/persons/${PERSON}/tasks`)).items[0];
+    expect(task.event_id).toBe(d.id);
+    const t = await get(`/api/persons/${PERSON}/tasks/${task.id}`);
+    expect(t).toMatchObject({ id: task.id, title: task.title, importance: { level: 3 } });
+    expect(t.source).toMatchObject({ id: d.id, plan: { steps: expect.any(Array) } });
+    // unknown ids, or ones of another person, are 404
+    expect((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/messages/evt_nao_existe` })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/tasks/todo_nao_existe` })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("detalhe de falha: o passo que falhou mostra o motivo em portugues, e os outros seguem", async () => {
+    const google: GoogleCalendar = {
+      async createEvent() { const e = new Error("boom") as Error & { code?: string }; throw e; },
+      async deleteEvent() {}, async getCalendar() { return { summary: "Nolie" }; },
+    };
+    const { app, say, get, adv, voice } = await boot({ env: { GOOGLE_CALENDAR_ID: "familia@group.calendar.google.com" }, google });
+    await say("Minha consulta ficou pra sexta às quatro.");
+    adv(11); await runDueActions(voice.deps);
+    const id = (await get(`/api/persons/${PERSON}/messages`)).items[0].id;
+    const d = await get(`/api/persons/${PERSON}/messages/${id}`);
+    const g = d.plan.steps.find((s: any) => s.kind === "google_calendar");
+    expect(g).toMatchObject({ status: "failed", error: "boom" });
+    expect(d.status).toBe("failed");
+    expect(d.importance).toMatchObject({ level: 2 });
+    expect(d.plan.steps.find((s: any) => s.kind === "calendar").status).toBe("done");
+    await app.close();
+  });
+
+  it("emergencia aparece como recado e nao dispara acao", async () => {
+    const { app, say, get } = await boot();
+    await say("Socorro, caí no banheiro.");
+    const m = await get(`/api/persons/${PERSON}/messages`);
+    expect(m.items[0]).toMatchObject({ urgent: true, category: "Saúde", status: "recorded", action: "Emergência registrada. Nenhuma ação automática." });
+    expect(m.items[0].steps).toEqual([]);
+    await app.close();
+  });
+
+  it("tarefas: com a farmacia, e 'Eu cuido', 'Pedir para alguem', 'Perguntar no grupo', 'Marcar como feito'", async () => {
+    const { app, say, get, adv, voice } = await boot();
+    await say("O remédio da pressão tá acabando.");
+    adv(11); await runDueActions(voice.deps);
+    const t = (await get(`/api/persons/${PERSON}/tasks`)).items;
+    expect(t).toHaveLength(1);
+    expect(t[0]).toMatchObject({ category: "Remédio", title: "Comprar remédio da pressão (Losartana 50 mg)", quote: "O remédio da pressão tá acabando.", owner: { kind: "none" }, done: null });
+    expect(t[0].place).toMatchObject({ name: expect.any(String), distance: expect.stringMatching(/ m$|km$/) });
+    const id = t[0].id;
+    const post = (action: string, body: object = {}) => app.inject({ method: "POST", url: `/api/persons/${PERSON}/tasks/${id}/${action}`, payload: body });
+
+    const claimed = (await post("claim", { caregiver_id: DEMO_CAREGIVERS.maria })).json();
+    expect(claimed.task.owner).toMatchObject({ kind: "person", caregiver_id: DEMO_CAREGIVERS.maria, name: "Maria", via: "panel" });
+    expect((await post("assign", { caregiver_id: DEMO_CAREGIVERS.pedro })).json().task.owner).toMatchObject({ name: "Pedro", via: "assigned" });
+    const members = await get(`/api/persons/${PERSON}/members`);
+    expect(members.items.find((m: any) => m.name === "Pedro").open_tasks).toEqual([{ id, title: "Comprar remédio da pressão (Losartana 50 mg)" }]);
+    expect(members.items.map((m: any) => m.name).sort()).toEqual(["Ana", "Maria", "Pedro"]); // quem cuida do quê lista todos, mesmo sem WhatsApp
+    expect((await post("ask-group")).json().task.owner.kind).toBe("group");
+    expect((await get(`/api/persons/${PERSON}/members`)).asked_in_group).toBe(1);
+
+    expect((await post("claim", { caregiver_id: "cg_inventado" })).statusCode).toBe(400);
+    expect((await post("claim", {})).statusCode).toBe(400);
+    const done = (await post("done", { caregiver_id: DEMO_CAREGIVERS.maria })).json();
+    expect(done.task.done).toMatchObject({ by: DEMO_CAREGIVERS.maria, name: "Maria" });
+    expect((await post("claim", { caregiver_id: DEMO_CAREGIVERS.ana })).statusCode).toBe(409); // já feita
+    expect((await app.inject({ method: "POST", url: `/api/persons/${PERSON}/tasks/todo_nao_existe/done`, payload: { caregiver_id: DEMO_CAREGIVERS.maria } })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("insights da semana: so contagens do que ele disse", async () => {
+    const { app, say, get } = await boot();
+    await say("Tô meio tonto hoje.");
+    await say("Tô com dor no joelho.");
+    await say("O remédio da pressão tá acabando.");
+    const i = await get(`/api/persons/${PERSON}/insights`);
+    expect(i.total).toBe(3);
+    expect(i.highlights.map((h: any) => `${h.kind}:${h.label}:${h.count}`).sort()).toEqual(["medication_out:remédio acabando:1", "pain:joelho:1", "symptom:tontura:1"]);
+    expect(i.text).not.toMatch(/causa|diagn|prováv/i);
+    await app.close();
+  });
+
+  it("ao vivo: /ws/dashboard recebe voice_updated (uma vez por rajada) quando algo muda", async () => {
+    const { app, say } = await boot();
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const address = app.server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const ws = await new Promise<WebSocket>((resolve, reject) => { const w = new WebSocket(`ws://127.0.0.1:${address.port}/ws/dashboard`); w.once("open", () => resolve(w)); w.once("error", reject); });
+    const got: Array<{ source: string; event: { type: string; person_id?: string } }> = [];
+    ws.on("message", (d) => got.push(JSON.parse(d.toString())));
+    await sleep(50);
+    await Promise.all([say("Tô com dor no joelho."), say("Tô meio tonto hoje.")]);
+    await sleep(700);
+    const live = got.filter((g) => g.event.type === "voice_updated");
+    expect(live.length).toBeGreaterThanOrEqual(1);
+    expect(live[0]).toMatchObject({ source: "system", event: { type: "voice_updated", person_id: PERSON } });
+    ws.close();
+    await app.close();
+  });
+
+  it("DEMO_TOKEN protege as rotas do front; link do cuidador e retorno do Google ficam publicos", async () => {
+    const { app, get } = await boot({ demoToken: "segredo-demo" });
+    for (const url of [`/api/persons/${PERSON}/messages`, `/api/persons/${PERSON}/tasks`, `/api/persons/${PERSON}/insights`, `/api/persons/${PERSON}/members`, `/api/persons/${PERSON}/caregivers/${DEMO_CAREGIVERS.maria}/profile`, "/api/voice/v1/elders/" + PERSON + "/events"]) {
+      expect((await app.inject({ method: "GET", url })).statusCode).toBe(401);
+      expect((await app.inject({ method: "GET", url, headers: { authorization: "Bearer segredo-demo" } })).statusCode).toBe(200);
+    }
+    expect((await app.inject({ method: "GET", url: "/api/voice/c/chk_x" })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: "/api/voice/health" })).statusCode).toBe(200);
+    void get;
+    await app.close();
+  });
+
+  it("CORS: o app web (5173) pode chamar GET, POST, PUT e DELETE; outra origem nao", async () => {
+    const { app } = await boot();
+    const pre = (origin: string, method: string) => app.inject({ method: "OPTIONS", url: `/api/persons/${PERSON}/tasks`, headers: { origin, "access-control-request-method": method, "access-control-request-headers": "content-type,authorization" } });
+    for (const m of ["GET", "POST", "PUT", "DELETE"]) expect((await pre("http://localhost:5173", m)).headers["access-control-allow-methods"]).toContain(m);
+    expect((await pre("http://evil.test", "POST")).headers["access-control-allow-origin"]).not.toBe("http://evil.test"); // the browser blocks it: the allowed origin is the web app only
+    await app.close();
+  });
+
+  it("sem o modulo (sem MONGODB_URI) a API sobe igual e as rotas de escuta nao existem", async () => {
+    const app = await buildApp({ repository: new InMemoryRepository() });
+    expect((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/messages` })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: "/health" })).json()).toEqual({ status: "ok" });
+    await app.close();
+  });
+});

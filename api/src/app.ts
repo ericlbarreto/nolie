@@ -27,6 +27,7 @@ import type { Notifier } from "./notifications/notifier.js";
 import { registerDeviceWs } from "./ws/device.js";
 import { registerDashboardWs } from "./ws/dashboard.js";
 import { registerPhoneWs } from "./ws/phone.js";
+import { registerVoice, type VoiceHandle, type VoiceOptions } from "./voice/index.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -34,6 +35,8 @@ declare module "fastify" {
     incidents: IncidentService;
     conductor: EscalationConductor;
     commands: CommandBus;
+    /** The active-listening module, when it is on. */
+    voice?: VoiceHandle;
   }
 }
 
@@ -66,6 +69,8 @@ export interface AppOptions {
   notifier?: Notifier;
   /** Secret for the internal notification routes. */
   internalToken?: string;
+  /** Active listening (`src/voice`): what it needs from the server. Leave out to run without it. */
+  voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock">;
 }
 
 /** Builds the server without starting it (tests start it on a free port). */
@@ -115,7 +120,8 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   });
   if (options.startConductor) conductor.start();
 
-  await app.register(cors, { origin: options.webOrigin ?? "http://localhost:3000" });
+  // PUT and DELETE are listed because the web app uses them (the default allows only GET, HEAD and POST).
+  await app.register(cors, { origin: options.webOrigin ?? "http://localhost:3000", methods: ["GET", "HEAD", "POST", "PUT", "DELETE"] });
   // Reject oversized messages (docs/19-api-design.md, security).
   await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
 
@@ -132,6 +138,12 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   if (options.devEndpoints) registerDevRoutes(app, conductor, incidents, commands);
   if (options.webhooks) registerWebhookRoutes(app, conductor, incidents, options.webhooks);
   if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
+
+  if (options.voice) {
+    const voice = await registerVoice(app, { ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken: options.demoToken, clock: options.clock });
+    app.decorate("voice", voice);
+    app.addHook("onClose", async () => voice.stop());
+  }
 
   return app;
 }

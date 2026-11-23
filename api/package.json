@@ -8,6 +8,7 @@
     "start": "tsx src/server.ts",
     "seed": "tsx src/scripts/seed.ts",
     "fake": "tsx tools/fake-wristband.ts",
+    "fake-listener": "tsx tools/fake-listener.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
