@@ -1,8 +1,12 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
+import { apiPostCoded, CAREGIVER_ID, PERSON_ID } from "../../lib/api";
 import { dizzinessByDay } from "./data";
-import { liveEnabled, useLiveInsights, type ApiInsights } from "./live";
+import { appointmentOffer, liveEnabled, useLiveInsights, type ApiInsights } from "./live";
+import { failureMessage } from "./notice";
+import { useAgenteUi } from "./provider";
 import { personById, useAgente } from "./state";
 import { DarkButton, DrawnCheck, LineButton } from "./ui";
 
@@ -85,6 +89,7 @@ function LiveInsights({ data, onSeeRecados }: { data: ApiInsights; onSeeRecados:
               <p className="text-sm leading-[23px] text-ink-muted">{daysSentence(data.counts.by_day, main.kind, data.to)}</p>
               <div className="flex flex-wrap gap-2 pt-[6px]">
                 <LineButton onClick={onSeeRecados}>Ver recados</LineButton>
+                <AppointmentNote data={data} main={main} />
               </div>
             </div>
             <WeekChart byDay={data.counts.by_day} kind={main.kind} today={data.to} legend={legend} />
@@ -132,6 +137,35 @@ function LiveInsights({ data, onSeeRecados }: { data: ApiInsights; onSeeRecados:
       )}
     </InsightsFrame>
   );
+}
+
+/** "Levar para a consulta de quinta, 15h": notes the main insight for the next appointment (one note per insight). */
+function AppointmentNote({ data, main }: { data: ApiInsights; main: Highlight }) {
+  const qc = useQueryClient();
+  const { notify } = useAgenteUi();
+  const [busy, setBusy] = useState(false);
+  const offer = appointmentOffer(data.next_appointment, main.label);
+  if (offer.kind === "none") return null;
+  if (offer.kind === "noted")
+    return (
+      <p className="flex items-center gap-2 px-1 text-[14px] leading-5 font-medium text-resolved">
+        <DrawnCheck />
+        Anotado para a consulta de {offer.label}
+      </p>
+    );
+  async function add() {
+    if (offer.kind !== "add") return;
+    setBusy(true);
+    try {
+      await apiPostCoded(`/api/persons/${PERSON_ID}/appointments/${encodeURIComponent(offer.appointmentId)}/notes`, { caregiver_id: CAREGIVER_ID, label: main.label, text: highlightTitle(main) });
+    } catch (e) {
+      notify(failureMessage(e));
+    } finally {
+      setBusy(false);
+      void qc.invalidateQueries({ queryKey: ["voice"] });
+    }
+  }
+  return <DarkButton disabled={busy} className="disabled:opacity-50" onClick={() => void add()}>Levar para a consulta de {offer.label}</DarkButton>;
 }
 
 function WeekChart({ byDay, kind, today, legend }: { byDay: ApiInsights["counts"]["by_day"]; kind: string; today: string; legend: string }) {

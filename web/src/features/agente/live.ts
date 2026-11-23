@@ -135,6 +135,14 @@ export interface ApiInsights {
   counts: { by_type: Record<string, number>; symptoms: Record<string, number>; pain_by_body_part: Record<string, number>; by_day: Record<string, Record<string, number>> };
   highlights: Array<{ kind: "symptom" | "pain" | "medication_out" | "medication_missed" | "appointment"; label: string; count: number }>;
   total: number;
+  /** The next appointment on record, with the labels of the insights already noted for it. `place` is always null for now. */
+  next_appointment: null | { id: string; starts_at: string; label: string; place: string | null; noted: string[] };
+}
+
+/** What the insight card offers for the next appointment: nothing, the button, or the "already noted" line. */
+export function appointmentOffer(next: ApiInsights["next_appointment"] | undefined, mainLabel: string | undefined): { kind: "none" } | { kind: "add"; label: string; appointmentId: string } | { kind: "noted"; label: string } {
+  if (!next || !mainLabel) return { kind: "none" };
+  return next.noted.includes(mainLabel) ? { kind: "noted", label: next.label } : { kind: "add", label: next.label, appointmentId: next.id };
 }
 
 /** `GET /members`: each caregiver with the tasks they took. */
