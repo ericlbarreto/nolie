@@ -17,3 +17,14 @@ describe("typing indicator on a new conversation", () => {
     expect(end.openConversation).toBe("conv_1");
   });
 });
+
+describe("failed delete", () => {
+  it("syncChats from the cached list puts the deleted chat back", () => {
+    const chat: Conversation = { id: "conv_9", title: "Oi", day: "Hoje", meta: "m", sideMeta: "s", messages: [] };
+    const start = { ...initialAgenteState, conversations: [chat] };
+    const deleted = agenteReducer(start, { type: "deleteChat", id: "conv_9" });
+    expect(deleted.conversations).toEqual([]);
+    const back = agenteReducer(deleted, { type: "syncChats", list: [chat] });
+    expect(back.conversations.map((c) => c.id)).toEqual(["conv_9"]);
+  });
+});

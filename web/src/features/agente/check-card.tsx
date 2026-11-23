@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPostCoded, API_URL, CAREGIVER_ID, PERSON_ID } from "../../lib/api";
+import { ApiCodeError } from "../../lib/api";
 import { failureMessage } from "./notice";
 import { useAgenteUi } from "./provider";
 import { DarkButton, LineButton } from "./ui";
@@ -24,6 +25,15 @@ export function medicationBody(choiceId: string | null, typed: string, options: 
   return name ? { ...body, medication_name: name } : null;
 }
 
+/** What the card says once the check went through: confirmed, or rejected (nothing will run). */
+export const doneCopy = (kind: "confirmed" | "rejected") =>
+  kind === "confirmed" ? "Pronto. O agente vai seguir." : "Pronto. O agente não vai fazer nada com esse recado.";
+
+/** The toast for a failed check; a 409 means another caregiver got there first. */
+export function checkErrorMessage(e: unknown): string {
+  return e instanceof ApiCodeError && e.status === 409 && e.code === "not_waiting" ? "Outra pessoa já conferiu esse recado." : failureMessage(e);
+}
+
 export function CheckCard({ eventId, quote }: { eventId: string; quote: string }) {
   const qc = useQueryClient();
   const { notify } = useAgenteUi();
@@ -35,11 +45,11 @@ export function CheckCard({ eventId, quote }: { eventId: string; quote: string }
   const [choice, setChoice] = useState<string | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<"confirmed" | "rejected" | null>(null);
 
   const c = q.data?.confirmation;
   if (API_URL === undefined) return null;
-  if (done) return <section className="rounded-[16px] border border-rule bg-white p-5 md:p-7"><p role="status" className="text-[15px] leading-6 font-medium text-resolved">Pronto. O agente vai seguir.</p></section>;
+  if (done) return <section className="rounded-[16px] border border-rule bg-white p-5 md:p-7"><p role="status" className="text-[15px] leading-6 font-medium text-resolved">{doneCopy(done)}</p></section>;
   if (!c) return null;
 
   const text = typed ?? c.suggested ?? "";
@@ -49,9 +59,9 @@ export function CheckCard({ eventId, quote }: { eventId: string; quote: string }
     setBusy(true);
     try {
       await apiPostCoded(`/api/persons/${PERSON_ID}/messages/${encodeURIComponent(eventId)}/${path}`, payload);
-      setDone(true);
+      setDone(path === "confirm" ? "confirmed" : "rejected");
     } catch (e) {
-      notify(failureMessage(e));
+      notify(checkErrorMessage(e));
     } finally {
       setBusy(false);
       void qc.invalidateQueries({ queryKey: ["voice"] });

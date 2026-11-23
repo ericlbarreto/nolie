@@ -34,3 +34,13 @@ describe("toConversation", () => {
     expect(c.messages).toEqual([]);
   });
 });
+
+import { canSend } from "./chat-live";
+
+describe("canSend", () => {
+  it("blocks an empty draft and a pending answer", () => {
+    expect(canSend("  ", false)).toBe(false);
+    expect(canSend("Oi", true)).toBe(false);
+    expect(canSend("Oi", false)).toBe(true);
+  });
+});

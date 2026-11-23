@@ -63,24 +63,28 @@ export class ApiCodeError extends ApiError {
   }
 }
 
-/** Like `apiPost`, but a failed call rejects with an `ApiCodeError` so the screen can say what went wrong. */
-export async function apiPostCoded<T>(path: string, body: unknown = {}): Promise<T> {
+async function codedCall<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
   if (!API_URL) throw new ApiCodeError(0, "VITE_API_URL is not set", undefined);
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
-      method: "POST",
-      headers: { ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}), "content-type": "application/json" },
-      body: JSON.stringify(body),
+      method,
+      headers: { ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiCodeError(0, `POST ${path} → network error`, undefined);
+    throw new ApiCodeError(0, `${method} ${path} → network error`, undefined);
   }
   if (!res.ok) {
     const code = await res.json().then((j: { error?: unknown }) => (typeof j.error === "string" ? j.error : undefined)).catch(() => undefined);
-    throw new ApiCodeError(res.status, `POST ${path} → HTTP ${res.status}`, code);
+    throw new ApiCodeError(res.status, `${method} ${path} → HTTP ${res.status}`, code);
   }
   // A saved write may answer with an empty or non-JSON body; that is still a success.
   const text = await res.text().catch(() => "");
   try { return JSON.parse(text) as T; } catch { return {} as T; }
 }
+
+/** Like `apiPost`, but a failed call rejects with an `ApiCodeError` so the screen can say what went wrong. */
+export const apiPostCoded = <T,>(path: string, body: unknown = {}) => codedCall<T>("POST", path, body);
+/** Like `apiDelete`, with the same `ApiCodeError` rejections. */
+export const apiDeleteCoded = <T,>(path: string) => codedCall<T>("DELETE", path);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPostCoded, API_URL, CAREGIVER_ID, connectLive, PERSON_ID } from "../../lib/api";
 import { type Category, type PriceInfo, type Recado, type Task, type WeekDay, type WeekGroup } from "./data";
-import { conversationsKey, deleteConversation, isServerConversation } from "./chat-live";
+import { conversationsKey, deleteConversation, isServerConversation, toConversation, type ApiConversation } from "./chat-live";
 import { failureMessage } from "./notice";
 import { registerPeople } from "./people";
 import type { AgenteAction } from "./state";
@@ -201,6 +201,11 @@ export function useLiveDispatch(dispatch: (a: AgenteAction) => void, onError: (m
     else if (action.type === "askGroup") void send(`${action.taskId}/ask-group`);
     else if (action.type === "done") void send(`${action.taskId}/done`, { caregiver_id: CAREGIVER_ID });
     else if (action.type === "deleteChat" && isServerConversation(action.id))
-      void deleteConversation(action.id).catch((e: unknown) => errRef.current(failureMessage(e))).finally(() => void qc.invalidateQueries({ queryKey: conversationsKey }));
+      void deleteConversation(action.id).catch((e: unknown) => {
+        errRef.current(failureMessage(e));
+        // Put the chat back: the cached list still has it, and an unchanged refetch would not re-sync the screen.
+        const cached = qc.getQueryData<ApiConversation[]>(conversationsKey);
+        if (cached) ref.current({ type: "syncChats", list: cached.map((c) => toConversation(c, new Date())) });
+      }).finally(() => void qc.invalidateQueries({ queryKey: conversationsKey }));
   }, [qc]);
 }

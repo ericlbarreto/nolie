@@ -25,3 +25,12 @@ describe("apiPostCoded", () => {
     await expect(b.apiPostCoded("/x")).resolves.toEqual({});
   });
 });
+
+describe("apiDeleteCoded", () => {
+  it("maps a network failure to status 0 and a 404 to its code", async () => {
+    const a = await load(() => Promise.reject(new TypeError("fail")));
+    await expect(a.apiDeleteCoded("/x")).rejects.toMatchObject({ status: 0 });
+    const b = await load(async () => new Response(JSON.stringify({ error: "conversation_not_found" }), { status: 404 }));
+    await expect(b.apiDeleteCoded("/x")).rejects.toMatchObject({ status: 404, code: "conversation_not_found" });
+  });
+});

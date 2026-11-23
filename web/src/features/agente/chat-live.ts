@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { apiDelete, apiGet, apiPostCoded, API_URL, CAREGIVER_ID, PERSON_ID } from "../../lib/api";
+import { apiDeleteCoded, apiGet, apiPostCoded, API_URL, CAREGIVER_ID, PERSON_ID } from "../../lib/api";
 import type { ChatMessage, Conversation, DayGroup } from "./data";
 
 /**
@@ -33,6 +33,9 @@ export function toConversation(c: ApiConversation, now: Date): Conversation {
   return { id: c.id, title: c.title, day, meta: time, sideMeta: `${day === "Esta semana" ? new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, weekday: "long" }).format(at).replace(/^./, (x) => x.toUpperCase()) : day}, ${time}`, messages };
 }
 
+/** The send box accepts a text only when there is one and no answer is pending in this conversation. */
+export const canSend = (draft: string, typing: boolean) => !typing && draft.trim().length > 0;
+
 /** Server ids start with `conv_`; a chat opened on the screen but not yet saved has a local `c-...` id. */
 export const isServerConversation = (id: string) => id.startsWith("conv_");
 
@@ -48,4 +51,4 @@ export function useConversations() {
 
 export const createConversation = (text?: string) => apiPostCoded<ApiConversation>(base, { caregiver_id: CAREGIVER_ID, ...(text ? { text } : {}) });
 export const sendMessage = (id: string, text: string) => apiPostCoded<ApiConversation>(`${base}/${encodeURIComponent(id)}/messages`, { caregiver_id: CAREGIVER_ID, text });
-export const deleteConversation = (id: string) => apiDelete<{ ok: true }>(`${base}/${encodeURIComponent(id)}`);
+export const deleteConversation = (id: string) => apiDeleteCoded<{ ok: true }>(`${base}/${encodeURIComponent(id)}`);

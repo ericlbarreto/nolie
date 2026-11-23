@@ -26,7 +26,7 @@ export function Notice({ message, onClose }: { message: string | null; onClose: 
   }, [message, onClose]);
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <AnimatePresence>
         {message && (
           <motion.div
