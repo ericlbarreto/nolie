@@ -75,7 +75,7 @@ interface DetailProps {
   /** See `Triage`: `undefined` is the demo placeholder. */
   clip?: { src: string } | null;
   /** Server data: real numbers only. */
-  live?: { freeFallMs?: number; calm: boolean };
+  live?: { freeFallMs?: number; calm?: boolean };
   error?: string | null;
   busy?: boolean;
   onFalseAlarm: () => void;
@@ -104,10 +104,7 @@ function DetailView(p: DetailProps) {
     />
   );
   const escalation = <Escalation rows={rows} desktop={desktop} />;
-  const chart =
-    incident.sensor_trace.impact_g === undefined && p.live ? null : (
-      <MotionChart desktop={desktop} impactG={incident.sensor_trace.impact_g ?? 0} live={p.live} />
-    );
+  const chart = <MotionChart desktop={desktop} impactG={incident.sensor_trace.impact_g} live={p.live} />;
   const triageCard = p.triage && (
     <Triage
       desktop={desktop}
@@ -251,7 +248,7 @@ function LiveAlertDetail({ id }: { id: string }) {
       title={`${inc.type === "sos" ? "Pedido de ajuda" : "Possível queda"} às ${hhmm(inc.opened_at)}`}
       triage={inc.triage ? { transcript: inc.triage.transcript ?? "", reading: inc.triage.explanation ?? "", verdict } : null}
       clip={inc.clip ? { src: `${API_URL}${inc.clip.url}` } : null}
-      live={{ freeFallMs: inc.sensor_trace.free_fall_ms, calm: inc.sensor_trace.checked?.calm === true }}
+      live={{ freeFallMs: inc.sensor_trace.free_fall_ms, calm: inc.sensor_trace.checked?.calm }}
       error={error}
       busy={busy}
       onFalseAlarm={() => void send("false-alarm", {})}

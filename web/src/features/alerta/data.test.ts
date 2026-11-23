@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { escalationRows, resolvedSummary } from "./data";
+import { escalationRows, resolvedSummary, triageDetail } from "./data";
+import { liveStats } from "./motion-chart";
 import { actionError } from "../painel/map";
 import { makeIncident } from "../painel/fixtures.test-helpers";
 
@@ -35,5 +36,35 @@ describe("escalationRows", () => {
     expect(last.title).toBe("Maria confirmou no local");
     expect(last.detail).toBe("");
     expect(resolvedSummary(closed, { cg_maria: "Maria" })).toBe("Maria confirmou no local que ele está bem");
+  });
+});
+
+describe("triage row", () => {
+  const prompt = { at: "2026-11-21T17:32:12.000Z", kind: "triage_prompt", actor: "device" as const, text: "Pulseira perguntou" };
+  const clip = { clip_id: "c", seconds: 20, url: "/x", received_at: "2026-11-21T17:32:44.000Z" };
+  const triage = (verdict: "ok" | "needs_help" | "no_response" | "unclear") => ({ verdict, at: prompt.at });
+
+  it("says 'Sem resposta' only for the no_response verdict", () => {
+    expect(triageDetail(makeIncident({ triage: triage("no_response"), clip }))).toBe("Sem resposta em 20 s");
+    expect(triageDetail(makeIncident({ triage: triage("no_response") }))).toBe("Sem resposta");
+    expect(triageDetail(makeIncident({ triage: triage("ok"), clip }))).toBe("");
+    expect(triageDetail(makeIncident({ triage: triage("needs_help") }))).toBe("");
+    expect(escalationRows(makeIncident({ triage: triage("ok"), timeline: [prompt] }), {})[0]!.detail).toBe("");
+  });
+
+  it("keeps the demo wording from the prompt's own verdict", () => {
+    expect(triageDetail(makeIncident({ clip }), { verdict: "no_response" })).toBe("Sem resposta em 20 s");
+  });
+});
+
+describe("liveStats", () => {
+  it("lists only the measured values", () => {
+    expect(liveStats(8.9, { freeFallMs: 520, calm: true })).toEqual([
+      { label: "Impacto", value: "8,9 g" },
+      { label: "Queda livre", value: "520 ms" },
+      { label: "Depois do impacto", value: "Imóvel" },
+    ]);
+    expect(liveStats(undefined, { calm: false })).toEqual([{ label: "Depois do impacto", value: "Com movimento" }]);
+    expect(liveStats(undefined, {})).toEqual([]);
   });
 });

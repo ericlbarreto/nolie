@@ -72,6 +72,15 @@ function Trace({ strokeWidth, r, reduce }: { strokeWidth: number; r: number; red
   );
 }
 
+/** The measured values of a server incident; a missing value is left out. */
+export function liveStats(impactG: number | undefined, live: { freeFallMs?: number; calm?: boolean }): Array<{ label: string; value: string }> {
+  const out: Array<{ label: string; value: string }> = [];
+  if (impactG !== undefined) out.push({ label: "Impacto", value: formatG(impactG) });
+  if (live.freeFallMs !== undefined) out.push({ label: "Queda livre", value: `${live.freeFallMs} ms` });
+  if (live.calm !== undefined) out.push({ label: "Depois do impacto", value: live.calm ? "Imóvel" : "Com movimento" });
+  return out;
+}
+
 /** "O que a pulseira sentiu": acceleration trace around the possible fall. */
 export function MotionChart({
   desktop,
@@ -79,12 +88,33 @@ export function MotionChart({
   live,
 }: {
   desktop: boolean;
-  impactG: number;
+  impactG: number | undefined;
   /** With the server's data: the real numbers, no invented times (the API sends the peak, not the samples). */
-  live?: { freeFallMs?: number; calm: boolean };
+  live?: { freeFallMs?: number; calm?: boolean };
 }) {
   const reduce = !!useReducedMotion();
-  const impact = `Impacto ${formatG(impactG)}`;
+  if (live) {
+    // Only what the wristband measured: the API sends the peak, not the samples, so nothing is drawn.
+    const stats = liveStats(impactG, live);
+    if (stats.length === 0) return null;
+    return (
+      <section className={`flex flex-col gap-3 rounded-lg border-2 border-primary-soft ${desktop ? "p-7" : "p-5"}`}>
+        <h2 className={desktop ? "font-display text-2xl leading-[40px] font-bold text-ink" : "font-display text-[20px] leading-[26px] font-semibold text-ink"}>
+          O que a pulseira sentiu
+        </h2>
+        <dl className="m-0 flex flex-wrap gap-x-8 gap-y-3">
+          {stats.map((st) => (
+            <div key={st.label} className="flex flex-col gap-[2px]">
+              <dt className="text-sm leading-[18px] text-ink-muted">{st.label}</dt>
+              <dd className="m-0 text-lg/normal font-semibold text-ink">{st.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    );
+  }
+
+  const impact = `Impacto ${formatG(impactG ?? 0)}`;
 
   if (!desktop) {
     return (
@@ -95,7 +125,7 @@ export function MotionChart({
           preserveAspectRatio="none"
           className="block h-[110px] w-full"
           role="img"
-          aria-label={`Queda livre, ${impact.toLowerCase()}${live && !live.calm ? "" : " e imóvel depois"}`}
+          aria-label={`Queda livre, ${impact.toLowerCase()} e imóvel depois`}
         >
           <Bands reduce={reduce} />
           <Trace strokeWidth={5} r={12} reduce={reduce} />
@@ -103,7 +133,7 @@ export function MotionChart({
         <div className="flex flex-wrap gap-2">
           <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-primary-strong">Queda livre</span>
           <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-urgent">{impact}</span>
-          {(!live || live.calm) && (
+          {(
             <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-ink-muted">Imóvel depois</span>
           )}
         </div>
@@ -123,7 +153,7 @@ export function MotionChart({
     <section className="flex flex-col gap-4 rounded-lg border-2 border-primary-soft p-7">
       <div className="flex items-baseline justify-between gap-4">
         <h2 className="font-display text-2xl leading-[40px] font-bold text-ink">O que a pulseira sentiu</h2>
-        {!live && <span className="text-sm leading-[18px] text-ink-muted">{traceRangeLabel}</span>}
+        <span className="text-sm leading-[18px] text-ink-muted">{traceRangeLabel}</span>
       </div>
       <svg
         viewBox={`0 0 ${W} 230`}
@@ -143,12 +173,12 @@ export function MotionChart({
         <motion.text x={peakX + 12} y="34" {...label} fill="var(--color-urgent)" {...fadeLate}>
           {impact}
         </motion.text>
-        {(!live || live.calm) && (
+        {(
           <text x={x(tracePhases.still[0]) + 24} y="14" {...label} fill={MUTED}>
             Imóvel desde então
           </text>
         )}
-        {!live && traceTicks.map((t, i) => (
+        {traceTicks.map((t, i) => (
           <text
             key={t.label}
             x={x(t.ms)}
@@ -161,9 +191,7 @@ export function MotionChart({
         ))}
       </svg>
       <p className="text-base/normal text-ink">
-        {live
-          ? `${live.freeFallMs ? `${(live.freeFallMs / 1000).toFixed(1).replace(".", ",")} s de queda livre, impacto de ` : "Impacto de "}${formatG(impactG)}${live.calm ? " e sem movimento depois" : ""}. Desenho ilustrativo: a pulseira envia só estes números.`
-          : "Meio segundo de queda livre, um impacto forte e nenhum movimento depois. É o padrão que a Nolie chama de possível queda."}
+        Meio segundo de queda livre, um impacto forte e nenhum movimento depois. É o padrão que a Nolie chama de possível queda.
       </p>
     </section>
   );

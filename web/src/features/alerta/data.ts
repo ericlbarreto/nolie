@@ -138,6 +138,13 @@ const channelTitle: Record<string, (name: string, status: string) => string> = {
     s === "answered" ? `${n} atendeu a ligação` : s === "skipped" ? `Ligação para ${n} encerrada` : `Ligando para ${n}`,
 };
 
+/** "Sem resposta em 30 s" only when the triage really found no response; nothing otherwise. */
+export function triageDetail(inc: IncidentView, promptData?: Record<string, unknown>): string {
+  const verdict = inc.triage?.verdict ?? promptData?.verdict;
+  if (verdict !== "no_response") return "";
+  return inc.clip ? `Sem resposta em ${inc.clip.seconds} s` : "Sem resposta";
+}
+
 /** The "Quem já foi avisado" list, derived from the incident. */
 export function escalationRows(inc: IncidentView, names: Record<string, string>): EscalationRow[] {
   const rows: EscalationRow[] = [];
@@ -147,7 +154,7 @@ export function escalationRows(inc: IncidentView, names: Record<string, string>)
       id: "triage",
       time: hhmm(prompt.at),
       title: prompt.text ?? "",
-      detail: "Sem resposta em 30 s",
+      detail: triageDetail(inc, prompt.data),
       state: "done",
     });
   }
