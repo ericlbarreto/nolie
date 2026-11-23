@@ -23,12 +23,14 @@ export function AllClearCard({ data }: { data: AllClearSummary }) {
         <p className="text-xs leading-[18px] text-ink-muted md:text-[14px] md:leading-5">{data.meta}</p>
       </div>
       <div className="flex shrink-0 flex-col gap-[10px] md:pt-[30px]">
-        <a
-          href={`tel:${data.phone}`}
-          className="flex h-[52px] items-center justify-center rounded-[10px] bg-ink text-[16px] leading-[22px] font-medium whitespace-pre text-white transition-colors duration-200 hover:bg-primary-strong md:h-auto md:rounded-md md:px-[22px] md:py-[14px] md:leading-5"
-        >
-          Ligar para o Seu José
-        </a>
+        {data.phone && (
+          <a
+            href={`tel:${data.phone}`}
+            className="flex h-[52px] items-center justify-center rounded-[10px] bg-ink text-[16px] leading-[22px] font-medium whitespace-pre text-white transition-colors duration-200 hover:bg-primary-strong md:h-auto md:rounded-md md:px-[22px] md:py-[14px] md:leading-5"
+          >
+            Ligar para o Seu José
+          </a>
+        )}
         <Link
           to="/agente"
           className="flex h-[52px] items-center justify-center rounded-[10px] border border-rule bg-white text-[16px] leading-[22px] font-medium whitespace-pre text-ink transition-colors duration-200 hover:bg-primary-soft md:h-auto md:rounded-md md:border-[#DEDBE3] md:px-[22px] md:py-[14px] md:leading-5"

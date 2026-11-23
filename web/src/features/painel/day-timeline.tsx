@@ -28,6 +28,7 @@ export function DayTimeline({ events, alertActive }: { events: DayEvent[]; alert
           O dia do Seu José
         </h2>
       </div>
+      {visible.length === 0 && <p className="border-t border-rule py-3 text-sm leading-[22px] text-ink-muted">Nada registrado hoje.</p>}
       <ul className="m-0 list-none p-0">
         <AnimatePresence initial={false}>
           {visible.map((e) => (
