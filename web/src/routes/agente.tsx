@@ -25,7 +25,9 @@ export default function Agente() {
     ? n === 0 && state.tasks.length === 0
       ? "Nada por enquanto. Quando o Seu José falar na pulseira, o recado aparece aqui."
       : `Hoje o Seu José mandou ${n} ${n === 1 ? "recado" : "recados"}. ${open === 0 && waiting === 0 ? "Nada está esperando ninguém." : [open > 0 ? `${open} ${open === 1 ? "tarefa está" : "tarefas estão"} sem responsável` : "", waiting > 0 ? `${waiting} ${waiting === 1 ? "recado espera" : "recados esperam"} a conferência de uma pessoa` : ""].filter(Boolean).join(" e ") + "."}`
-    : "Esta semana o Seu José mandou 7 recados. Disse 3 vezes que estava tonto, remarcou a consulta e avisou que o remédio da pressão está acabando.";
+    : live.enabled && !live.error
+      ? "Carregando os recados do Seu José…"
+      : "Esta semana o Seu José mandou 7 recados. Disse 3 vezes que estava tonto, remarcou a consulta e avisou que o remédio da pressão está acabando.";
 
   return (
     <Stagger gap={0.08}>

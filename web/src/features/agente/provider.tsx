@@ -3,7 +3,7 @@ import { MotionConfig } from "motion/react";
 import { ConversationModal } from "./conversation-modal";
 import { AGENT_DELAY_MS, cannedReply } from "./data";
 import { liveEnabled, useLiveData, useLiveDispatch } from "./live";
-import { AgenteContext, agenteReducer, initialAgenteState } from "./state";
+import { AgenteContext, agenteReducer, initialAgenteState, type AgenteState } from "./state";
 
 /**
  * The state of the Agente screens (tasks, messages, chats) lives above the pages, so the home, the lists and the
@@ -17,6 +17,9 @@ interface Ui {
 
 const UiContext = createContext<Ui | null>(null);
 
+/** First state with the API on: no tasks or messages until the server answers. The chats stay simulated (no API yet). */
+const emptyLive: AgenteState = { ...initialAgenteState, tasks: [], recados: [], weekGroups: [], weekDays: initialAgenteState.weekDays.map((d) => ({ ...d, count: 0 })) };
+
 export function useAgenteUi() {
   const ctx = useContext(UiContext);
   if (!ctx) throw new Error("useAgenteUi must be used inside AgenteProvider");
@@ -24,11 +27,15 @@ export function useAgenteUi() {
 }
 
 export function AgenteProvider({ children }: { children: ReactNode }) {
-  const [state, rawDispatch] = useReducer(agenteReducer, initialAgenteState);
+  // With the API on, start empty: showing the demo tasks while the server answers would show made-up numbers.
+  const [state, rawDispatch] = useReducer(agenteReducer, liveEnabled ? emptyLive : initialAgenteState);
   const dispatch = useLiveDispatch(rawDispatch);
   const live = useLiveData();
-  // With the API on, the screens show the server's messages and tasks (and keep the demo ones if it cannot reach it).
-  useEffect(() => { if (live.data) rawDispatch({ type: "loadLive", ...live.data }); }, [live.data]);
+  // The server's messages and tasks; if it cannot be reached (and nothing came yet), the demo ones, labelled as such.
+  useEffect(() => {
+    if (live.data) rawDispatch({ type: "loadLive", ...live.data });
+    else if (live.error) rawDispatch({ type: "loadLive", tasks: initialAgenteState.tasks, recados: initialAgenteState.recados, weekDays: initialAgenteState.weekDays, weekGroups: initialAgenteState.weekGroups });
+  }, [live.data, live.error]);
 
   const [chatOpen, setChatOpen] = useState(false);
   const timers = useRef<number[]>([]);

@@ -1,6 +1,8 @@
+import type { ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import { dizzinessByDay } from "./data";
+import { liveEnabled, useLiveInsights, type ApiInsights } from "./live";
 import { personById, useAgente } from "./state";
 import { DarkButton, DrawnCheck, LineButton } from "./ui";
 
@@ -10,6 +12,193 @@ import { DarkButton, DrawnCheck, LineButton } from "./ui";
  * legend entry and the sentence were removed. The chart keeps its layout.
  */
 export function Insights({ onSeeRecados }: { onSeeRecados: () => void }) {
+  const live = useLiveInsights();
+  if (liveEnabled && live.data) return <LiveInsights data={live.data} onSeeRecados={onSeeRecados} />;
+  // While the server answers, a quiet frame instead of the demo numbers; the demo only when it cannot be reached.
+  if (liveEnabled && !live.isError)
+    return (
+      <InsightsFrame range="">
+        <p className="rounded-[14px] bg-white p-5 text-sm leading-[23px] text-ink-muted md:p-6">Carregando os insights da semana…</p>
+      </InsightsFrame>
+    );
+  return <DemoInsights onSeeRecados={onSeeRecados} />;
+}
+
+/* ------------------------------------------------------------ server data */
+
+const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const WEEKDAYS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+const INITIALS = ["D", "S", "T", "Q", "Q", "S", "S"];
+/** Dates from the API are São Paulo calendar days (YYYY-MM-DD); read them as UTC noon so no time zone shifts the day. */
+const day = (ymd: string) => new Date(`${ymd}T12:00:00Z`);
+const times = (n: number) => `${n} ${n === 1 ? "vez" : "vezes"}`;
+
+/** "17 a 23 de nov", or "28 de out a 3 de nov" across months. */
+export function weekRange(from: string, to: string) {
+  const a = day(from), b = day(to);
+  return a.getUTCMonth() === b.getUTCMonth()
+    ? `${a.getUTCDate()} a ${b.getUTCDate()} de ${MONTHS[b.getUTCMonth()]}`
+    : `${a.getUTCDate()} de ${MONTHS[a.getUTCMonth()]} a ${b.getUTCDate()} de ${MONTHS[b.getUTCMonth()]}`;
+}
+
+type Highlight = ApiInsights["highlights"][number];
+
+/** What the highlight says, in the words of the report. Counts only: no cause and no judgement (report, never diagnose). */
+export function highlightTitle(h: Highlight) {
+  if (h.kind === "symptom") return `Ele falou de ${h.label} ${times(h.count)} esta semana`;
+  if (h.kind === "pain") return h.label === "local não dito" ? `Ele falou de dor ${times(h.count)} esta semana` : `Ele falou de dor (${h.label}) ${times(h.count)} esta semana`;
+  if (h.kind === "medication_out") return `Avisou que o remédio está acabando ${times(h.count)}`;
+  if (h.kind === "medication_missed") return `Disse que esqueceu o remédio ${times(h.count)}`;
+  return `${h.count === 1 ? "Uma consulta registrada" : `${h.count} consultas registradas`} esta semana`;
+}
+
+/** The days of the week with that kind of report: "Quarta, sexta e hoje." */
+export function daysSentence(byDay: ApiInsights["counts"]["by_day"], kind: string, today: string) {
+  const names = Object.keys(byDay).sort().filter((d) => (byDay[d]?.[kind] ?? 0) > 0).map((d) => (d === today ? "hoje" : WEEKDAYS[day(d).getUTCDay()]!));
+  if (!names.length) return "";
+  const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} e ${names.at(-1)}`;
+  return `${list.charAt(0).toUpperCase()}${list.slice(1)}.`;
+}
+
+function LiveInsights({ data, onSeeRecados }: { data: ApiInsights; onSeeRecados: () => void }) {
+  const { state, dispatch } = useAgente();
+  const [main, ...rest] = data.highlights;
+  // The open medication task, if the agent made one: the card offers "Eu cuido disso" on it.
+  const remedio = state.tasks.find((t) => t.category === "Remédio" && !t.done);
+  const remedioOwner = remedio?.owner.kind === "person" ? personById(remedio.owner.person).name : null;
+  const others = rest.filter((h) => !(remedio && h.kind === "medication_out")).slice(0, remedio ? 1 : 2);
+  // A symptom chart groups every symptom; name the one when there is only one.
+  const symptomNames = Object.keys(data.counts.symptoms);
+  const legend = !main ? "" : main.kind === "symptom" ? (symptomNames.length === 1 ? main.label : "Sintomas") : main.kind === "pain" ? "Dor" : main.kind === "appointment" ? "Consultas" : "Remédio";
+
+  return (
+    <InsightsFrame range={weekRange(data.from, data.to)}>
+      <div className="flex flex-col gap-8 rounded-[14px] bg-white p-5 md:flex-row md:p-6">
+        {main ? (
+          <>
+            <div className="flex grow basis-0 flex-col gap-[10px]">
+              <p className="flex items-center gap-2 text-[14px] leading-5 font-medium text-pending">
+                <span className="size-2 shrink-0 rounded-full bg-pending" />
+                O que mais apareceu
+              </p>
+              <h3 className="text-lg leading-[28px] font-semibold tracking-[-0.015em] text-ink">{highlightTitle(main)}</h3>
+              <p className="text-sm leading-[23px] text-ink-muted">{daysSentence(data.counts.by_day, main.kind, data.to)}</p>
+              <div className="flex flex-wrap gap-2 pt-[6px]">
+                <LineButton onClick={onSeeRecados}>Ver recados</LineButton>
+              </div>
+            </div>
+            <WeekChart byDay={data.counts.by_day} kind={main.kind} today={data.to} legend={legend} />
+          </>
+        ) : (
+          <div className="flex grow basis-0 flex-col gap-[6px]">
+            <h3 className="text-lg leading-[28px] font-semibold tracking-[-0.015em] text-ink">Nenhum relato registrado esta semana</h3>
+            <p className="text-sm leading-[23px] text-ink-muted">Quando o Seu José contar algo na pulseira, o agente junta aqui o que se repetir.</p>
+          </div>
+        )}
+      </div>
+
+      {(remedio || others.length > 0) && (
+        <div className="flex flex-col gap-4 md:flex-row">
+          {remedio && (
+            <div className="flex grow basis-0 flex-col gap-[6px] rounded-[14px] bg-white p-[20px]">
+              <p className="text-xs leading-[18px] text-ink-muted">Remédio</p>
+              <h3 className="text-base leading-6 font-semibold text-ink">{remedio.title}</h3>
+              <p className="text-[14px] leading-[21px] text-ink-muted">
+                {remedio.quote ? `Ele disse ${remedio.quote}. ` : ""}{remedioOwner ? `${remedioOwner} ficou de cuidar.` : "Ainda ninguém ficou de cuidar."}
+              </p>
+              <div className="pt-1">
+                {remedioOwner ? (
+                  <p className="text-[14px] leading-5 font-medium text-ink">{remedioOwner} cuida disso</p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => dispatch({ type: "take", taskId: remedio.id })}
+                    className="cursor-pointer rounded-sm text-[14px] leading-5 font-medium text-ink underline-offset-4 hover:underline"
+                  >
+                    Eu cuido disso →
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          {others.map((h) => (
+            <div key={`${h.kind}-${h.label}`} className="flex grow basis-0 flex-col gap-[6px] rounded-[14px] bg-white p-[20px]">
+              <p className="text-xs leading-[18px] text-ink-muted">Também apareceu</p>
+              <h3 className="text-base leading-6 font-semibold text-ink">{highlightTitle(h)}</h3>
+              <p className="text-[14px] leading-[21px] text-ink-muted">{daysSentence(data.counts.by_day, h.kind, data.to)}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </InsightsFrame>
+  );
+}
+
+function WeekChart({ byDay, kind, today, legend }: { byDay: ApiInsights["counts"]["by_day"]; kind: string; today: string; legend: string }) {
+  const reduce = useReducedMotion();
+  const days = Object.keys(byDay).sort().map((d) => ({ date: d, count: byDay[d]?.[kind] ?? 0, label: INITIALS[day(d).getUTCDay()]!, today: d === today }));
+  const max = Math.max(1, ...days.map((d) => d.count));
+  const spoken = days.filter((d) => d.count).map((d) => `${d.today ? "hoje" : WEEKDAYS[day(d.date).getUTCDay()]} ${d.count}`).join(", ");
+  return (
+    <figure className="flex w-full shrink-0 flex-col gap-2 md:w-[240px]" aria-label={`${legend} por dia: ${spoken || "nenhum"}`}>
+      <div className="flex h-[110px] shrink-0 items-end gap-2 border-b border-[#DEDBE3]">
+        {days.map((d, i) =>
+          d.count ? (
+            <motion.div
+              key={d.date}
+              style={{ height: `${Math.round(20 + (d.count / max) * 80)}px` }}
+              className="grow basis-0 origin-bottom rounded-[3px] bg-ink"
+              initial={reduce ? false : { scaleY: 0 }}
+              whileInView={{ scaleY: 1 }}
+              viewport={{ once: true, margin: "-40px" }}
+              transition={{ duration: 0.45, ease: easeOutSoft, delay: 0.05 * i }}
+            />
+          ) : (
+            <div key={d.date} className="h-1 grow basis-0 bg-rule" />
+          ),
+        )}
+      </div>
+      <div className="flex gap-2" aria-hidden>
+        {days.map((d) => (
+          <span key={d.date} className={`grow basis-0 text-center text-[12px] leading-4 ${d.today ? "font-semibold text-ink" : "text-ink-muted"}`}>
+            {d.label}
+          </span>
+        ))}
+      </div>
+      <figcaption className="flex gap-[14px]">
+        <span className="flex items-center gap-[6px] text-[12px] leading-4 text-ink">
+          <span className="size-[10px] shrink-0 rounded-[2px] bg-ink" />
+          {legend.charAt(0).toUpperCase() + legend.slice(1)}
+        </span>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The dark card around both versions: title, the week, and the "not a diagnosis" line. */
+function InsightsFrame({ range, children }: { range: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby="insights-title" className="flex flex-col gap-[18px] rounded-[16px] bg-ink p-5 md:p-[28px]">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div className="flex flex-col gap-[2px]">
+          <h2 id="insights-title" className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-white">
+            Insights da semana
+          </h2>
+          <p className="text-[14px] leading-5 text-[#BDB8C7]">O que o agente percebeu juntando os recados da semana.</p>
+        </div>
+        <p className="text-[14px] leading-5 text-[#BDB8C7]">{range}</p>
+      </div>
+      {children}
+      <p className="text-xs leading-[19px] text-[#BDB8C7]">
+        O agente organiza o que o Seu José contou. Não é diagnóstico: leve as dúvidas ao médico.
+      </p>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------- demo data */
+
+function DemoInsights({ onSeeRecados }: { onSeeRecados: () => void }) {
   const { state, dispatch } = useAgente();
   // The medication task: the demo one by id, or (with the server's data) the open medication task, if there is one.
   const remedio = state.tasks.find((t) => t.id === "remedio") ?? state.tasks.find((t) => t.category === "Remédio" && !t.done);

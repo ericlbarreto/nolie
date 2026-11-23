@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiGet, apiPost, API_URL, connectLive, PERSON_ID } from "../../lib/api";
+import { apiGet, apiPost, API_URL, CAREGIVER_ID, connectLive, PERSON_ID } from "../../lib/api";
 import { people, type Category, type PersonId, type PriceInfo, type Recado, type Task, type WeekDay, type WeekGroup } from "./data";
 import type { AgenteAction } from "./state";
 
@@ -114,6 +114,61 @@ export function useLiveData(): { data: LiveData | undefined; error: boolean } {
   );
   return { data, error };
 }
+
+/* ------------------------------------------------- insights and caregivers */
+
+/** `GET /insights`: a factual count of what he said in the last 7 days (no cause, no advice). */
+export interface ApiInsights {
+  from: string;
+  to: string;
+  text: string;
+  /** `by_day` is keyed by date (YYYY-MM-DD), then by report type (`symptom`, `pain`, `medication_out`...). */
+  counts: { by_type: Record<string, number>; symptoms: Record<string, number>; pain_by_body_part: Record<string, number>; by_day: Record<string, Record<string, number>> };
+  highlights: Array<{ kind: "symptom" | "pain" | "medication_out" | "medication_missed" | "appointment"; label: string; count: number }>;
+  total: number;
+}
+
+/** `GET /members`: each caregiver with the tasks they took. */
+interface ApiMembers {
+  items: Array<{ caregiver_id: string; name: string; is_checker: boolean; open_tasks: Array<{ id: string; title: string }> }>;
+  unassigned: number;
+  asked_in_group: number;
+}
+
+/** `GET /overview` (incident side of the API): only the caregivers' relation ("filha") is used here. */
+interface ApiOverview { members: Array<{ caregiver_id: string; label: string }> }
+
+export interface LiveMember { caregiverId: string; name: string; role: string; openTasks: string[]; isViewer: boolean }
+
+export function useLiveInsights() {
+  return useQuery({ queryKey: ["voice", "insights"], enabled: liveEnabled, refetchInterval: 60_000, queryFn: () => apiGet<ApiInsights>(`${base}/insights`) });
+}
+
+/** The caregivers from the server, with their relation and what each one took. `undefined` until both reads arrive. */
+export function useLiveMembers(): { members: LiveMember[] | undefined; unassigned: number; inGroup: number; error: boolean } {
+  const members = useQuery({ queryKey: ["voice", "members"], enabled: liveEnabled, refetchInterval: 20_000, queryFn: () => apiGet<ApiMembers>(`${base}/members`) });
+  // Under "voice" too, so a live update or a saved profile refreshes the relation ("filha") with the rest.
+  const overview = useQuery({ queryKey: ["voice", "overview"], enabled: liveEnabled, queryFn: () => apiGet<ApiOverview>(`${base}/overview`) });
+  const list = useMemo<LiveMember[] | undefined>(() => {
+    if (!members.data) return undefined;
+    // The relation is a nice-to-have: without the overview the row shows only the name.
+    const labels = new Map((overview.data?.members ?? []).map((m) => [m.caregiver_id, m.label]));
+    return members.data.items.map((m) => ({
+      caregiverId: m.caregiver_id,
+      name: m.name,
+      role: labels.get(m.caregiver_id) ?? "",
+      openTasks: m.open_tasks.map((t) => t.title.replace(/^Comprar /, "")),
+      isViewer: m.caregiver_id === CAREGIVER_ID,
+    }));
+  }, [members.data, overview.data]);
+  return { members: list, unassigned: members.data?.unassigned ?? 0, inGroup: members.data?.asked_in_group ?? 0, error: members.isError };
+}
+
+/** The screen's id for a server caregiver, or `undefined` when the screen does not know that person yet. */
+export const knownPersonId = (caregiverId: string): PersonId | undefined => {
+  const id = caregiverId.replace(/^cg_/, "");
+  return people.some((p) => p.id === id) ? (id as PersonId) : undefined;
+};
 
 /**
  * Wraps the screen's dispatch: the four task actions ("Eu cuido", "Pedir para alguém", "Perguntar no grupo",

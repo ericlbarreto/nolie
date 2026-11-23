@@ -1,10 +1,75 @@
 import { AnimatePresence, motion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import { people, viewerId } from "./data";
+import { liveEnabled, useLiveMembers, type LiveMember } from "./live";
 import { useAgente, workload, workloadLine } from "./state";
 import { Initial } from "./ui";
 
 export function WhoDoesWhat() {
+  const live = useLiveMembers();
+  if (liveEnabled && live.members) return <LiveWhoDoesWhat members={live.members} unassigned={live.unassigned} inGroup={live.inGroup} />;
+  if (liveEnabled && !live.error)
+    return (
+      <section aria-labelledby="quem-title" className="flex flex-col rounded-[14px] bg-[#F6F5F8] p-6">
+        <h2 id="quem-title" className="pb-3 text-[20px] leading-[26px] font-semibold tracking-[-0.015em] text-ink">Quem cuida do quê</h2>
+        <p className="border-t border-[#E4E1E8] pt-3 text-xs leading-[18px] text-ink-muted">Carregando…</p>
+      </section>
+    );
+  return <DemoWhoDoesWhat />;
+}
+
+/** The caregivers as the server has them, with the tasks each one took. */
+function LiveWhoDoesWhat({ members, unassigned, inGroup }: { members: LiveMember[]; unassigned: number; inGroup: number }) {
+  const waiting = [unassigned ? `${unassigned} sem responsável` : "", inGroup ? `${inGroup} ${inGroup === 1 ? "perguntada" : "perguntadas"} no grupo` : ""].filter(Boolean).join(" · ");
+  return (
+    <section aria-labelledby="quem-title" className="flex flex-col rounded-[14px] bg-[#F6F5F8] p-6">
+      <h2 id="quem-title" className="pb-3 text-[20px] leading-[26px] font-semibold tracking-[-0.015em] text-ink">
+        Quem cuida do quê
+      </h2>
+      {members.length === 0 ? (
+        <p className="border-t border-[#E4E1E8] pt-3 text-xs leading-[18px] text-ink-muted">Nenhum cuidador cadastrado.</p>
+      ) : (
+        <ul>
+          {members.map((m, i) => {
+            const count = m.openTasks.length;
+            const line = count ? m.openTasks.join(", ") : "Nada em aberto";
+            return (
+              <li
+                key={m.caregiverId}
+                className={`flex items-center gap-3 border-t border-[#E4E1E8] ${i === members.length - 1 ? "pt-3" : "py-3"}`}
+              >
+                <Initial letter={m.name.charAt(0).toUpperCase()} tone={m.isViewer ? "primary" : "neutral"} />
+                <div className="flex min-w-0 grow basis-0 flex-col">
+                  <p className="text-sm leading-5 font-medium text-ink">
+                    {m.name}{m.role ? ` · ${m.role}` : ""}
+                  </p>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.p
+                      key={line}
+                      initial={{ opacity: 0, y: 3 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -3 }}
+                      transition={{ duration: 0.25, ease: easeOutSoft }}
+                      className="text-xs leading-[18px] text-ink-muted"
+                    >
+                      {line}
+                    </motion.p>
+                  </AnimatePresence>
+                </div>
+                <span className={`text-sm leading-5 font-semibold ${count ? "text-ink" : "text-ink-muted"}`} aria-label={`${count} em aberto`}>
+                  {count}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {waiting && <p className="pt-3 text-xs leading-[18px] text-ink-muted">{waiting}</p>}
+    </section>
+  );
+}
+
+function DemoWhoDoesWhat() {
   const { state } = useAgente();
   return (
     <section aria-labelledby="quem-title" className="flex flex-col rounded-[14px] bg-[#F6F5F8] p-6">

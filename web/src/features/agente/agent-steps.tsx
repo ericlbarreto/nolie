@@ -52,6 +52,8 @@ export function AgentSteps({ eventId }: { eventId: string | null | undefined }) 
   if (!d) return <p className="text-[13px] leading-5 text-ink-muted">{q.isError ? "Não consegui carregar o passo a passo do agente." : "Carregando o passo a passo do agente…"}</p>;
 
   const lines = understoodLines(d.understood);
+  // The planner also logs the tools it skipped ("calendar" ignorada...): useful in the logs, noise for the family.
+  const notes = d.plan.notes.filter((n) => !/\bignorad[ao]\b/i.test(n));
   return (
     <section aria-labelledby="agent-steps-title" className="flex flex-col gap-5 rounded-[16px] border border-rule bg-white p-5 md:p-7" data-testid="agent-steps">
       <h2 id="agent-steps-title" className="text-[18px] leading-6 font-semibold tracking-[-0.01em] text-ink">Passo a passo do agente</h2>
@@ -95,7 +97,7 @@ export function AgentSteps({ eventId }: { eventId: string | null | undefined }) 
             );
           })}
         </ol>
-        {d.plan.notes.length > 0 && <ul className="flex list-disc flex-col gap-1 pl-5 text-[13px] leading-5 text-ink-muted">{d.plan.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+        {notes.length > 0 && <ul className="flex list-disc flex-col gap-1 pl-5 text-[13px] leading-5 text-ink-muted">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
         <p className="text-xs leading-[18px] text-ink-muted">O agente só registra e ajuda a família agir: não diagnostica nem recomenda remédio.</p>
       </div>
     </section>

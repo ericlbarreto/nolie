@@ -38,7 +38,8 @@ export function ProfileForm({ profile }: { profile: Profile }) {
     setSaving(true); setNote(null);
     try {
       await apiPut(profilePath(profile.caregiver_id), { name: form.name, email: form.email.trim(), phone: form.phone, label: form.label });
-      await qc.invalidateQueries({ queryKey: ["voice", "profile"] }); // the header shows the name too
+      // The header shows the name, and "Quem cuida do quê" the name and the relation.
+      await Promise.all([qc.invalidateQueries({ queryKey: ["voice", "profile"] }), qc.invalidateQueries({ queryKey: ["voice", "overview"] }), qc.invalidateQueries({ queryKey: ["voice", "members"] })]);
       setNote({ tone: "ok", text: "Salvo." });
     } catch (err) {
       setNote({ tone: "bad", text: err instanceof ApiError && err.status === 400 ? "Confira os campos: o servidor não aceitou." : "Não consegui salvar agora." });
