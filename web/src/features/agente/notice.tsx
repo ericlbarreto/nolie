@@ -1,12 +1,18 @@
 import { useEffect } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
+import { ApiCodeError } from "../../lib/api";
 
 /** What the screen tells the person when a task action did not reach the server. No cause, no judgement. */
 export function errorMessage(status: number, code: string | undefined): string {
   if (status === 409 && code === "task_already_done") return "Outra pessoa já marcou essa tarefa como feita.";
   if (status === 0) return "Sem conexão com o servidor. Nada foi salvo.";
   return "Não deu para salvar. A tela voltou ao que está no servidor.";
+}
+
+/** The message for a rejected API call: the server's code when it sent one, the generic text otherwise. */
+export function failureMessage(e: unknown): string {
+  return e instanceof ApiCodeError ? errorMessage(e.status, e.code) : errorMessage(-1, undefined);
 }
 
 const HIDE_AFTER_MS = 6000;

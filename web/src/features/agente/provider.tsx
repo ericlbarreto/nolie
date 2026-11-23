@@ -12,6 +12,8 @@ import { AgenteContext, agenteReducer, initialAgenteState, type AgenteState } fr
  */
 interface Ui {
   openChat: (id?: string) => void;
+  /** Shows the toast (used when a write fails). */
+  notify: (message: string) => void;
   /** `enabled`: the app is wired to the server. `loaded`: the server's data arrived. `error`: it could not be reached. */
   live: { enabled: boolean; loaded: boolean; error: boolean };
 }
@@ -76,7 +78,7 @@ export function AgenteProvider({ children }: { children: ReactNode }) {
     timers.current.push(t);
   }, [dispatch]);
 
-  const ui: Ui = { openChat, live: { enabled: liveEnabled, loaded: !!live.data, error: live.error } };
+  const ui: Ui = { openChat, notify: setNotice, live: { enabled: liveEnabled, loaded: !!live.data, error: live.error } };
 
   return (
     <AgenteContext.Provider value={{ state, dispatch }}>

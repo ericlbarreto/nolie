@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiGet, apiPostCoded, ApiCodeError, API_URL, CAREGIVER_ID, connectLive, PERSON_ID } from "../../lib/api";
+import { apiGet, apiPostCoded, API_URL, CAREGIVER_ID, connectLive, PERSON_ID } from "../../lib/api";
 import { type Category, type PriceInfo, type Recado, type Task, type WeekDay, type WeekGroup } from "./data";
-import { errorMessage } from "./notice";
+import { failureMessage } from "./notice";
 import { registerPeople } from "./people";
 import type { AgenteAction } from "./state";
 
@@ -186,7 +186,7 @@ export function useLiveDispatch(dispatch: (a: AgenteAction) => void, onError: (m
   return useCallback((action: AgenteAction) => {
     ref.current(action);
     if (!liveEnabled) return;
-    const send = (path: string, body: object = {}) => apiPostCoded(`${base}/tasks/${path}`, body).catch((e: unknown) => errRef.current(e instanceof ApiCodeError ? errorMessage(e.status, e.code) : errorMessage(-1, undefined))).finally(() => void qc.invalidateQueries({ queryKey: ["voice"] }));
+    const send = (path: string, body: object = {}) => apiPostCoded(`${base}/tasks/${path}`, body).catch((e: unknown) => errRef.current(failureMessage(e))).finally(() => void qc.invalidateQueries({ queryKey: ["voice"] }));
     if (action.type === "take") void send(`${action.taskId}/claim`, { caregiver_id: CAREGIVER_ID });
     else if (action.type === "assign") void send(`${action.taskId}/assign`, { caregiver_id: action.person });
     else if (action.type === "askGroup") void send(`${action.taskId}/ask-group`);
