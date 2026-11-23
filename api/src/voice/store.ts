@@ -90,7 +90,9 @@ export interface GoogleIntegrationRow {
   reconnect_since?: string | null;
 }
 export interface OAuthStateRow { id: string; elder_id: string; verifier: string; mode: "app_calendar" | "primary"; return_to: string; created_at: string }
-export interface AppointmentRow { id: string; elder_id: string; title: string; starts_at: string; starts_at_utc: string; source_event_id: string | null; created_at: string; eve_sent: boolean }
+/** A weekly insight a caregiver brought to an appointment ("to tell the doctor"). One per label. */
+export interface AppointmentNote { label: string; text: string; caregiver_id: string; at: string }
+export interface AppointmentRow { id: string; elder_id: string; title: string; starts_at: string; starts_at_utc: string; source_event_id: string | null; created_at: string; eve_sent: boolean; caregiver_notes?: AppointmentNote[] }
 export interface ReminderRow { id: string; elder_id: string; text: string; remind_at: string; sent: boolean; source_event_id: string | null }
 export interface TodoRow {
   id: string; elder_id: string; text: string; kind: string; done: boolean; source_event_id: string | null; created_at: string;
@@ -339,6 +341,15 @@ export class Store {
   }
   async appointmentsFrom(elderId: string, fromUtcIso: string) { return rows<AppointmentRow>(await this.c.appointments.find({ elder_id: elderId, starts_at_utc: { $gte: fromUtcIso } }).sort({ starts_at_utc: 1 }).toArray()); }
   async getAppointment(id: string) { return row<AppointmentRow>(await this.c.appointments.findOne({ _id: id as never })); }
+  /** Adds the note unless one with the same label is already there. Returns whether it was added. */
+  async addAppointmentNote(id: string, note: AppointmentNote): Promise<boolean> {
+    return (await this.c.appointments.updateOne({ _id: id as never, "caregiver_notes.label": { $ne: note.label } }, { $push: { caregiver_notes: note } } as never)).modifiedCount === 1;
+  }
+  /** Names of every caregiver of the person (also those who get no WhatsApp message), by id. */
+  async caregiverNames(elderId: string): Promise<Map<string, string>> {
+    const people = this.directory ? await this.directory.caregivers(elderId) : await this.contactsOf(elderId);
+    return new Map(people.map((c) => [c.id, c.name]));
+  }
   async appointmentsOf(elderId: string) { return rows<AppointmentRow>(await this.c.appointments.find({ elder_id: elderId }).sort({ starts_at_utc: 1 }).toArray()); }
   async previousAppointment(elderId: string, beforeUtcIso: string) { return row<AppointmentRow>(await this.c.appointments.find({ elder_id: elderId, starts_at_utc: { $lt: beforeUtcIso } }).sort({ starts_at_utc: -1 }).limit(1).next()); }
   /** Consultas nas proximas horas cujo aviso de vespera ainda nao saiu. */
