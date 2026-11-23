@@ -89,8 +89,10 @@ export function AgenteProvider({ children }: { children: ReactNode }) {
       const messageId = `u-${stamp}`;
       dispatch({ type: "send", conversationId: convId, message: { id: messageId, from: "user", text } });
       dispatch({ type: "typing", conversationId: convId, on: true });
+      let savedId = convId;
       try {
         const saved = isServerConversation(convId) ? await sendMessage(convId, text) : await createConversation(text);
+        savedId = saved.id;
         dispatch({ type: "saveChat", conversation: toConversation(saved, new Date()), replaces: convId });
         return true;
       } catch (e) {
@@ -98,7 +100,9 @@ export function AgenteProvider({ children }: { children: ReactNode }) {
         setNotice(failureMessage(e));
         return false;
       } finally {
+        // `saveChat` moves the indicator to the saved id, so clear both.
         dispatch({ type: "typing", conversationId: convId, on: false });
+        if (savedId !== convId) dispatch({ type: "typing", conversationId: savedId, on: false });
         void qc.invalidateQueries({ queryKey: conversationsKey });
       }
     }
