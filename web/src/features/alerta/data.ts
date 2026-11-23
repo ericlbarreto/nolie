@@ -130,15 +130,16 @@ export interface EscalationRow {
   state: RowState;
 }
 
+/** `name` is "Maria" or, when the server does not know the caregiver, "a família" (no gendered article on names). */
 const channelTitle: Record<string, (name: string, status: string) => string> = {
-  whatsapp_message: (n) => `WhatsApp para a ${n}`,
+  whatsapp_message: (n) => `WhatsApp para ${n}`,
   whatsapp_call: (n, s) => (s === "answered" ? `${n} atendeu no WhatsApp` : `Ligando no WhatsApp para ${n}`),
   phone_call: (n, s) =>
-    s === "answered" ? `${n} atendeu a ligação` : s === "skipped" ? `Ligação para o ${n} encerrada` : `Ligando para o ${n}`,
+    s === "answered" ? `${n} atendeu a ligação` : s === "skipped" ? `Ligação para ${n} encerrada` : `Ligando para ${n}`,
 };
 
 /** The "Quem já foi avisado" list, derived from the incident. */
-export function escalationRows(inc: IncidentView): EscalationRow[] {
+export function escalationRows(inc: IncidentView, names: Record<string, string>): EscalationRow[] {
   const rows: EscalationRow[] = [];
   const prompt = inc.timeline.find((t) => t.kind === "triage_prompt");
   if (prompt) {
@@ -151,7 +152,7 @@ export function escalationRows(inc: IncidentView): EscalationRow[] {
     });
   }
   for (const s of inc.escalation?.steps ?? []) {
-    const name = caregiverNames[s.caregiver_id] ?? "família";
+    const name = names[s.caregiver_id] ?? "a família";
     const live = s.status === "pending" || s.status === "sending";
     rows.push({
       id: `step-${s.order}`,
@@ -171,25 +172,34 @@ export function escalationRows(inc: IncidentView): EscalationRow[] {
     });
   }
   if (inc.closed_at) {
-    const who = caregiverNames[inc.resolved_by ?? ""] ?? "Família";
     const falseAlarm = inc.resolution === "false_alarm";
     rows.push({
       id: "resolution",
       time: hhmm(inc.closed_at),
-      title: falseAlarm ? `${who} marcou como falso alarme` : `${who} confirmou no local`,
-      detail: falseAlarm ? "Ninguém precisou ir até lá" : `"${inc.note ?? ""}"`,
+      title: closedBy(inc, names),
+      detail: falseAlarm ? "Ninguém precisou ir até lá" : inc.note ? `"${inc.note}"` : "",
       state: "resolved",
     });
   }
   return rows;
 }
 
+/** "Maria confirmou no local", "Cancelado na pulseira"... */
+function closedBy(inc: IncidentView, names: Record<string, string>): string {
+  const who = names[inc.resolved_by ?? ""] ?? "A família";
+  switch (inc.resolution) {
+    case "false_alarm": return `${who} marcou como falso alarme`;
+    case "help_arrived": return `${who} confirmou que a ajuda chegou`;
+    case "emergency_called": return `${who} chamou a emergência`;
+    case "ok_confirmed": return `${who} confirmou no local`;
+    default: return "Encerrado sem resposta da família";
+  }
+}
+
 /** Header subtitle after the place. */
-export function resolvedSummary(inc: IncidentView): string {
-  const who = caregiverNames[inc.resolved_by ?? ""] ?? "A família";
-  return inc.resolution === "false_alarm"
-    ? `${who} marcou como falso alarme`
-    : `${who} confirmou no local que ele está bem`;
+export function resolvedSummary(inc: IncidentView, names: Record<string, string>): string {
+  const who = names[inc.resolved_by ?? ""] ?? "A família";
+  return inc.resolution === "ok_confirmed" ? `${who} confirmou no local que ele está bem` : closedBy(inc, names);
 }
 
 /* ---------- Motion chart ---------- */

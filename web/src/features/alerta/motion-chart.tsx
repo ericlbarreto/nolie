@@ -73,7 +73,16 @@ function Trace({ strokeWidth, r, reduce }: { strokeWidth: number; r: number; red
 }
 
 /** "O que a pulseira sentiu": acceleration trace around the possible fall. */
-export function MotionChart({ desktop, impactG }: { desktop: boolean; impactG: number }) {
+export function MotionChart({
+  desktop,
+  impactG,
+  live,
+}: {
+  desktop: boolean;
+  impactG: number;
+  /** With the server's data: the real numbers, no invented times (the API sends the peak, not the samples). */
+  live?: { freeFallMs?: number; calm: boolean };
+}) {
   const reduce = !!useReducedMotion();
   const impact = `Impacto ${formatG(impactG)}`;
 
@@ -86,7 +95,7 @@ export function MotionChart({ desktop, impactG }: { desktop: boolean; impactG: n
           preserveAspectRatio="none"
           className="block h-[110px] w-full"
           role="img"
-          aria-label={`Queda livre, ${impact.toLowerCase()} e imóvel depois`}
+          aria-label={`Queda livre, ${impact.toLowerCase()}${live && !live.calm ? "" : " e imóvel depois"}`}
         >
           <Bands reduce={reduce} />
           <Trace strokeWidth={5} r={12} reduce={reduce} />
@@ -94,7 +103,9 @@ export function MotionChart({ desktop, impactG }: { desktop: boolean; impactG: n
         <div className="flex flex-wrap gap-2">
           <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-primary-strong">Queda livre</span>
           <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-urgent">{impact}</span>
-          <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-ink-muted">Imóvel depois</span>
+          {(!live || live.calm) && (
+            <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-ink-muted">Imóvel depois</span>
+          )}
         </div>
       </section>
     );
@@ -112,7 +123,7 @@ export function MotionChart({ desktop, impactG }: { desktop: boolean; impactG: n
     <section className="flex flex-col gap-4 rounded-lg border-2 border-primary-soft p-7">
       <div className="flex items-baseline justify-between gap-4">
         <h2 className="font-display text-2xl leading-[40px] font-bold text-ink">O que a pulseira sentiu</h2>
-        <span className="text-sm leading-[18px] text-ink-muted">{traceRangeLabel}</span>
+        {!live && <span className="text-sm leading-[18px] text-ink-muted">{traceRangeLabel}</span>}
       </div>
       <svg
         viewBox={`0 0 ${W} 230`}
@@ -132,10 +143,12 @@ export function MotionChart({ desktop, impactG }: { desktop: boolean; impactG: n
         <motion.text x={peakX + 12} y="34" {...label} fill="var(--color-urgent)" {...fadeLate}>
           {impact}
         </motion.text>
-        <text x={x(tracePhases.still[0]) + 24} y="14" {...label} fill={MUTED}>
-          Imóvel desde então
-        </text>
-        {traceTicks.map((t, i) => (
+        {(!live || live.calm) && (
+          <text x={x(tracePhases.still[0]) + 24} y="14" {...label} fill={MUTED}>
+            Imóvel desde então
+          </text>
+        )}
+        {!live && traceTicks.map((t, i) => (
           <text
             key={t.label}
             x={x(t.ms)}
@@ -148,8 +161,9 @@ export function MotionChart({ desktop, impactG }: { desktop: boolean; impactG: n
         ))}
       </svg>
       <p className="text-base/normal text-ink">
-        Meio segundo de queda livre, um impacto forte e nenhum movimento depois. É o padrão que a Nolie chama de possível
-        queda.
+        {live
+          ? `${live.freeFallMs ? `${(live.freeFallMs / 1000).toFixed(1).replace(".", ",")} s de queda livre, impacto de ` : "Impacto de "}${formatG(impactG)}${live.calm ? " e sem movimento depois" : ""}. Desenho ilustrativo: a pulseira envia só estes números.`
+          : "Meio segundo de queda livre, um impacto forte e nenhum movimento depois. É o padrão que a Nolie chama de possível queda."}
       </p>
     </section>
   );

@@ -180,3 +180,10 @@ export function weeklyInsightsFrom(insights: ApiInsights, tasks: ApiTask[]): Wee
   if (second) rows.push({ id: "highlight-1", label: second.label, status: { tone: "muted", label: `${second.count}×` } });
   return { title: "Insights da semana", highlight: { value: top.count, suffix: "×", text: `${top.label} esta semana.` }, rows };
 }
+
+/** What the detail screen says when "Falso alarme" or "Marcar como resolvido" fails (`status` 0 = no connection). */
+export function actionError(status: number): string {
+  if (status === 409) return "Esse alerta já foi encerrado.";
+  if (status === 0) return "Sem conexão com o servidor. Nada foi salvo.";
+  return "Não deu para salvar. Tente de novo.";
+}

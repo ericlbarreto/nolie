@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, useMotionValue, useTransform } from "motion/react";
 
 /** Waveform from the design: [height px, voiced]. */
@@ -26,17 +26,34 @@ function Waveform({ played }: { played?: boolean }) {
 }
 
 /**
- * Player for the triage clip. There is no audio file yet: it plays a silent
- * placeholder over the clip's duration so the controls and progress work.
+ * Player for the triage clip. With `src` it plays the real audio from the server; without it (the demo) it
+ * plays a silent placeholder over the clip's duration so the controls and progress work.
  */
-export function TriagePlayer({ seconds }: { seconds: number }) {
+export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }) {
   const [playing, setPlaying] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const audio = useRef<HTMLAudioElement>(null);
   const progress = useMotionValue(0);
   const clip = useTransform(progress, (p) => `inset(0 ${(100 - p * 100).toFixed(2)}% 0 0)`);
 
+  const toggle = () => {
+    if (!src) return setPlaying((p) => !p);
+    const el = audio.current;
+    if (!el) return;
+    if (el.paused) void el.play().catch(() => setFailed(true));
+    else el.pause();
+  };
+  const onTime = () => {
+    const el = audio.current;
+    if (!el) return;
+    const total = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : seconds;
+    progress.set(Math.min(1, el.currentTime / total));
+    setElapsed(Math.floor(el.currentTime));
+  };
+
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || src) return;
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {
@@ -54,15 +71,27 @@ export function TriagePlayer({ seconds }: { seconds: number }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, seconds, progress]);
+  }, [playing, seconds, progress, src]);
 
   const started = playing || elapsed > 0;
 
   return (
     <div className="flex items-center gap-4 rounded-md bg-bg px-4 py-3">
+      {src && (
+        <audio
+          ref={audio}
+          src={src}
+          preload="none"
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => { setPlaying(false); setElapsed(0); progress.set(0); }}
+          onTimeUpdate={onTime}
+          onError={() => setFailed(true)}
+        />
+      )}
       <button
         type="button"
-        onClick={() => setPlaying((p) => !p)}
+        onClick={toggle}
         aria-label={playing ? "Pausar gravação" : "Ouvir gravação"}
         aria-pressed={playing}
         className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-strong transition-transform duration-150 active:scale-95"
@@ -94,7 +123,7 @@ export function TriagePlayer({ seconds }: { seconds: number }) {
         </div>
       </div>
       <span className="shrink-0 text-sm leading-[18px] font-semibold text-ink-muted tabular-nums">
-        {started ? clock(elapsed) : clock(seconds)}
+        {failed ? "Sem áudio" : started ? clock(elapsed) : clock(seconds)}
       </span>
     </div>
   );
@@ -106,11 +135,16 @@ export function Triage({
   seconds,
   transcript,
   reading,
+  verdict = { label: "Sem resposta", urgent: true },
+  clip,
 }: {
   desktop: boolean;
   seconds: number;
   transcript: string;
   reading: string;
+  verdict?: { label: string; urgent: boolean };
+  /** `undefined`: the demo's silent placeholder. `null`: the server has no clip. Otherwise the clip's audio URL. */
+  clip?: { src: string } | null;
 }) {
   return (
     <section className={`flex flex-col gap-4 rounded-lg bg-paper ${desktop ? "p-7" : "p-5"}`}>
@@ -126,19 +160,29 @@ export function Triage({
         </h2>
         <span className="text-sm leading-[18px] text-ink-muted">Triagem, não diagnóstico</span>
       </div>
-      <p className="text-base/normal text-ink">A pulseira perguntou "Você está bem?" e gravou {seconds} segundos.</p>
-      <TriagePlayer seconds={seconds} />
-      <div className="flex flex-col gap-[6px]">
-        <span className={`text-sm leading-[18px] text-ink-muted ${desktop ? "font-bold" : "font-medium"}`}>
-          Transcrição
-        </span>
-        <p className="text-lg/normal text-ink">{transcript}</p>
-      </div>
+      <p className="text-base/normal text-ink">
+        A pulseira perguntou "Você está bem?"{clip === null ? "." : ` e gravou ${seconds} segundos.`}
+      </p>
+      {clip === null ? (
+        <p className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">Sem áudio desta vez.</p>
+      ) : (
+        <TriagePlayer seconds={seconds} src={clip?.src} />
+      )}
+      {transcript && (
+        <div className="flex flex-col gap-[6px]">
+          <span className={`text-sm leading-[18px] text-ink-muted ${desktop ? "font-bold" : "font-medium"}`}>
+            Transcrição
+          </span>
+          <p className="text-lg/normal text-ink">{transcript}</p>
+        </div>
+      )}
       <div className={`flex items-start rounded-md bg-bg p-4 ${desktop ? "gap-3" : "flex-col gap-[10px]"}`}>
-        <span className="flex h-7 shrink-0 items-center text-sm leading-[22px] font-semibold text-urgent">
-          Sem resposta
+        <span
+          className={`flex h-7 shrink-0 items-center text-sm leading-[22px] font-semibold ${verdict.urgent ? "text-urgent" : "text-ink"}`}
+        >
+          {verdict.label}
         </span>
-        <p className="text-base/normal text-ink">{reading}</p>
+        {reading && <p className="text-base/normal text-ink">{reading}</p>}
       </div>
     </section>
   );
