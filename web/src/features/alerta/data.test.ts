@@ -82,3 +82,12 @@ describe("clip without triage", () => {
     expect(audioPlacement(false, undefined)).toBe("triage"); // demo
   });
 });
+
+describe("live resolved wording", () => {
+  const closed = makeIncident({ status: "resolved", closed_at: "2026-11-21T17:41:00.000Z", resolution: "ok_confirmed", resolved_by: "cg_maria" });
+  it("does not claim on-site confirmation on the live path", () => {
+    expect(resolvedSummary(closed, { cg_maria: "Maria" }, true)).toBe("Maria marcou como resolvido");
+    expect(escalationRows(closed, { cg_maria: "Maria" }, true).at(-1)!.title).toBe("Maria marcou como resolvido");
+    expect(resolvedSummary(closed, { cg_maria: "Maria" })).toBe("Maria confirmou no local que ele está bem");
+  });
+});

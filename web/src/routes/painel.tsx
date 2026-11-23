@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Stagger, StaggerItem, easeOutSoft } from "../components/motion";
 import { demoActions, useDemo } from "../lib/demo-store";
-import { API_URL, apiPost, CAREGIVER_ID } from "../lib/api";
+import { ApiError, API_URL, apiPost, CAREGIVER_ID } from "../lib/api";
 import { AgentCard } from "../features/painel/agent-card";
 import { AlertCard } from "../features/painel/alert-card";
 import { AllClearCard } from "../features/painel/all-clear-card";
@@ -25,7 +26,7 @@ import {
   type WeeklyInsights,
 } from "../features/painel/data";
 import { useOverview, usePainelLive, useTimeline, useVoiceDay } from "../features/painel/live";
-import { agentSummaryFrom, alertFrom, allClearFrom, dayEventsFrom, greetingFrom, weeklyInsightsFrom } from "../features/painel/map";
+import { actionError, agentSummaryFrom, alertFrom, allClearFrom, dayEventsFrom, greetingFrom, weeklyInsightsFrom } from "../features/painel/map";
 
 /** `?estado=alerta` / `?estado=tudo-bem` force a state (for screenshots). */
 function useAlertActive() {
@@ -55,9 +56,11 @@ interface PainelViewProps {
   agent: AgentSummary | null;
   insights: WeeklyInsights | null;
   onFalseAlarm: () => void;
+  /** Shown when "Falso alarme" fails. */
+  actionError?: string | null;
 }
 
-function PainelView({ greeting, active, alert: activeAlertData, startedAt, allClear, events, timelineReady = true, agent, insights, onFalseAlarm }: PainelViewProps) {
+function PainelView({ greeting, active, alert: activeAlertData, startedAt, allClear, events, timelineReady = true, agent, insights, onFalseAlarm, actionError: failure }: PainelViewProps) {
   const reduce = useReducedMotion();
 
   const swap = {
@@ -80,6 +83,11 @@ function PainelView({ greeting, active, alert: activeAlertData, startedAt, allCl
       </StaggerItem>
 
       <StaggerItem className="mx-4 md:mx-16">
+        {failure && (
+          <p role="alert" className="pb-2 text-sm leading-[18px] text-urgent">
+            {failure}
+          </p>
+        )}
         <AutoHeight>
           <AnimatePresence mode="popLayout" initial={false}>
             {active ? (
@@ -144,6 +152,8 @@ function LivePainel() {
   const overview = useOverview();
   const timeline = useTimeline();
   const voice = useVoiceDay();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
 
   if (overview.isError && !overview.data) {
     return <p className="px-5 py-10 text-base text-ink md:px-16">Não deu para carregar o painel. Tente de novo em instantes.</p>;
@@ -157,13 +167,18 @@ function LivePainel() {
   const active = forced === "alerta" ? true : forced === "tudo-bem" ? false : !!incident;
 
   const onFalseAlarm = async () => {
-    if (!incident) return;
+    if (!incident || busy) return;
+    setBusy(true);
+    setFailure(null);
     try {
       await apiPost(`/api/incidents/${incident.id}/false-alarm`, { caregiver_id: CAREGIVER_ID });
-    } catch {
-      /* someone else may have closed it: the refresh below shows the server's state */
+    } catch (e) {
+      setFailure(actionError(e instanceof ApiError ? e.status : 0));
+    } finally {
+      setBusy(false);
+      // On success and on a conflict alike, the screen shows what the server holds.
+      await qc.invalidateQueries({ queryKey: ["painel"] });
     }
-    await qc.invalidateQueries({ queryKey: ["painel"] });
   };
 
   return (
@@ -172,12 +187,13 @@ function LivePainel() {
       active={active}
       alert={incident ? alertFrom(incident, names, now) : activeAlert}
       startedAt={incident?.opened_at ?? now.toISOString()}
-      allClear={allClearFrom(voice?.messages, voice?.tasks, now, timeline.data?.items.length ?? 0)}
+      allClear={allClearFrom(voice?.messages, voice?.tasks, now, timeline.data ? timeline.data.items.length : null)}
       events={timeline.data ? dayEventsFrom(timeline.data, voice?.messages) : []}
       timelineReady={!!timeline.data}
       agent={voice ? agentSummaryFrom(voice.messages, voice.tasks) : null}
       insights={voice ? weeklyInsightsFrom(voice.insights, voice.tasks) : null}
       onFalseAlarm={() => void onFalseAlarm()}
+      actionError={failure}
     />
   );
 }

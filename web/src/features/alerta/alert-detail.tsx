@@ -85,7 +85,7 @@ interface DetailProps {
 function DetailView(p: DetailProps) {
   const desktop = useIsDesktop();
   const { incident, resolved } = p;
-  const rows = escalationRows(incident, p.names);
+  const rows = escalationRows(incident, p.names, !!p.live);
 
   const header = (
     <AlertHeader
@@ -96,7 +96,7 @@ function DetailView(p: DetailProps) {
       lead={p.lead}
       ago={p.ago}
       resolvedAt={incident.closed_at ? hhmm(incident.closed_at) : ""}
-      resolvedSummary={resolvedSummary(incident, p.names)}
+      resolvedSummary={resolvedSummary(incident, p.names, !!p.live)}
       error={p.error}
       busy={p.busy}
       onFalseAlarm={p.onFalseAlarm}

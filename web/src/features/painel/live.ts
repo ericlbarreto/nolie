@@ -84,7 +84,7 @@ export function usePainelLive(): void {
                   ...o,
                   device: {
                     ...o.device,
-                    online: event.online as boolean,
+                    ...(typeof event.online === "boolean" ? { online: event.online } : {}),
                     ...(typeof event.battery === "number" ? { battery: event.battery } : {}),
                     ...(typeof event.wifi_rssi === "number" ? { wifi_rssi: event.wifi_rssi } : {}),
                     ...(typeof event.last_seen_at === "string" ? { last_seen_at: event.last_seen_at } : {}),

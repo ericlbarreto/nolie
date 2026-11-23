@@ -77,9 +77,16 @@ function stepTitle(channel: string, name: string, state: EscalationStep["state"]
   return state === "current" ? `Ligando para ${name}` : state === "next" ? `Ligar para ${name}` : `Ligação para ${name}`;
 }
 
+const MASCULINE_ROOMS = ["quarto", "banheiro", "escritório"];
+/** "na sala", "no quarto": the article follows the room's gender (default feminine). */
+export function inRoom(room: string): string {
+  const r = room.trim().toLowerCase();
+  return `${MASCULINE_ROOMS.includes(r) ? "no" : "na"} ${r}`;
+}
+
 export function alertFrom(inc: IncidentView, names: Record<string, string>, now: Date): ActiveAlert {
   const room = inc.location?.room?.trim();
-  const title = inc.type === "sos" ? "Pedido de ajuda (SOS)" : room ? `Possível queda na ${room.toLowerCase()}` : "Possível queda";
+  const title = inc.type === "sos" ? "Pedido de ajuda (SOS)" : room ? `Possível queda ${inRoom(room)}` : "Possível queda";
   const steps: EscalationStep[] = [];
   const raw = inc.escalation?.steps ?? [];
   const currentIdx = raw.findIndex((s) => s.status === "sending" || s.status === "pending");
@@ -151,7 +158,11 @@ export function agentSummaryFrom(messages: ApiMessage[], tasks: ApiTask[]): Agen
  * `messages`/`tasks` are `undefined` when the voice side is off. `incidentsToday` is the number of incidents in
  * today's timeline: the card never calls the day quiet when one was closed earlier. Counts only, no verdict.
  */
-export function allClearFrom(messages: ApiMessage[] | undefined, tasks: ApiTask[] | undefined, now: Date, incidentsToday = 0): AllClearSummary {
+export function allClearFrom(messages: ApiMessage[] | undefined, tasks: ApiTask[] | undefined, now: Date, incidentsToday: number | null = 0): AllClearSummary {
+  // `null`: the timeline has not loaded, so the card cannot say anything about the day yet.
+  if (incidentsToday === null) {
+    return { status: "Nenhum alerta agora.", title: "Sem alerta agora", summary: "Carregando o resumo do dia…", meta: `Atualizado às ${hhmm(now.toISOString())}`, phone: "" };
+  }
   const closed = incidentsToday > 0 ? `${count(incidentsToday, "alerta", "alertas")} hoje, já ${incidentsToday === 1 ? "encerrado" : "encerrados"}.` : "";
   let summary: string;
   if (!messages || !tasks) summary = closed || "Nenhum alerta hoje.";

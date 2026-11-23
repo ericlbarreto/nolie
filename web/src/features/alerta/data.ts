@@ -146,7 +146,7 @@ export function triageDetail(inc: IncidentView, promptData?: Record<string, unkn
 }
 
 /** The "Quem já foi avisado" list, derived from the incident. */
-export function escalationRows(inc: IncidentView, names: Record<string, string>): EscalationRow[] {
+export function escalationRows(inc: IncidentView, names: Record<string, string>, live = false): EscalationRow[] {
   const rows: EscalationRow[] = [];
   const prompt = inc.timeline.find((t) => t.kind === "triage_prompt");
   if (prompt) {
@@ -183,7 +183,7 @@ export function escalationRows(inc: IncidentView, names: Record<string, string>)
     rows.push({
       id: "resolution",
       time: hhmm(inc.closed_at),
-      title: closedBy(inc, names),
+      title: closedBy(inc, names, live),
       detail: falseAlarm ? "Ninguém precisou ir até lá" : inc.note ? `"${inc.note}"` : "",
       state: "resolved",
     });
@@ -192,21 +192,22 @@ export function escalationRows(inc: IncidentView, names: Record<string, string>)
 }
 
 /** "Maria confirmou no local", "Cancelado na pulseira"... */
-function closedBy(inc: IncidentView, names: Record<string, string>): string {
+function closedBy(inc: IncidentView, names: Record<string, string>, live = false): string {
   const who = names[inc.resolved_by ?? ""] ?? "A família";
   switch (inc.resolution) {
     case "false_alarm": return `${who} marcou como falso alarme`;
     case "help_arrived": return `${who} confirmou que a ajuda chegou`;
     case "emergency_called": return `${who} chamou a emergência`;
-    case "ok_confirmed": return `${who} confirmou no local`;
+    case "ok_confirmed": return live ? `${who} marcou como resolvido` : `${who} confirmou no local`;
     default: return "Encerrado sem resposta da família";
   }
 }
 
 /** Header subtitle after the place. */
-export function resolvedSummary(inc: IncidentView, names: Record<string, string>): string {
+/** `live`: server data, where "resolved" does not mean someone was on site or that he is well. */
+export function resolvedSummary(inc: IncidentView, names: Record<string, string>, live = false): string {
   const who = names[inc.resolved_by ?? ""] ?? "A família";
-  return inc.resolution === "ok_confirmed" ? `${who} confirmou no local que ele está bem` : closedBy(inc, names);
+  return inc.resolution === "ok_confirmed" && !live ? `${who} confirmou no local que ele está bem` : closedBy(inc, names, live);
 }
 
 /* ---------- Motion chart ---------- */

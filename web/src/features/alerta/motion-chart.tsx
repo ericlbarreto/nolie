@@ -133,9 +133,7 @@ export function MotionChart({
         <div className="flex flex-wrap gap-2">
           <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-primary-strong">Queda livre</span>
           <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-urgent">{impact}</span>
-          {(
-            <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-ink-muted">Imóvel depois</span>
-          )}
+          <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-ink-muted">Imóvel depois</span>
         </div>
       </section>
     );
@@ -173,11 +171,9 @@ export function MotionChart({
         <motion.text x={peakX + 12} y="34" {...label} fill="var(--color-urgent)" {...fadeLate}>
           {impact}
         </motion.text>
-        {(
-          <text x={x(tracePhases.still[0]) + 24} y="14" {...label} fill={MUTED}>
-            Imóvel desde então
-          </text>
-        )}
+        <text x={x(tracePhases.still[0]) + 24} y="14" {...label} fill={MUTED}>
+          Imóvel desde então
+        </text>
         {traceTicks.map((t, i) => (
           <text
             key={t.label}

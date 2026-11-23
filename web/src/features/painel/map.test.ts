@@ -77,6 +77,14 @@ describe("alertFrom", () => {
     ]);
   });
 
+  it("uses the article of the room", () => {
+    const at = (room: string) => alertFrom(makeIncident({ location: { source: "registered", room, captured_at: inc.opened_at, age_s_at_open: 0 } }), names, now).title;
+    expect(at("Quarto")).toBe("Possível queda no quarto");
+    expect(at("Banheiro")).toBe("Possível queda no banheiro");
+    expect(at("Sala")).toBe("Possível queda na sala");
+    expect(at("Cozinha")).toBe("Possível queda na cozinha");
+  });
+
   it("covers SOS, no room, other verdicts and a SAMU time already past", () => {
     const sos = alertFrom(makeIncident({ type: "sos" }), names, now);
     expect(sos.title).toBe("Pedido de ajuda (SOS)");
@@ -142,6 +150,12 @@ describe("agent and all-clear summaries", () => {
     expect(one.summary).toBe("1 alerta hoje, já encerrado. Nenhum recado hoje.");
     expect(allClearFrom(messages, tasks, AFTERNOON, 2).summary).toBe("2 alertas hoje, já encerrados. Mandou 3 recados hoje. 2 coisas precisam de alguém.");
     expect(allClearFrom(undefined, undefined, AFTERNOON, 1).summary).toBe("1 alerta hoje, já encerrado.");
+  });
+
+  it("allClearFrom does not claim a quiet day while the timeline is loading", () => {
+    const a = allClearFrom([], [], AFTERNOON, null);
+    expect(a.status).toBe("Nenhum alerta agora.");
+    expect(a.summary).toBe("Carregando o resumo do dia…");
   });
 
   it("allClearFrom with recados and tasks", () => {
