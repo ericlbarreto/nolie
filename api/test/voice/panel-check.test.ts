@@ -16,7 +16,7 @@ afterAll(async () => { await mongoose.disconnect(); await mongod?.stop(); });
 
 const PERSON = DEMO_PERSON_ID;
 
-async function boot() {
+async function boot(demoToken?: string) {
   await mongoose.disconnect();
   await mongoose.connect(mongod!.getUri(`t_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true });
   const repository = new InMemoryRepository();
@@ -26,13 +26,14 @@ async function boot() {
   const notifier: Notifier = { async send(to, text) { sent.push({ to: to.name, text }); return { ok: true, id: "t" }; } };
   const config = loadConfig({ OSM: "0", COMMIT_WINDOW_S: "10" } as NodeJS.ProcessEnv);
   const app = await buildApp({
-    repository, clock: () => clock, webOrigin: "http://localhost:5173",
+    repository, clock: () => clock, demoToken, webOrigin: "http://localhost:5173",
     voice: { config: config.voice, db: mongoose.connection.db!, demoPersonId: PERSON, overrides: { notifier, prices: demoPrices(() => clock), pharmacies: demoPharmacies, extractFn: null, planner: undefined } },
   });
   const voice = app.voice!;
-  const say = async (text: string) => (await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: PERSON, text } })).json();
-  const get = async (url: string) => (await app.inject({ method: "GET", url })).json();
-  const post = (url: string, payload: unknown) => app.inject({ method: "POST", url, payload: payload as object });
+  const auth = demoToken ? { authorization: `Bearer ${demoToken}` } : {};
+  const say = async (text: string) => (await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", headers: auth, payload: { elder_id: PERSON, text } })).json();
+  const get = async (url: string) => (await app.inject({ method: "GET", url, headers: auth })).json();
+  const post = (url: string, payload: unknown) => app.inject({ method: "POST", url, headers: auth, payload: payload as object });
   const detail = (id: string) => get(`/api/persons/${PERSON}/messages/${id}`);
   return { app, voice, sent, say, get, post, detail, adv: (s: number) => { clock = new Date(clock.getTime() + s * 1000); } };
 }
@@ -52,6 +53,10 @@ suite("conferir um recado retido pelo painel", () => {
     const after = await detail(id);
     expect(after.status).not.toBe("waiting");
     expect(after.confirmation).toBeNull();
+    expect((await voice.store.getEvent(id))!.status).toBe("confirmed");
+    const steps = (await voice.store.actionsOfEvent(id)).filter((a) => a.kind !== "checker_request");
+    expect(steps.length).toBeGreaterThan(0);
+    expect(steps.every((a) => a.status !== "needs_confirmation" && a.status !== "cancelled")).toBe(true); // released, none cancelled
     await app.close();
   });
 
@@ -126,6 +131,59 @@ suite("conferir um recado retido pelo painel", () => {
     expect(ok.json()).toEqual({ ok: true, medication: "Losartana", dose: "50 mg" });
     await settle(voice.store); adv(11);
     expect((await detail(id)).confirmation).toBeNull();
+    await app.close();
+  });
+
+  it("one winner: confirm after reject is refused and writes nothing", async () => {
+    const { app, voice, say, post, detail } = await boot();
+    const id = (await say("Faltou o remédio.")).events[0].id;
+    expect((await post(`${base}/${id}/reject`, { caregiver_id: "cg_pedro" })).statusCode).toBe(200);
+    const late = await post(`${base}/${id}/confirm`, { caregiver_id: "cg_maria", medication_name: "Losartana" });
+    expect(late.statusCode).toBe(409);
+    expect(late.json()).toEqual({ error: "not_waiting" });
+    const ev = (await voice.store.getEvent(id))!;
+    expect(ev.status).toBe("rejected");
+    expect(ev.details.medication_name).toBeUndefined();
+    expect((await detail(id)).status).toBe("rejected");
+    await app.close();
+  });
+
+  it("one winner: two concurrent confirms give exactly one 200 and one 409", async () => {
+    const { app, say, post } = await boot();
+    const id = (await say("Minha consulta é na quinta.")).events[0].id;
+    const rs = await Promise.all([post(`${base}/${id}/confirm`, { caregiver_id: "cg_maria" }), post(`${base}/${id}/confirm`, { caregiver_id: "cg_pedro" })]);
+    expect(rs.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const mixed = await say("Minha consulta é na sexta.");
+    const id2 = mixed.events[0].id;
+    const rs2 = await Promise.all([post(`${base}/${id2}/confirm`, { caregiver_id: "cg_maria" }), post(`${base}/${id2}/reject`, { caregiver_id: "cg_pedro" })]);
+    expect(rs2.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    await app.close();
+  });
+
+  it("unknown person is 404, and the bearer token is required when one is set", async () => {
+    const { app, post } = await boot();
+    for (const a of ["confirm", "reject"]) {
+      const r = await post(`/api/persons/nobody/messages/ev_x/${a}`, { caregiver_id: "cg_maria" });
+      expect(r.statusCode).toBe(404);
+      expect(r.json()).toEqual({ error: "person_not_found" });
+    }
+    expect((await app.inject({ method: "GET", url: "/api/persons/nobody/messages/ev_x" })).json()).toEqual({ error: "person_not_found" });
+    await app.close();
+    const guarded = await boot("secret");
+    const url = `${base}/ev_x/confirm`;
+    expect((await guarded.app.inject({ method: "POST", url, payload: { caregiver_id: "cg_maria" } })).statusCode).toBe(401);
+    expect((await guarded.app.inject({ method: "POST", url: `${base}/ev_x/reject`, payload: { caregiver_id: "cg_maria" } })).statusCode).toBe(401);
+    expect((await guarded.post(url, { caregiver_id: "cg_maria" })).statusCode).toBe(404); // with the token it gets through to the 404
+    await guarded.app.close();
+  });
+
+  it("an unknown medication_id with no name is medication_required", async () => {
+    const { app, post, detail, say } = await boot();
+    const id = (await say("Faltou o remédio.")).events[0].id;
+    const r = await post(`${base}/${id}/confirm`, { caregiver_id: "cg_maria", medication_id: "med_nope" });
+    expect(r.statusCode).toBe(400);
+    expect(r.json()).toEqual({ error: "medication_required" });
+    expect((await detail(id)).status).toBe("waiting");
     await app.close();
   });
 });
