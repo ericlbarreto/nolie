@@ -118,6 +118,11 @@ export function useLiveData(): { data: LiveData | undefined; error: boolean } {
   return { data, error };
 }
 
+/** The action that puts the screen back on the last state the server gave, or `null` while nothing has arrived. */
+export function restoreAction(data: LiveData | undefined): AgenteAction | null {
+  return data ? { type: "loadLive", ...data } : null;
+}
+
 /* ------------------------------------------------- insights and caregivers */
 
 /** `GET /insights`: a factual count of what he said in the last 7 days (no cause, no advice). */
@@ -181,7 +186,7 @@ export function useLiveDispatch(dispatch: (a: AgenteAction) => void, onError: (m
   return useCallback((action: AgenteAction) => {
     ref.current(action);
     if (!liveEnabled) return;
-    const send = (path: string, body: object = {}) => apiPostCoded(`${base}/tasks/${path}`, body).catch((e: unknown) => errRef.current(e instanceof ApiCodeError ? errorMessage(e.status, e.code) : errorMessage(0, undefined))).finally(() => void qc.invalidateQueries({ queryKey: ["voice"] }));
+    const send = (path: string, body: object = {}) => apiPostCoded(`${base}/tasks/${path}`, body).catch((e: unknown) => errRef.current(e instanceof ApiCodeError ? errorMessage(e.status, e.code) : errorMessage(-1, undefined))).finally(() => void qc.invalidateQueries({ queryKey: ["voice"] }));
     if (action.type === "take") void send(`${action.taskId}/claim`, { caregiver_id: CAREGIVER_ID });
     else if (action.type === "assign") void send(`${action.taskId}/assign`, { caregiver_id: action.person });
     else if (action.type === "askGroup") void send(`${action.taskId}/ask-group`);

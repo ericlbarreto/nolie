@@ -3,7 +3,7 @@ import { MotionConfig } from "motion/react";
 import { ConversationModal } from "./conversation-modal";
 import { AGENT_DELAY_MS, cannedReply } from "./data";
 import { Notice } from "./notice";
-import { liveEnabled, useLiveData, useLiveDispatch } from "./live";
+import { liveEnabled, restoreAction, useLiveData, useLiveDispatch, type LiveData } from "./live";
 import { AgenteContext, agenteReducer, initialAgenteState, type AgenteState } from "./state";
 
 /**
@@ -32,8 +32,17 @@ export function AgenteProvider({ children }: { children: ReactNode }) {
   const [state, rawDispatch] = useReducer(agenteReducer, liveEnabled ? emptyLive : initialAgenteState);
   const [notice, setNotice] = useState<string | null>(null);
   const closeNotice = useCallback(() => setNotice(null), []);
-  const dispatch = useLiveDispatch(rawDispatch, setNotice);
+  const lastServer = useRef<LiveData | undefined>(undefined);
+  // A failed action: tell the person and put the screen back on the last server state (the refetch may not change
+  // `live.data`, so the effect below would not do it).
+  const onActionError = useCallback((message: string) => {
+    setNotice(message);
+    const back = restoreAction(lastServer.current);
+    if (back) rawDispatch(back);
+  }, []);
+  const dispatch = useLiveDispatch(rawDispatch, onActionError);
   const live = useLiveData();
+  lastServer.current = live.data;
   // The server's messages and tasks; if it cannot be reached (and nothing came yet), the demo ones, labelled as such.
   useEffect(() => {
     if (live.data) rawDispatch({ type: "loadLive", ...live.data });

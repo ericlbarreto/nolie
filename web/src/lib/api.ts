@@ -80,5 +80,7 @@ export async function apiPostCoded<T>(path: string, body: unknown = {}): Promise
     const code = await res.json().then((j: { error?: unknown }) => (typeof j.error === "string" ? j.error : undefined)).catch(() => undefined);
     throw new ApiCodeError(res.status, `POST ${path} → HTTP ${res.status}`, code);
   }
-  return (await res.json()) as T;
+  // A saved write may answer with an empty or non-JSON body; that is still a success.
+  const text = await res.text().catch(() => "");
+  try { return JSON.parse(text) as T; } catch { return {} as T; }
 }
