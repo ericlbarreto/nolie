@@ -4,7 +4,8 @@
  * build a Google Maps search link).
  */
 
-export type PersonId = "maria" | "pedro" | "ana";
+/** The demo people are `maria`, `pedro`, `ana`; with the API on it is the server's caregiver id. */
+export type PersonId = string;
 export type Category = "Remédio" | "Consulta" | "Saúde" | "Pedido" | "Sono";
 
 export interface Person {
@@ -21,8 +22,6 @@ export const people: Person[] = [
   { id: "pedro", name: "Pedro", role: "filho", initial: "P", menuHint: "mora a 2 km" },
   { id: "ana", name: "Ana", role: "neta", initial: "A" },
 ];
-
-export const viewerId: PersonId = "maria";
 
 export interface Place {
   name: string;

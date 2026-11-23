@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
-import { people, viewerId } from "./data";
+import { people } from "./data";
+import { viewer } from "./people";
 import { liveEnabled, useLiveMembers, type LiveMember } from "./live";
 import { useAgente, workload, workloadLine } from "./state";
 import { Initial } from "./ui";
@@ -85,7 +86,7 @@ function DemoWhoDoesWhat() {
               key={p.id}
               className={`flex items-center gap-3 border-t border-[#E4E1E8] ${i === people.length - 1 ? "pt-3" : "py-3"}`}
             >
-              <Initial letter={p.initial} tone={p.id === viewerId ? "primary" : "neutral"} />
+              <Initial letter={p.initial} tone={p.id === viewer() ? "primary" : "neutral"} />
               <div className="flex min-w-0 grow basis-0 flex-col">
                 <p className="text-sm leading-5 font-medium text-ink">
                   {p.name} · {p.role}

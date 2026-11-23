@@ -5,8 +5,6 @@ import {
   recadosHoje,
   weekDays,
   weekGroups,
-  people,
-  viewerId,
   type ChatMessage,
   type Conversation,
   type PersonId,
@@ -15,6 +13,7 @@ import {
   type WeekDay,
   type WeekGroup,
 } from "./data";
+import { personLabel, viewer } from "./people";
 
 export interface AgenteState {
   tasks: Task[];
@@ -66,7 +65,7 @@ export function agenteReducer(state: AgenteState, action: AgenteAction): AgenteS
       return {
         ...state,
         tasks: updateTask(state.tasks, action.taskId, (t) =>
-          t.done ? t : { ...t, owner: { kind: "person", person: viewerId, since: "agora" } },
+          t.done ? t : { ...t, owner: { kind: "person", person: viewer(), since: "agora" } },
         ),
       };
     case "assign":
@@ -84,7 +83,7 @@ export function agenteReducer(state: AgenteState, action: AgenteAction): AgenteS
         ...state,
         tasks: updateTask(state.tasks, action.taskId, (t) => ({
           ...t,
-          done: { by: t.owner.kind === "person" ? t.owner.person : viewerId, when: "agora", quoteWhen: "hoje" },
+          done: { by: t.owner.kind === "person" ? t.owner.person : viewer(), when: "agora", quoteWhen: "hoje" },
         })),
       };
     case "openChat":
@@ -152,7 +151,7 @@ export function taskStatus(t: Task): TaskStatus {
 }
 
 export function personById(id: PersonId) {
-  return people.find((p) => p.id === id)!;
+  return personLabel(id);
 }
 
 export function summaryCounts(tasks: Task[]) {

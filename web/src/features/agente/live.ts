@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost, API_URL, CAREGIVER_ID, connectLive, PERSON_ID } from "../../lib/api";
-import { people, type Category, type PersonId, type PriceInfo, type Recado, type Task, type WeekDay, type WeekGroup } from "./data";
+import { type Category, type PriceInfo, type Recado, type Task, type WeekDay, type WeekGroup } from "./data";
+import { registerPeople } from "./people";
 import type { AgenteAction } from "./state";
 
 /**
@@ -36,13 +37,6 @@ const hm = (iso: string) => { const d = new Date(iso); return `${d.getHours()}h$
 const quoted = (q: string) => `"${q}"`;
 const STATUS_TEXT: Record<ApiMessage["status"], string> = { recorded: "Registrado", waiting: "Aguardando conferência", working: "Em andamento", done: "Concluído", failed: "Falhou", rejected: "Corrigido" };
 
-/** The demo caregivers are `cg_maria`, `cg_pedro`, `cg_ana`; the screen knows them as `maria`, `pedro`, `ana`. */
-export const toPersonId = (caregiverId: string): PersonId => {
-  const id = caregiverId.replace(/^cg_/, "");
-  return people.some((p) => p.id === id) ? (id as PersonId) : "maria";
-};
-export const toCaregiverId = (id: PersonId) => `cg_${id}`;
-
 const brl = (n: number) => `R$ ${n.toFixed(2).replace(".", ",")}`;
 const toPrices = (p: ApiPrices | null): PriceInfo | undefined =>
   p && p.offers.length ? { source: p.source, foundAt: hm(p.found_at), offers: p.offers.map((o) => ({ store: o.store, price: brl(o.price_brl), url: o.url })) } : undefined;
@@ -55,9 +49,17 @@ export function toRecado(m: ApiMessage): Recado {
   };
 }
 
+/** Teaches the people registry the names the server gave to the task owners and to who finished each task. */
+export function registerTaskPeople(items: ApiTask[]): void {
+  registerPeople(items.flatMap((t) => [
+    ...(t.owner.kind === "person" ? [{ id: t.owner.caregiver_id, name: t.owner.name }] : []),
+    ...(t.done ? [{ id: t.done.by, name: t.done.name }] : []),
+  ]));
+}
+
 export function toTask(t: ApiTask): Task {
   const owner: Task["owner"] =
-    t.owner.kind === "person" ? { kind: "person", person: toPersonId(t.owner.caregiver_id), since: `às ${hm(t.owner.since)}`, via: t.owner.via === "panel" ? "pelo painel" : undefined }
+    t.owner.kind === "person" ? { kind: "person", person: t.owner.caregiver_id, since: `às ${hm(t.owner.since)}`, via: t.owner.via === "panel" ? "pelo painel" : undefined }
     : t.owner.kind === "group" ? { kind: "group" } : { kind: "none" };
   return {
     id: t.id, category: t.category, requestedAt: hm(t.requested_at), title: t.title, short: t.title.replace(/^Comprar /, ""),
@@ -67,7 +69,7 @@ export function toTask(t: ApiTask): Task {
     eventId: t.event_id ?? undefined,
     importance: t.importance.level,
     owner,
-    done: t.done ? { by: toPersonId(t.done.by), when: hm(t.done.at), quoteWhen: "hoje" } : undefined,
+    done: t.done ? { by: t.done.by, when: hm(t.done.at), quoteWhen: "hoje" } : undefined,
   };
 }
 
@@ -109,7 +111,7 @@ export function useLiveData(): { data: LiveData | undefined; error: boolean } {
   const error = week.isError || day.isError || tasks.isError;
   // Memoised on the fetched payloads: a new object on every render would make the screen's effect run forever.
   const data = useMemo<LiveData | undefined>(
-    () => (week.data && day.data && tasks.data ? { recados: day.data.items.map(toRecado), tasks: tasks.data.items.map(toTask), ...toWeek(week.data.items) } : undefined),
+    () => (week.data && day.data && tasks.data ? (registerTaskPeople(tasks.data.items), { recados: day.data.items.map(toRecado), tasks: tasks.data.items.map(toTask), ...toWeek(week.data.items) }) : undefined),
     [week.data, day.data, tasks.data],
   );
   return { data, error };
@@ -153,6 +155,7 @@ export function useLiveMembers(): { members: LiveMember[] | undefined; unassigne
     if (!members.data) return undefined;
     // The relation is a nice-to-have: without the overview the row shows only the name.
     const labels = new Map((overview.data?.members ?? []).map((m) => [m.caregiver_id, m.label]));
+    registerPeople(members.data.items.map((m) => ({ id: m.caregiver_id, name: m.name, role: labels.get(m.caregiver_id) })));
     return members.data.items.map((m) => ({
       caregiverId: m.caregiver_id,
       name: m.name,
@@ -163,12 +166,6 @@ export function useLiveMembers(): { members: LiveMember[] | undefined; unassigne
   }, [members.data, overview.data]);
   return { members: list, unassigned: members.data?.unassigned ?? 0, inGroup: members.data?.asked_in_group ?? 0, error: members.isError };
 }
-
-/** The screen's id for a server caregiver, or `undefined` when the screen does not know that person yet. */
-export const knownPersonId = (caregiverId: string): PersonId | undefined => {
-  const id = caregiverId.replace(/^cg_/, "");
-  return people.some((p) => p.id === id) ? (id as PersonId) : undefined;
-};
 
 /**
  * Wraps the screen's dispatch: the four task actions ("Eu cuido", "Pedir para alguém", "Perguntar no grupo",
@@ -182,9 +179,9 @@ export function useLiveDispatch(dispatch: (a: AgenteAction) => void): (a: Agente
     ref.current(action);
     if (!liveEnabled) return;
     const send = (path: string, body: object = {}) => apiPost(`${base}/tasks/${path}`, body).catch(() => undefined).finally(() => void qc.invalidateQueries({ queryKey: ["voice"] }));
-    if (action.type === "take") void send(`${action.taskId}/claim`, { caregiver_id: toCaregiverId("maria") }); // the viewer of the demo is Maria
-    else if (action.type === "assign") void send(`${action.taskId}/assign`, { caregiver_id: toCaregiverId(action.person) });
+    if (action.type === "take") void send(`${action.taskId}/claim`, { caregiver_id: CAREGIVER_ID });
+    else if (action.type === "assign") void send(`${action.taskId}/assign`, { caregiver_id: action.person });
     else if (action.type === "askGroup") void send(`${action.taskId}/ask-group`);
-    else if (action.type === "done") void send(`${action.taskId}/done`, { caregiver_id: toCaregiverId("maria") });
+    else if (action.type === "done") void send(`${action.taskId}/done`, { caregiver_id: CAREGIVER_ID });
   }, [qc]);
 }

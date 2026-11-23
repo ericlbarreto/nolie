@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
-import { mapsUrl, people, viewerId, type PersonId, type PriceInfo, type Task } from "./data";
+import { mapsUrl, people, type PersonId, type PriceInfo, type Task } from "./data";
 import { personById, summaryCounts, taskStatus, useAgente, workload } from "./state";
 import { ChevronDown, DarkButton, DrawnCheck, Initial, LineButton, PlusIcon } from "./ui";
-import { knownPersonId, liveEnabled, useLiveMembers } from "./live";
+import { liveEnabled, useLiveMembers } from "./live";
+import { viewer } from "./people";
 
 const layoutTransition = { duration: 0.4, ease: easeOutSoft };
 
@@ -231,12 +232,9 @@ export function AskMenu({ taskId, label, withChevron = false }: { taskId: string
   // With the server on, the menu lists its caregivers (name, relation, what each took); otherwise the demo people.
   const live = useLiveMembers();
   const roster: MenuPerson[] = liveEnabled && live.members
-    ? live.members.flatMap((m) => {
-        const id = knownPersonId(m.caregiverId);
-        return id ? [{ id, name: m.name, role: m.role, initial: m.name.charAt(0).toUpperCase(), openCount: m.openTasks.length }] : [];
-      })
+    ? live.members.map((m) => ({ id: m.caregiverId, name: m.name, role: m.role, initial: m.name.charAt(0).toUpperCase(), openCount: m.openTasks.length }))
     : people.map((p) => ({ id: p.id, name: p.name, role: p.role, initial: p.initial, openCount: workload(state.tasks, p.id).open.length, hint: p.menuHint }));
-  const options = roster.filter((p) => p.id !== currentOwner && (task.owner.kind !== "none" || p.id !== viewerId));
+  const options = roster.filter((p) => p.id !== currentOwner && (task.owner.kind !== "none" || p.id !== viewer()));
   const choices: MenuChoice[] = [...options.map((p) => ({ kind: "person" as const, id: p.id })), { kind: "group" }];
 
   useEffect(() => {
