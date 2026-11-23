@@ -135,6 +135,15 @@ describe("agent and all-clear summaries", () => {
     expect(a.status).toBe("Sem alertas hoje");
   });
 
+  it("allClearFrom does not call the day quiet when an incident was closed today", () => {
+    const one = allClearFrom([], [], AFTERNOON, 1);
+    expect(one.status).toBe("Nenhum alerta agora.");
+    expect(one.title).toBe("Sem alerta agora");
+    expect(one.summary).toBe("1 alerta hoje, já encerrado. Nenhum recado hoje.");
+    expect(allClearFrom(messages, tasks, AFTERNOON, 2).summary).toBe("2 alertas hoje, já encerrados. Mandou 3 recados hoje. 2 coisas precisam de alguém.");
+    expect(allClearFrom(undefined, undefined, AFTERNOON, 1).summary).toBe("1 alerta hoje, já encerrado.");
+  });
+
   it("allClearFrom with recados and tasks", () => {
     expect(allClearFrom(messages, tasks, AFTERNOON).summary).toBe("Mandou 3 recados hoje. 2 coisas precisam de alguém.");
     expect(allClearFrom(messages.slice(0, 1), [], AFTERNOON).summary).toBe("Mandou 1 recado hoje.");

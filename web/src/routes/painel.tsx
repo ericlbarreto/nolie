@@ -172,7 +172,7 @@ function LivePainel() {
       active={active}
       alert={incident ? alertFrom(incident, names, now) : activeAlert}
       startedAt={incident?.opened_at ?? now.toISOString()}
-      allClear={allClearFrom(voice?.messages, voice?.tasks, now)}
+      allClear={allClearFrom(voice?.messages, voice?.tasks, now, timeline.data?.items.length ?? 0)}
       events={timeline.data ? dayEventsFrom(timeline.data, voice?.messages) : []}
       timelineReady={!!timeline.data}
       agent={voice ? agentSummaryFrom(voice.messages, voice.tasks) : null}

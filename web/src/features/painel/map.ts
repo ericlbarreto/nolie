@@ -147,20 +147,31 @@ export function agentSummaryFrom(messages: ApiMessage[], tasks: ApiTask[]): Agen
   };
 }
 
-/** `messages`/`tasks` are `undefined` when the voice side is off: then the summary only speaks of alerts. */
-export function allClearFrom(messages: ApiMessage[] | undefined, tasks: ApiTask[] | undefined, now: Date): AllClearSummary {
+/**
+ * `messages`/`tasks` are `undefined` when the voice side is off. `incidentsToday` is the number of incidents in
+ * today's timeline: the card never calls the day quiet when one was closed earlier. Counts only, no verdict.
+ */
+export function allClearFrom(messages: ApiMessage[] | undefined, tasks: ApiTask[] | undefined, now: Date, incidentsToday = 0): AllClearSummary {
+  const closed = incidentsToday > 0 ? `${count(incidentsToday, "alerta", "alertas")} hoje, já ${incidentsToday === 1 ? "encerrado" : "encerrados"}.` : "";
   let summary: string;
-  if (!messages || !tasks) summary = "Nenhum alerta hoje.";
+  if (!messages || !tasks) summary = closed || "Nenhum alerta hoje.";
   else {
     const need = needSomeone(tasks);
-    if (messages.length === 0 && need === 0) summary = "Nenhum alerta e nenhum recado hoje.";
+    if (messages.length === 0 && need === 0 && !closed) summary = "Nenhum alerta e nenhum recado hoje.";
     else
       summary = [
+        closed,
         messages.length === 0 ? "Nenhum recado hoje." : `Mandou ${count(messages.length, "recado", "recados")} hoje.`,
         need === 0 ? "" : `${count(need, "coisa precisa", "coisas precisam")} de alguém.`,
       ].filter(Boolean).join(" ");
   }
-  return { status: "Sem alertas hoje", title: "Tudo bem com o Seu José", summary, meta: `Atualizado às ${hhmm(now.toISOString())}`, phone: "" };
+  return {
+    status: incidentsToday > 0 ? "Nenhum alerta agora." : "Sem alertas hoje",
+    title: "Sem alerta agora",
+    summary,
+    meta: `Atualizado às ${hhmm(now.toISOString())}`,
+    phone: "",
+  };
 }
 
 /** Counts and quotes only. `null` when the week has nothing to show. */
