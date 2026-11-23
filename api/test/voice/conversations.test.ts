@@ -132,6 +132,16 @@ suite("conversas com o agente da familia", () => {
     expect(await ok("Oi?", { personName: "x", messages: [], openTasks: [], weekText: "", upcoming: [] })).toEqual(["Primeiro.", "Segundo."]);
   });
 
+  it("a function word of a quote does not make an unrelated question match", async () => {
+    const { app, say, post } = await boot();
+    await say("Tô com dor no joelho.");
+    const c = (await post(base, { caregiver_id: "cg_maria", text: "Ele comeu bem?" })).json();
+    const answer = c.messages[1].paragraphs.join("\n");
+    expect(answer).toContain("Não encontrei");
+    expect(answer).not.toContain("joelho");
+    await app.close();
+  });
+
   it("the prompt carries the data in a delimited, escaped block with the rule that it is data", async () => {
     let sent: any;
     const fetchImpl = (async (_u: unknown, init: RequestInit) => { sent = JSON.parse(String(init.body)); return new Response(JSON.stringify({ content: [{ type: "text", text: "Nada registrado." }] }), { status: 200 }); }) as typeof fetch;

@@ -43,10 +43,13 @@ const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCa
 const STOP = new Set(["ele", "ela", "como", "para", "sobre", "tudo", "esta", "esse", "essa", "teve", "foi", "ficou", "falou", "disse", "hoje", "ontem", "semana", "alguma", "algum", "quando", "onde", "porque", "muito", "pode", "tem", "houve"]);
 /** Words of at least 4 letters that say what the question is about (no accents, no filler). */
 const contentWords = (q: string) => (plain(q).match(/\p{L}{4,}/gu) ?? []).filter((w) => !STOP.has(w));
-/** The recorded quotes that share a word (same first 3 letters, so "caiu" finds "caí") with the question. */
+const FUNC = new Set(["com", "que", "uma", "mas", "por", "nao", "dos", "das", "num", "nos", "nas", "ele", "ela", "meu", "seu", "ter", "ser", "foi", "tem", "sem", "ate"]);
+/** Same word or same stem: the first 4 letters match, or a 3-letter quote word that is a content word starts a 4-letter question word ("caiu" finds "caí"). */
+const sameTopic = (k: string, w: string) => (w.length >= 4 ? k.slice(0, 4) === w.slice(0, 4) : w.length === 3 && !FUNC.has(w) && k.length === 4 && k.startsWith(w));
+/** The recorded quotes that share a content word or stem with the question. */
 const quotesAbout = (q: string, ms: AgentContext["messages"]) => {
   const words = contentWords(q);
-  return ms.filter((m) => (plain(m.quote).match(/\p{L}{3,}/gu) ?? []).some((w) => words.some((k) => k.slice(0, 3) === w.slice(0, 3) && (k.startsWith(w) || w.startsWith(k.slice(0, 4))))));
+  return ms.filter((m) => (plain(m.quote).match(/\p{L}{3,}/gu) ?? []).some((w) => words.some((k) => sameTopic(k, w))));
 };
 const plural = (n: number, one: string, many: string) => (n === 1 ? `${n} ${one}` : `${n} ${many}`);
 const spDay = (iso: string) => { const d = new Date(new Date(iso).getTime() - 3 * 3600_000); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`; };
