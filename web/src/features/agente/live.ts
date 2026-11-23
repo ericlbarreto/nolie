@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiGet, apiPost, API_URL, CAREGIVER_ID, connectLive, PERSON_ID } from "../../lib/api";
+import { apiGet, apiPostCoded, ApiCodeError, API_URL, CAREGIVER_ID, connectLive, PERSON_ID } from "../../lib/api";
 import { type Category, type PriceInfo, type Recado, type Task, type WeekDay, type WeekGroup } from "./data";
+import { errorMessage } from "./notice";
 import { registerPeople } from "./people";
 import type { AgenteAction } from "./state";
 
@@ -169,16 +170,18 @@ export function useLiveMembers(): { members: LiveMember[] | undefined; unassigne
 
 /**
  * Wraps the screen's dispatch: the four task actions ("Eu cuido", "Pedir para alguém", "Perguntar no grupo",
- * "Marcar como feito") also go to the server. The screen updates at once and the next refresh settles it.
+ * "Marcar como feito") also go to the server. The screen updates at once; if the server refuses, the person is told and the refresh brings back what the server has.
  */
-export function useLiveDispatch(dispatch: (a: AgenteAction) => void): (a: AgenteAction) => void {
+export function useLiveDispatch(dispatch: (a: AgenteAction) => void, onError: (message: string) => void): (a: AgenteAction) => void {
   const qc = useQueryClient();
   const ref = useRef(dispatch);
   ref.current = dispatch;
+  const errRef = useRef(onError);
+  errRef.current = onError;
   return useCallback((action: AgenteAction) => {
     ref.current(action);
     if (!liveEnabled) return;
-    const send = (path: string, body: object = {}) => apiPost(`${base}/tasks/${path}`, body).catch(() => undefined).finally(() => void qc.invalidateQueries({ queryKey: ["voice"] }));
+    const send = (path: string, body: object = {}) => apiPostCoded(`${base}/tasks/${path}`, body).catch((e: unknown) => errRef.current(e instanceof ApiCodeError ? errorMessage(e.status, e.code) : errorMessage(0, undefined))).finally(() => void qc.invalidateQueries({ queryKey: ["voice"] }));
     if (action.type === "take") void send(`${action.taskId}/claim`, { caregiver_id: CAREGIVER_ID });
     else if (action.type === "assign") void send(`${action.taskId}/assign`, { caregiver_id: action.person });
     else if (action.type === "askGroup") void send(`${action.taskId}/ask-group`);

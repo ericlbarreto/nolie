@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useReducer, useRef, 
 import { MotionConfig } from "motion/react";
 import { ConversationModal } from "./conversation-modal";
 import { AGENT_DELAY_MS, cannedReply } from "./data";
+import { Notice } from "./notice";
 import { liveEnabled, useLiveData, useLiveDispatch } from "./live";
 import { AgenteContext, agenteReducer, initialAgenteState, type AgenteState } from "./state";
 
@@ -29,7 +30,9 @@ export function useAgenteUi() {
 export function AgenteProvider({ children }: { children: ReactNode }) {
   // With the API on, start empty: showing the demo tasks while the server answers would show made-up numbers.
   const [state, rawDispatch] = useReducer(agenteReducer, liveEnabled ? emptyLive : initialAgenteState);
-  const dispatch = useLiveDispatch(rawDispatch);
+  const [notice, setNotice] = useState<string | null>(null);
+  const closeNotice = useCallback(() => setNotice(null), []);
+  const dispatch = useLiveDispatch(rawDispatch, setNotice);
   const live = useLiveData();
   // The server's messages and tasks; if it cannot be reached (and nothing came yet), the demo ones, labelled as such.
   useEffect(() => {
@@ -71,6 +74,7 @@ export function AgenteProvider({ children }: { children: ReactNode }) {
       <UiContext.Provider value={ui}>
         <MotionConfig reducedMotion="user">
           {children}
+          <Notice message={notice} onClose={closeNotice} />
           <ConversationModal open={chatOpen} onClose={() => setChatOpen(false)} onSend={send} />
         </MotionConfig>
       </UiContext.Provider>
