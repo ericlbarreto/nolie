@@ -44,6 +44,7 @@ Read in this order. Always read 1 to 4.
    - Connecting the phone (location, Bluetooth) → `docs/23-phone-connection.md`
    - **Product overview and hackathon rules** → `docs/25-product-and-hackathon.md`
    - **Features, screens and front-end architecture** → `docs/26-features-and-frontend.md`
+   - **Active listening API (the voice module in `api/src/voice`: pipeline, routes, data, providers, decisions, how to run it)** → `docs/27-active-listening-api.md`
    - **API contract draft (events from the calibrated detector, the 30 s audio clip, commands, REST)** → `docs/24-api-contract-draft.md`
    - Privacy, LGPD, security → `docs/10-privacy-lgpd-security.md`
    - Vocabulary → `docs/12-glossary.md`
@@ -62,7 +63,7 @@ AGENTS.md  CLAUDE.md  README.md
 web/         Vite + React front end (Robério)
 api/         Server (shared composition point)
   alerts/      fall and alarm logic (Eric)
-  voice/       audio, speech, insights (Mateus)
+  voice/       audio, speech, insights (Mateus). The code is in `api/src/voice/`; `api/voice/lab/` holds the dev lab pages
 firmware/    wristband program (Eric)
 shared/      agreed data shapes (@nolie/shared, Zod)
 docs/        numbered product documentation

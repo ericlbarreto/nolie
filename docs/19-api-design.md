@@ -134,7 +134,8 @@ Vitest with a real `ws` client: a fake wristband sends a fall, a fake dashboard 
 - A **minimal skeleton**: `GET /health`, `GET /ws/device`, `GET /ws/dashboard`, `GET /ws/phone`, an in-memory bus, and tests (device fall → dashboard). The shapes in `shared/` are **drafts** matching `09-architecture-and-data.md`.
 - **Location over plain HTTP** (so an iPhone Shortcut can send it without an app): `POST` and `GET /api/persons/:personId/location`, with an optional demo secret (`LOCATION_TOKEN`) and a push to dashboards (`23-phone-connection.md`). Tested automatically and with real HTTP calls; not with an iPhone.
 - **Audio clips**: the device sends `audio_start`, binary PCM frames and `audio_end` over `/ws/device`; the server saves the clip to disk (`data/clips`, git-ignored), pushes `clip_ready` to dashboards and serves `GET /api/clips/:clipId/audio.wav` (and metadata at `/api/clips/:clipId`). Details in `24-api-contract-draft.md`.
-- **Not built**: auth, database, speech-to-text, the incident REST routes, alerts logic, the voice pipeline.
+- **Active listening** (2026-11-22): the voice pipeline (speech to text, extraction, agent, actions, worker) is built as a module inside this API: `api/src/voice`, routes under `/api/voice` and `/api/persons/:id/(messages|tasks|insights|members)`, live message `voice_updated`. See `27-active-listening-api.md`.
+- **Not built**: real auth (a shared demo token only).
 
 ## Open
 

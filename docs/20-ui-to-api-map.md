@@ -3,6 +3,8 @@
 > Status: **[Verified]** against the Paper file as read on 2026-11-18 (the file is view-only public; the screens are in Brazilian Portuguese and marked "Dados sintéticos"). The API side is a **[Proposal]**. Last updated: 2026-11-21.
 > Source: the Paper file linked in `17-ui-references.md`. The two Claude documents mentioned there were not readable.
 
+> **Implemented 2026-11-22 (Agente screen):** `GET /api/persons/:id/messages`, `tasks` (+ `claim`, `assign`, `ask-group`, `done`), `insights` and `members` exist, fed by the active-listening module (`27-active-listening-api.md`); the web app reads them when `VITE_API_URL` is set. Conversations, "Resumo para o médico", login and the other rows below are still proposals.
+
 ## What the UI shows (inventory)
 
 The UI is the primary description of the product flow. Screens (page "Telas" in the Paper file):

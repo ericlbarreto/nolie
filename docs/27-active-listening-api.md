@@ -1,0 +1,250 @@
+# 27. Active listening API (`api/src/voice`)
+
+> Status: **[Decision]** for the placement and the architecture (Mateus, 2026-11-22, option B below); the module is **built and tested locally, not merged**. Last updated: 2026-11-22. Owner: Mateus.
+> Scope reminder (Mateus, 2026-11-19): listening **by window**, saving what was said (with the literal quote), and **automatic actions**. No "possible cause", no diagnosis, no stored audio. Falls and incidents belong to Eric (`22-fall-and-incident-plan.md`).
+
+## 1. What it does
+
+The person speaks to the wristband. The module turns each phrase into **what was said** (a typed event with the literal quote) and **what to do about it** (a plan of actions the agent chooses among the tools that are available). The family sees the result on the Agente screen.
+
+| The person says | Recorded as | The agent does |
+|---|---|---|
+| "O remédio da pressão tá acabando" | `medication_out` | Searches prices on the web and pharmacies nearby, creates a task "Comprar ...", warns the family on WhatsApp |
+| "Esqueci de tomar o remédio" | `medication_missed` | Warns the family (never advises a dose) |
+| "O doutor pediu exame de sangue" (no day and hour) | `exam_to_schedule` | Task + reminder tomorrow 9h + warns the family |
+| "Preciso marcar um exame de sangue amanhã às 9h" (day **and** hour) | `exam_to_schedule` with a time | Goes to the agenda: Nolie agenda (`.ics`) and Google Agenda if connected (title "Exame - <name>", time only), warns the family. No "to schedule" task or reminder, because it is already scheduled. Without an hour ("amanhã" only) it stays a task and a reminder: nobody invents a time |
+| "Minha consulta ficou pra quinta às três" | `appointment` | Nolie agenda (`.ics`), Google Agenda if connected, warns the family; the day before, sends what he said since the last appointment |
+| "Esqueci de marcar meu médico" | `appointment_to_schedule` | Task + reminder; asks the registered doctor for a time **only after a caregiver confirms** |
+| "Tô meio tonto", "dor no joelho", "tosse" | `symptom`, `pain`, `cough` | Only records (feeds the weekly summary) |
+| "Socorro, caí" / chest pain | `urgent` | Only records one `urgent` event. **No action runs** (the incident side handles falls) |
+| "Faltou o remédio" (ambiguous) | `medication_out` held | Asks the caregivers "Qual remédio é?" with a link; nothing else runs until a caregiver answers |
+
+Rules the code guarantees (all tested): every quote exists in the transcript; no cause, diagnosis, "normal" or advice; price search receives only drug, dose and city; prices only with a verified link, source and time; nothing is bought; the audio is never stored; a message to a third party (a doctor) needs the caregiver's confirmation by default; an unregistered or ambiguous medicine is held for a caregiver.
+
+## 2. How it works
+
+```mermaid
+sequenceDiagram
+  participant W as Wristband / lab / fake listener
+  participant A as API (Fastify)
+  participant DB as MongoDB (voice_* collections)
+  participant K as Worker (same process)
+  participant L as Live (/ws/dashboard)
+  participant UI as web /agente
+  W->>A: phrase (text, or audio -> speech to text)
+  A->>DB: save the phrase (status pending)
+  A-->>W: 202 (answers at once)
+  loop every 300 ms
+    K->>DB: claim the next phrase (atomic)
+  end
+  K->>K: 1 extract what was said (Claude, rules as fallback)
+  K->>K: 2 plan the steps (agent picks among the available tools; code validates)
+  K->>DB: save event + planned actions (run in 10 s)
+  K-->>L: voice_updated
+  L-->>UI: refetch messages, tasks
+  Note over W,K: 10 s correction window: "Certo" runs now, "Corrigir" cancels
+  loop every 1 s
+    K->>DB: claim due actions (atomic)
+  end
+  K->>K: 3 execute: prices/pharmacies, task, calendar, Google, WhatsApp (last)
+  K-->>L: voice_updated
+```
+
+Key points:
+- **Two phases**: receiving a phrase is instant (`202`); analysing and acting happen in the worker. The synchronous mode (`mode` omitted) still exists for compatibility.
+- **Queue = MongoDB**, no Redis or BullMQ. Work is claimed with a conditional `updateOne` (`pending` to `running`), so the API and any number of workers never run the same action twice. Items stuck in `running` for more than `STUCK_AFTER_S` (120 s) go back to the queue.
+- **Worker modes**: embedded in the API process (default). `WORKER=external` makes the API only enqueue, and `startWorker` (`src/voice/worker.ts`) can run in another process, but **no separate start script exists in this repo yet** (the stand-alone project had one; it was verified there with two processes).
+- **Time policies** (worker, every 30 s, fixed rules, no health interpretation): a caregiver who did not answer in `CHECK_REMINDER_MIN` (30) minutes triggers a reminder to the checkers; an appointment within `EVE_HOURS` (24) sends the family the checklist.
+- **Agent planner**: Claude (Haiku) chooses steps among the tools available for that person; the **code validates** the plan (order, mandatory family notice for medication, safety policy, and **the Google event is always added when something goes to the Nolie agenda and Google is connected**: the model cannot skip it). If the model fails, a fixed rule plan runs. Urgent and pain phrases never call the agent.
+
+## 3. Where it lives (decision)
+
+**[Decision, Mateus 2026-11-22] Option B: a module inside the existing API**, in `api/src/voice/`, mounted by `buildApp`.
+
+| Option | Verdict | Why |
+|---|---|---|
+| A. A separate service (own folder and port) | Rejected | The event bus is in memory, so `/ws/dashboard` would not see its events; two processes, two database connections, double CORS and auth, one more deploy |
+| **B. A module in the API (`api/src/voice`)** | **Chosen** | Reuses the `Repository` (people and caregivers), the bus and `/ws/dashboard` (live updates), CORS and the demo token; one command starts everything; follows the layout of `alerts/` and `triage/` |
+| C. Only `api/voice/` outside `src/` | Rejected | `api/voice/` is outside the TypeScript build (`include: src, test, tools`) |
+
+The engine stays behind small interfaces (people and caregivers: `PeopleDirectory`; live: `notify`; messages: `Notifier`; providers), so it can be extracted into its own process later without a rewrite.
+
+### Layout
+
+```
+api/src/voice/
+  index.ts           registerVoice(): the entry point used by buildApp
+  routes.ts          engine routes under /api/voice
+  person-routes.ts   routes the web app reads: /api/persons/:id/(messages|tasks|insights|members)
+  directory.ts       people and caregivers from the incident Repository (one source of truth)
+  store.ts           MongoDB access (voice_* collections); shares the API's connection (mongoose)
+  ingest.ts          receive phrase, analyse, plan (two phases)
+  engine.ts          planActions, execute, confirm/reject, family and caregiver messages
+  planner.ts tools.ts  the agent and the tools it may use; the safety policy
+  extract/           what was said: Claude (llm.ts) with fixed rules as fallback (rules.ts)
+  datetime.ts text.ts  dates in America/Sao_Paulo; medication nicknames
+  providers.ts       speech to text (Deepgram, ElevenLabs, OpenAI), text to speech, price and pharmacy ports
+  prices-web.ts osm.ts  price search by web search (Anthropic); pharmacies from OpenStreetMap
+  google.ts google-oauth.ts google-config.ts secrets.ts   Google Agenda: OAuth and service account; AES-256-GCM
+  policies.ts worker.ts   time policies and the worker loops
+  summary.ts ics.ts       weekly summary, appointment checklist, .ics
+  lab.ts seed.ts config.ts paths.ts
+api/voice/lab/       static pages of the development lab (the simulated wristband and a caregiver panel)
+api/tools/fake-listener.ts   a pretend wristband that "hears" phrases
+api/test/voice/      the module's tests
+shared/src/voice.ts  the `voice_updated` live message
+```
+
+### What was touched outside the module (all small and additive)
+
+| File | Change |
+|---|---|
+| `api/src/app.ts` | optional `voice` option; CORS now allows `PUT` and `DELETE` (the default allowed only GET, HEAD and POST, which also blocked the policy `PUT` from the web app) |
+| `api/src/server.ts` | starts the module when `MONGODB_URI` is set |
+| `api/src/config.ts` | `voice` settings and `voiceEnabled`; `VOICE_ENABLED` |
+| `shared/src/live.ts`, `index.ts`, `voice.ts` | new live message `voice_updated` |
+| `api/package.json` | script `fake-listener` |
+| `web/` | `lib/api.ts`, `features/agente/live.ts`; `state.ts`, `recados.tsx`, `insights.tsx`, `routes/agente.tsx` read the server's data when `VITE_API_URL` is set |
+
+No new dependency was added.
+
+## 4. Data
+
+All collections start with `voice_` so they never collide with the incident collections: `voice_utterances` (the phrase and its analysis status), `voice_events` (what was said, with the literal quote), `voice_actions` (the plan and results; unique idempotency key `event:kind`), `voice_todos`, `voice_appointments`, `voice_reminders`, `voice_medications`, `voice_elders` (per-person settings: doctors, autonomy, address, calendar), `voice_outbox` (message previews), `voice_integrations` (Google), `voice_oauth_states`, `voice_profiles`, `voice_geo_cache`.
+
+- The module needs **MongoDB** (`MONGODB_URI`). It reuses the API's mongoose connection (`mongoose.connection.db`), so it shares the driver and the database. Without `MONGODB_URI` it does not start (the log says so) and the API behaves as before.
+- **People and caregivers are not copied.** `directory.ts` reads `listMemberships`, `getCaregiver` and the escalation policy from the incident `Repository`. A caregiver is messaged only if they listed `whatsapp_message` (the same consent the fall alert uses); they are "asked first" (a checker) if they are not a viewer too. The order follows the escalation policy.
+- Dates are ISO UTC in the database; São Paulo time (UTC-3, fixed) is used to understand "quinta às três" and to show times.
+- The audio is **never persisted**. Only text and events are stored.
+
+## 5. HTTP routes
+
+Everything under `/api/voice` and `/api/persons/...` needs `Authorization: Bearer <DEMO_TOKEN>` when `DEMO_TOKEN` is set (as the incident routes do). Public ones: `GET /api/voice/health`, the caregiver link pages and decisions (`/api/voice/c/:token`, `/api/voice/v1/check/:token/...`, each with its own one-time token) and the Google redirect (`/api/voice/oauth/google/callback`, protected by a single-use `state`).
+
+### What the web app reads (`/api/persons/:personId/...`, as in `20-ui-to-api-map.md`)
+
+| Route | Returns |
+|---|---|
+| `GET messages?range=day\|week&sort=recent\|importance&limit=N` | The "recados": `{id, at, quote, category, status, action, task_id, steps, urgent, importance, needs_caregiver, prices, google_event, agenda}`, plus `total` and `counts` (before the limit). **`importance`** is decided by the server, not by the screen: `{level, label}` with 3 = emergency, 2 = waits for a caregiver or failed, 1 = the agent is working on it, 0 = ordinary. `sort=importance&limit=3` is what the home shows (most important first, then the newest); the list page uses no limit. Category is one of Remédio, Consulta, Saúde. `status`: recorded, waiting (needs a caregiver), working, done, failed, rejected. **Proof of what the agent did**: `prices` (the offers found), `google_event.link` (the event in Google Agenda), `agenda.ics` (the Nolie agenda file) |
+| `GET messages/:eventId` | **One message in full**: the transcript, what was understood (medicine and dose, exam, day and hour, body part, symptom), and the plan: the source (`agent` or `rules`), the system's notes and, for each step, its **reason**, status, a one-line summary of what it did, a link (Google event, `.ics`) and the error in Portuguese when it failed. The one-time caregiver link is never included |
+| `GET tasks?status=open\|done\|all&sort=importance&limit=N` | "Precisa de alguém": title, category, the literal quote, the nearest pharmacy, **`prices`** (see below), owner (none / person / group), done, `event_id` (its message) and **`importance`** (3 nobody has it, 2 asked in the group, 1 someone is on it, 0 done). `total` and `counts {open, nobody, in_group, in_progress, done}` come before the limit |
+| `GET tasks/:taskId` | One task with its source message in full (`source`) |
+| `POST tasks/:taskId/claim` `{caregiver_id}` | "Eu cuido disso" |
+| `POST tasks/:taskId/assign` `{caregiver_id}` | "Pedir para alguém" / pass to someone |
+| `POST tasks/:taskId/ask-group` | "Perguntar no grupo" |
+| `POST tasks/:taskId/done` `{caregiver_id}` | "Marcar como feito" |
+| `GET insights?end=YYYY-MM-DD` | The week: counts by type, symptoms, pain by body part, highlights. Facts only |
+| `GET members` | Who looks after what, from the caregivers |
+| `GET caregivers/:caregiverId/profile` | The caregiver's profile: `{name, email, phone, label, relation, person}` |
+| `PUT caregivers/:caregiverId/profile` `{name?, email?, phone?, label?}` | Edits it (the settings page `/config/:userId`). **Name and phone are written to the incident `Repository`**, so the fall alerts use the same ones; the label is the relation ("filha"); the e-mail is kept by this module (`voice_profiles`). The phone is validated (it is where the family messages go); an empty e-mail removes it; unknown fields and invalid values are refused with `400` |
+
+`prices` is `{source, found_at, offers: [{store, price_brl, url}], pharmacies: [...up to 3], pharmacies_source}`. `source` is `web` when the offers were found by a web search just now (every offer has a link that was checked against the search results) and `demo_recorded` when they are a recorded **example**; the screen labels the second one "de EXEMPLO (não são reais)". The screen also says "podem mudar" and "nada foi comprado".
+
+### The engine (`/api/voice/v1/...`)
+
+`POST ingest/text` (`?mode=async` answers `202`), `POST ingest/audio` (the audio is the **request body**, `Content-Type: audio/*`, other fields in the query string; no multipart plugin), `GET utterances/:id`, `GET elders/:id/(events|actions|medications|contacts|appointments|todos|reminders|outbox|weekly-summary|dashboard|doctors)`, `POST events/:id/(confirm|reject)`, `POST actions/:id/(retry|cancel)`, `GET appointments/:id/checklist`, `GET appointments/:id.ics`, `PUT elders/:id/settings`, the Google routes (`elders/:id/integrations/google`, `.../test`, `.../oauth/start`), `POST dev/reset` and `POST tts` (development only).
+
+### Live
+
+When something a caregiver can see changes (a phrase analysed, an action finished, an event confirmed or rejected, a task taken), `/ws/dashboard` pushes `{"type":"voice_updated","person_id":"..."}`, at most every 250 ms per person. It carries no data on purpose: the web app refetches what it shows.
+
+## 6. Providers and configuration
+
+All providers are behind interfaces. Without a key everything still runs in a simulated mode (the speech provider becomes a mock, prices and pharmacies become recorded examples, the planner becomes fixed rules).
+
+| Function | Used | Alternatives |
+|---|---|---|
+| Speech to text | Deepgram `nova-3`, pt-BR, no `smart_format` (it turned "quinta" into "5º"), with the registered medicine names as hints | ElevenLabs Scribe, OpenAI |
+| Extraction and planning | Claude Haiku (`LLM_MODEL`, `PLANNER_MODEL`); fixed rules as fallback | `EXTRACTOR=rules`, `PLANNER=rules` |
+| Prices | Anthropic `web_search`; only offers with a verified link | `PRICE_SEARCH=demo`; Gemini only by choice (its links cannot be verified) |
+| Pharmacies | OpenStreetMap: Nominatim (cached) and Overpass (3 mirrors) | `OSM=0` |
+| Calendar | Google Agenda by OAuth ("Conectar com o Google": the person signs in; the app creates its own calendar "Nolie – <name>" with the minimal scope `calendar.app.created`) or by a service account | none: the step does not exist for the agent |
+| Messages to the family | **Simulated** (a preview in the outbox). A real send needs approved WhatsApp templates (see 8) | the incident `Notifier` |
+| Voice answer | ElevenLabs text to speech (the lab only) | none |
+
+Environment variables read by `src/voice/config.ts` (called from `src/config.ts`): `VOICE_ENABLED`, `STT_PROVIDER`, `STT_MODEL`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `EXTRACTOR`, `PLANNER`, `LLM_MODEL`, `PLANNER_MODEL`, `PRICE_SEARCH`, `PRICE_MODEL`, `GEMINI_MODEL`, `PRICE_TIMEOUT_S`, `OSM`, `COMMIT_WINDOW_S` (10), `MIN_CONFIDENCE` (0.7), `WORKER` (`embedded`|`external`), `CHECK_REMINDER_MIN` (30), `EVE_HOURS` (24), `STUCK_AFTER_S` (120), `APP_SECRET`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_CALENDAR_ID`, `DEV_ENDPOINTS` (also enables the lab). `PUBLIC_BASE_URL` (or `http://localhost:<PORT>`) is the base of the links in messages and of the Google redirect: `<base>/api/voice/oauth/google/callback` must be registered in the Google Cloud OAuth client.
+
+Keys live only in git-ignored files (`api/.env.*`), never in the repository.
+
+## 7. Security and privacy
+
+- Audio is not stored; speech to text receives the audio and returns text. Only fictional or team data in tests and demos (`10-privacy-lgpd-security.md`).
+- Credentials for Google are encrypted (AES-256-GCM) with `APP_SECRET`, never returned by any route; only the OAuth refresh token is kept. Changing `APP_SECRET` invalidates saved connections.
+- The OAuth flow uses PKCE and a single-use `state` (10 minutes); `return_to` accepts only local paths or the web app's origin.
+- The event written to Google Calendar carries **only a title and a time** ("Consulta - Seu José"), never a symptom, a medicine or a quote.
+- The price search receives only the drug, dose and city, never the person's name.
+- The agent cannot send to a third party without the caregiver's confirmation (default), cannot buy or pay, and never calls the model for emergencies.
+
+## 8. Known limits (honest)
+
+- **WhatsApp is simulated.** Real sends need approved templates (the incident side has `queda_detectada`, `sintoma_detectado`, `resumo_semanal`); the module's messages (medicine warning, "Qual remédio é?", appointment, eve-of-appointment) need new templates. Until then the preview is shown.
+- The Agente screen's **Insights card and the conversations stay on demo data** (the `insights` route exists; the card copy is not wired). The categories "Pedido" and "Sono" are not produced.
+- The demo seed (`seedDemoData`) runs on every start and **restores** the demo caregivers' name, phone and relation; the e-mail stays. With real data (no seed) edits persist.
+- Task owners use the demo mapping `cg_maria` to `maria`; the screen's list of people is fixed.
+- `POST /api/voice/v1/elders/:id/contacts` writes to a collection that is not used when the incident Repository provides the caregivers.
+- Not tested: speech of an elderly person, the Plus2 microphone, real WhatsApp, the agent against a larger test set, Google OAuth with the real Google from the Nolie project (it was tested end to end with a simulated Google, and the service-account path was verified live).
+- **Gaps against the original PRD v2** (audit of 2026-11-22; each was checked in the code or live): (1) **R12, no repeated action**: the same medicine said three times creates three purchase tasks (the idempotency key is per event, not per medicine per day); (2) **no automatic Sunday weekly summary** (it is only available on request); (3) **no "precisa de receita" warning** for controlled medicines (for example clonazepam); (4) **a failed send is not retried automatically once** (there is a manual retry); (5) the family message carries the search time but **not the time he spoke**; (6) the real `/pulseira` screen and the physical wristband do not send speech to the API yet (only the lab and the `fake-listener` do); (7) WhatsApp is a preview (see above). Met and checked: R1 to R5, R8 to R11, the "Corrigir runs nothing" rule, no diagnosis words in the summary (automated test), no audio stored by this module, and a 24-phrase extraction check with the real model: 24 right, **0 wrong actions** (clean typed text, not real elderly speech).
+- **Scale** (analysis of 2026-11-22, not measured at volume): the first limits are the external providers (rate limits and cost: one speech call and one or two model calls per phrase, the price search is the slowest) and the public Nominatim and Overpass mirrors, which are not for production. The worker has no global cap on concurrent model calls and no back-off. Polling the queue costs a few queries per second per worker. Fine for the demo and a small pilot; beyond that, add a concurrency cap, a back-off and a queue broker.
+
+## 9. How to see that it really searched, and that the appointment reached Google
+
+- **Prices**: say "O remédio da pressão tá acabando" (lab or `fake-listener`). On `/agente`, the task "Comprar remédio da pressão (Losartana 50 mg)" shows **"Preços encontrados na web · buscado hoje às HHhMM"**, each offer with its price and a **"Ver na loja"** link to the page the search found, and the nearest pharmacy from OpenStreetMap. The message in "Recados" shows "Preços na web: N ofertas, a mais barata R$ X (loja)". If the keys are missing the label says **EXEMPLO**.
+- **Appointment in Google**: say "Minha consulta ficou pra sexta às quatro". The message shows **"Ver o evento no Google Agenda"** (the link returned by Google) and **"Baixar o evento (.ics)"**. The event written to Google has only the title "Consulta - <name>" and the time.
+- **Connecting the account**: on the web app, click the caregiver's name (top right): it opens the settings page **`/config/:userId`** (`userId` = the caregiver id, e.g. `/config/cg_maria`). It has two tabs side by side: **Perfil** (edit name, e-mail, phone and relation) and **Apps**, with the **Google Agenda** card: status, "Conectar com o Google" / "Conectar a minha conta Google", "Testar agora", "Trocar de conta" and "Desconectar". It needs `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and `APP_SECRET` on the server, and the redirect `<API>/api/voice/oauth/google/callback` registered in the Google Cloud client (`redirect_uri_mismatch` means it is not). While the consent screen is in "Testing", only listed test users can connect. A calendar set by `GOOGLE_SERVICE_ACCOUNT_JSON` + `GOOGLE_CALENDAR_ID` works without signing in; a connected account takes priority.
+
+## 10. Testing
+
+- `api/test/voice/` (209 tests): extraction, dates, the flow, the two-phase pipeline, concurrency (two processes fighting for the same actions), the worker and time policies, the agent planner, providers with simulated `fetch`, Google OAuth and service account against a simulated Google, and the integration with the real `buildApp` (people from the Repository, the routes of the web app, live message, CORS, token). They use a **real MongoDB**, so, like the other database tests, they run only with `MONGO_MEMORY=1`.
+- Result on 2026-11-22: with `MONGO_MEMORY=1`, **517 tests pass** (the 308 from before plus 209); without it, 289 pass and the database tests are skipped. `tsc --noEmit` is clean for `api` and `web`.
+- Checked live on 2026-11-22 with the real providers: phrase to Claude extraction, price search, OpenStreetMap pharmacy (870 m), task with the pharmacy, live push to the web app, "Eu cuido disso" saved on the server.
+
+## 11. Run and test it
+
+```bash
+# API (module on when MONGODB_URI is set). Put the keys in api/.env.voice (git-ignored).
+cd api && set -a && source .env.voice && set +a && npx tsx src/server.ts     # http://localhost:4000
+
+# Web app on the real data
+cd web && VITE_API_URL=http://localhost:4000 npx vite --port 5173             # http://localhost:5173/agente
+
+# Fill it without a microphone (a pretend wristband)
+cd api && npx tsx tools/fake-listener.ts demo --confirm --pause 2
+cd api && npx tsx tools/fake-listener.ts say "O remédio da pressão tá acabando." --confirm
+
+# The simulated wristband (microphone, buttons A and B) next to the REAL web app: speak on the left, watch the messages and tasks appear on the right
+open http://localhost:4000/voice-lab/real
+# or next to the older test panel
+open http://localhost:4000/voice-lab/demo
+```
+
+`WEB_ORIGIN` must be the web app's origin (`http://localhost:5173`), otherwise the browser blocks the calls (the default is `http://localhost:3000`). It is also the address that `/voice-lab/real` shows on its right side, so the web app must be running there (with `VITE_API_URL=http://localhost:4000`).
+
+## 12. Technical decisions
+
+The decisions of the stand-alone phase (each had its own record, written in Portuguese before the module joined the repo) are summarised here. The newest one is the placement (section 3).
+
+| # | Decision | Why |
+|---|---|---|
+| T1 | Listening **by window**, opened by the person (later a continuous session with a cut at silence) | Scope of 2026-11-19; battery and privacy |
+| T2 | **No "possible cause" and no diagnosis**; only what was said, with the literal quote | Safety and the project's principle "report, never diagnose" |
+| T3 | **Audio is not stored** | Privacy (LGPD); only text and events |
+| T4 | TypeScript, Node, Fastify, zod | Same as the rest of the API |
+| T5 | **MongoDB as the database and the queue** (atomic claims) | One store for data and work; no extra service |
+| T6 | Actions by fixed rules, AI only extracts; **later replaced in part**: an agent chooses the steps among the available tools, and the code validates them | Flexibility with a safety net (mandatory family notice, caregiver confirmation for third parties, fallback to fixed rules) |
+| T7 | **Two phases**: receive (instant) and analyse (worker) | The wristband never waits for the model; the listening never stops |
+| T8 | Worker with atomic claims, concurrency per event, recovery of stuck items | Safe with several processes |
+| T9 | **10 s correction window** and caregiver check by link | The person can say "no"; doubtful actions never run alone |
+| T10 | Providers behind interfaces | Swap without touching the pipeline |
+| T11 | Price only with a **verifiable source**, labelled with the source and the time; "nothing was bought" | No invented offers (Gemini's redirect links were rejected) |
+| T12 | **Emergency only records** and runs no action | The incident side owns falls and emergencies |
+| T13 | Dates in America/Sao_Paulo, ISO UTC in the database; "5º" and "quinta às três" understood | The speech provider's output varies |
+| T14 | Phrases **not yet checked** stay out of the summaries | A held phrase must not count as fact |
+| T15 | Time policies in the worker (reminder to checkers, eve of the appointment) | Fixed rules, no health interpretation |
+| T16 | Contract enums in English, short acks ("Anotei: ...") | The wristband display is small |
+| T17 | Secrets only in local, git-ignored env files | Safety |
+| T18 | Tests against a **real MongoDB** | The claims and the concurrency are what must be proved |
+| T19 | Front end: adaptive polling, batch queries (10 queries per dashboard, not 52); now a **live push** instead of polling | Load |
+| T20 | A medicine matches by the **keywords** of its nickname ("remédio de pressão" = "o da pressão") | The person never says the registered name |
+| T21 | A medicine doubt goes to **all caregivers on WhatsApp** asking "Qual remédio é?"; only a caregiver answers | The person's "Certo" cannot identify a drug |
+| T22 | **Google Agenda by OAuth** ("Conectar com o Google") with the minimal scope and a calendar of its own; the service account stays as "Avançado"; the event carries only title and time | The caregiver connects in a few clicks; no health data in a third party |
+| T23 | **The module lives inside the API** (`api/src/voice`), not as a separate service | See section 3 |
