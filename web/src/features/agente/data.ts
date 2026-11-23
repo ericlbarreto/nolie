@@ -37,6 +37,14 @@ export type Ownership =
   | { kind: "person"; person: PersonId; since: string; via?: string }
   | { kind: "group" };
 
+/** What the price search found, with its source and time. Only the server provides it. */
+export interface PriceInfo {
+  /** `web` = found by a web search just now; `demo_recorded` = a recorded EXAMPLE, not real prices. */
+  source: "web" | "demo_recorded";
+  foundAt: string;
+  offers: { store: string; price: string; url: string }[];
+}
+
 export interface Task {
   id: string;
   category: Category;
@@ -49,6 +57,12 @@ export interface Task {
   /** Extra line shown instead of the quote (appointment: place and address). */
   detail?: string;
   place?: Place;
+  /** The offers found for this medicine, when the agent searched. */
+  prices?: PriceInfo;
+  /** The message this task came from (server data): its detail has what the agent did. */
+  eventId?: string;
+  /** Decided by the server: 3 nobody has it, 2 asked in the group, 1 someone is on it, 0 done. */
+  importance?: number;
   owner: Ownership;
   done?: { by: PersonId; when: string; quoteWhen: string };
 }
@@ -104,6 +118,10 @@ export interface Recado {
   taskId?: string;
   /** Fixed status when there is no task. */
   status?: string;
+  /** Decided by the server: 3 emergency, 2 waits for a caregiver or failed, 1 working, 0 ordinary. Missing in the demo data. */
+  importance?: number;
+  /** Links that prove what the agent did (server data only). */
+  proof?: { googleLink?: string; agendaIcs?: string; prices?: PriceInfo };
 }
 
 /**

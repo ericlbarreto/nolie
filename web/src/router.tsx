@@ -4,6 +4,10 @@ import { FamilyLayout } from "./components/layout";
 /** Each screen loads on demand, so the wristband page on a phone stays light. */
 const page = (load: () => Promise<{ default: React.ComponentType }>) => async () => ({ Component: (await load()).default });
 
+/** Same, for a module that exports several screens by name (the Agente lists and detail pages). */
+const named = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, key: K) => async () => ({ Component: (await load())[key] });
+const agentePages = () => import("./features/agente/pages");
+
 export const router = createBrowserRouter([
   { path: "/", lazy: page(() => import("./routes/entrada")) },
   { path: "/pulseira", lazy: page(() => import("./routes/pulseira")) },
@@ -13,6 +17,12 @@ export const router = createBrowserRouter([
       { path: "/painel", lazy: page(() => import("./routes/painel")) },
       { path: "/alerta/:id", lazy: page(() => import("./routes/alerta")) },
       { path: "/agente", lazy: page(() => import("./routes/agente")) },
+      { path: "/agente/tarefas", lazy: named(agentePages, "TasksPage") },
+      { path: "/agente/tarefas/:taskId", lazy: named(agentePages, "TaskDetailPage") },
+      { path: "/agente/recados", lazy: named(agentePages, "RecadosPage") },
+      { path: "/agente/recados/:recadoId", lazy: named(agentePages, "RecadoDetailPage") },
+      { path: "/config", lazy: page(() => import("./routes/config")) },
+      { path: "/config/:userId", lazy: page(() => import("./routes/config")) },
     ],
   },
   { path: "*", element: <Navigate to="/" replace /> },

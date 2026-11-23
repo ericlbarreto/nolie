@@ -1,0 +1,90 @@
+import { useState } from "react";
+import { Link, Navigate, useParams, useSearchParams } from "react-router";
+import { ApiError, API_URL, CAREGIVER_ID } from "../lib/api";
+import { GoogleCard } from "../features/google/google-card";
+import { ProfileForm } from "../features/settings/profile-form";
+import { useProfile } from "../features/settings/profile";
+
+type Tab = "perfil" | "apps";
+const TABS: { id: Tab; label: string; hint: string }[] = [
+  { id: "perfil", label: "Perfil", hint: "Nome, e-mail e telefone" },
+  { id: "apps", label: "Apps", hint: "Google Agenda" },
+];
+
+/** `/config/:userId`: the caregiver's settings. Tab Perfil (edit the profile) and tab Apps (the Google Agenda card). */
+export default function Config() {
+  const { userId } = useParams();
+  if (!userId) return <Navigate to={`/config/${CAREGIVER_ID}`} replace />;
+  return <ConfigFor userId={userId} />;
+}
+
+function ConfigFor({ userId }: { userId: string }) {
+  const [params, setParams] = useSearchParams();
+  // Coming back from the Google sign-in (`?google=...`) opens the Apps tab with the result.
+  const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "apps" || params.has("google") ? "apps" : "perfil"));
+  const profile = useProfile(userId);
+
+  const choose = (t: Tab) => { setTab(t); const next = new URLSearchParams(params); next.set("tab", t); next.delete("google"); next.delete("code"); next.delete("elder"); setParams(next, { replace: true }); };
+
+  return (
+    <div className="flex flex-col gap-7 px-5 pt-7 pb-12 md:px-16 md:pt-[36px]">
+      <header className="flex max-w-[820px] flex-col gap-[10px]">
+        <h1 className="text-2xl leading-[38px] font-semibold tracking-[-0.025em] text-ink">Configurações</h1>
+        <p className="text-base leading-[26px] text-ink-muted">
+          {profile.data ? `${profile.data.name} · ${profile.data.relation}` : "Seu perfil e os apps que o Nolie pode usar."}
+        </p>
+      </header>
+
+      {API_URL === undefined ? (
+        <p className="max-w-[560px] rounded-[14px] border border-rule bg-white p-5 text-[14px] leading-6 text-ink-muted">
+          Esta tela precisa do servidor. Defina <code>VITE_API_URL</code> (veja <code>web/.env.example</code>) e rode a API.
+        </p>
+      ) : profile.error instanceof ApiError && profile.error.status === 404 ? (
+        <div className="flex max-w-[560px] flex-col gap-3 rounded-[14px] border border-rule bg-white p-5">
+          <p className="text-[15px] leading-6 font-medium text-ink">Não encontrei o cuidador “{userId}”.</p>
+          <Link to={`/config/${CAREGIVER_ID}`} className="text-[14px] leading-5 font-medium text-ink underline underline-offset-4">Abrir as minhas configurações</Link>
+        </div>
+      ) : (
+        <div className="grid items-start gap-6 md:grid-cols-[210px_minmax(0,640px)]">
+          <div role="tablist" aria-label="Seções das configurações" aria-orientation="vertical" className="flex gap-1 md:flex-col">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                id={`config-tab-${t.id}`}
+                aria-selected={tab === t.id}
+                aria-controls="config-panel"
+                onClick={() => choose(t.id)}
+                className={`flex cursor-pointer flex-col rounded-[12px] px-4 py-3 text-left transition-colors ${tab === t.id ? "bg-ink text-white" : "text-ink hover:bg-[#F2F1F4]"}`}
+              >
+                <span className="text-[15px] leading-5 font-medium">{t.label}</span>
+                <span className={`hidden text-xs leading-[18px] md:block ${tab === t.id ? "text-white/70" : "text-ink-muted"}`}>{t.hint}</span>
+              </button>
+            ))}
+          </div>
+
+          <div role="tabpanel" id="config-panel" aria-labelledby={`config-tab-${tab}`} className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-[#E4E1E8] bg-white p-5 md:p-[28px]">
+            {tab === "perfil" ? (
+              <>
+                <div className="flex flex-col gap-0.5">
+                  <h2 className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-ink">Perfil</h2>
+                  <p className="text-[14px] leading-5 text-ink-muted">Nome e telefone valem também para os avisos de queda e da família.</p>
+                </div>
+                {profile.data ? <ProfileForm key={profile.data.caregiver_id} profile={profile.data} /> : <p className="text-[13px] leading-5 text-ink-muted">{profile.isError ? "Sem conexão com o servidor." : "Carregando…"}</p>}
+              </>
+            ) : (
+              <>
+                <div className="flex flex-col gap-0.5">
+                  <h2 className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-ink">Apps</h2>
+                  <p className="text-[14px] leading-5 text-ink-muted">Contas e serviços que o Nolie pode usar para ajudar a família.</p>
+                </div>
+                <GoogleCard />
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

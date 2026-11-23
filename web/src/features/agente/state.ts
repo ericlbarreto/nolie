@@ -2,16 +2,26 @@ import { createContext, useContext, type Dispatch } from "react";
 import {
   initialConversations,
   initialTasks,
+  recadosHoje,
+  weekDays,
+  weekGroups,
   people,
   viewerId,
   type ChatMessage,
   type Conversation,
   type PersonId,
+  type Recado,
   type Task,
+  type WeekDay,
+  type WeekGroup,
 } from "./data";
 
 export interface AgenteState {
   tasks: Task[];
+  /** Today's messages and the week. Demo fixtures until the server's data arrives (`loadLive`). */
+  recados: Recado[];
+  weekDays: WeekDay[];
+  weekGroups: WeekGroup[];
   conversations: Conversation[];
   /** Conversation shown in the modal; null when the modal is closed. */
   openConversation: string | null;
@@ -23,6 +33,9 @@ export interface AgenteState {
 
 export const initialAgenteState: AgenteState = {
   tasks: initialTasks,
+  recados: recadosHoje,
+  weekDays,
+  weekGroups,
   conversations: initialConversations,
   openConversation: null,
   typing: [],
@@ -40,7 +53,8 @@ export type AgenteAction =
   | { type: "send"; conversationId: string; message: ChatMessage }
   | { type: "typing"; conversationId: string; on: boolean }
   | { type: "deleteChat"; id: string }
-  | { type: "addToAppointment" };
+  | { type: "addToAppointment" }
+  | { type: "loadLive"; tasks: Task[]; recados: Recado[]; weekDays: WeekDay[]; weekGroups: WeekGroup[] };
 
 function updateTask(tasks: Task[], id: string, fn: (t: Task) => Task) {
   return tasks.map((t) => (t.id === id ? fn(t) : t));
@@ -116,6 +130,8 @@ export function agenteReducer(state: AgenteState, action: AgenteAction): AgenteS
     }
     case "addToAppointment":
       return { ...state, addedToAppointment: true };
+    case "loadLive":
+      return { ...state, tasks: action.tasks, recados: action.recados, weekDays: action.weekDays, weekGroups: action.weekGroups };
   }
 }
 

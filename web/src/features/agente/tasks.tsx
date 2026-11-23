@@ -1,11 +1,40 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
-import { mapsUrl, people, viewerId, type PersonId, type Task } from "./data";
+import { mapsUrl, people, viewerId, type PersonId, type PriceInfo, type Task } from "./data";
 import { personById, summaryCounts, taskStatus, useAgente, workload } from "./state";
 import { ChevronDown, DarkButton, DrawnCheck, Initial, LineButton, PlusIcon } from "./ui";
 
 const layoutTransition = { duration: 0.4, ease: easeOutSoft };
+
+/** The offers the agent found, with where they came from, so the family can check them. */
+export function PriceOffers({ prices }: { prices: PriceInfo }) {
+  const real = prices.source === "web";
+  return (
+    <div className="flex flex-col gap-2 rounded-[10px] bg-white px-4 py-[14px]" data-testid="price-offers">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="text-sm leading-5 font-medium text-ink">{real ? "Preços encontrados na web" : "Preços de EXEMPLO (não são reais)"}</p>
+        <p className="text-xs leading-[18px] text-ink-muted">{real ? `buscado hoje às ${prices.foundAt}` : `exemplo gravado · ${prices.foundAt}`}</p>
+      </div>
+      <ul className="flex flex-col divide-y divide-rule">
+        {prices.offers.map((o) => (
+          <li key={o.url} className="flex items-center justify-between gap-3 py-[7px]">
+            <span className="min-w-0 truncate text-sm leading-5 text-ink">{o.store}</span>
+            <span className="flex shrink-0 items-center gap-3">
+              <span className="text-sm leading-5 font-semibold text-ink">{o.price}</span>
+              <a href={o.url} target="_blank" rel="noreferrer" className="text-xs leading-[18px] font-medium text-ink underline-offset-4 hover:underline">
+                Ver na loja ↗
+              </a>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs leading-[18px] text-ink-muted">
+        {real ? "Cada oferta tem um link que o agente conferiu. " : ""}Os preços podem mudar. Nada foi comprado: a compra é com vocês.
+      </p>
+    </div>
+  );
+}
 
 export function NeedsSomeone() {
   const { state } = useAgente();
@@ -38,7 +67,7 @@ export function NeedsSomeone() {
   );
 }
 
-function TaskCard({ task }: { task: Task }) {
+export function TaskCard({ task }: { task: Task }) {
   const { dispatch } = useAgente();
   const status = taskStatus(task);
   const done = status === "done";
@@ -115,6 +144,8 @@ function TaskCard({ task }: { task: Task }) {
               </div>
             )}
 
+            {task.prices && <PriceOffers prices={task.prices} />}
+
             <div className="flex flex-wrap gap-2">
               {status === "open" ? (
                 <>
@@ -147,7 +178,7 @@ function secondaryLine(task: Task) {
   return task.quote;
 }
 
-function OwnerLabel({ task }: { task: Task }) {
+export function OwnerLabel({ task }: { task: Task }) {
   const owner = task.owner;
   return (
     <AnimatePresence mode="wait" initial={false}>
@@ -184,7 +215,7 @@ function OwnerLabel({ task }: { task: Task }) {
 
 type MenuChoice = { kind: "person"; id: PersonId } | { kind: "group" };
 
-function AskMenu({ taskId, label, withChevron = false }: { taskId: string; label: string; withChevron?: boolean }) {
+export function AskMenu({ taskId, label, withChevron = false }: { taskId: string; label: string; withChevron?: boolean }) {
   const { state, dispatch } = useAgente();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
