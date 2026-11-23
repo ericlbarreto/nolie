@@ -16,7 +16,7 @@ import { weeklySummary } from "./summary.js";
 /** Screen categories. "Pedido" (a general request to the family) and "Sono" are not produced yet. */
 export type Category = "Remédio" | "Consulta" | "Saúde" | "Pedido" | "Sono";
 
-const CATEGORY: Record<string, Category> = {
+export const CATEGORY: Record<string, Category> = {
   medication_out: "Remédio", medication_missed: "Remédio",
   appointment: "Consulta", appointment_to_schedule: "Consulta", exam_to_schedule: "Consulta", question_for_doctor: "Consulta",
   pain: "Saúde", symptom: "Saúde", cough: "Saúde", urgent: "Saúde",

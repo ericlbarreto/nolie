@@ -1,0 +1,143 @@
+import mongoose from "mongoose";
+import { MongoMemoryServer } from "mongodb-memory-server";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { buildApp } from "../../src/app.js";
+import { loadConfig } from "../../src/config.js";
+import { DEMO_PERSON_ID, seedDemoData } from "../../src/db/seed.js";
+import { InMemoryRepository } from "../../src/db/memory.js";
+import { claudeAnswerer, rulesAnswerer, type AgentContext } from "../../src/voice/conversations.js";
+import { demoPharmacies, demoPrices } from "../../src/voice/providers.js";
+import { RUN, suite } from "./harness.js";
+
+/** Conversations with the family agent: stored per person, answered from what was recorded. */
+let mongod: MongoMemoryServer | undefined;
+beforeAll(async () => { if (RUN) mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 90_000 } }); }, 180_000);
+afterAll(async () => { await mongoose.disconnect(); await mongod?.stop(); });
+
+const PERSON = DEMO_PERSON_ID;
+const base = `/api/persons/${PERSON}/agent/conversations`;
+
+async function boot(extra: { demoToken?: string } = {}) {
+  await mongoose.disconnect();
+  await mongoose.connect(mongod!.getUri(`t_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true });
+  const repository = new InMemoryRepository();
+  await seedDemoData(repository);
+  let clock = new Date("2026-11-15T17:00:00Z");
+  const config = loadConfig({ OSM: "0", COMMIT_WINDOW_S: "10" } as NodeJS.ProcessEnv);
+  const app = await buildApp({
+    repository, clock: () => clock, webOrigin: "http://localhost:5173", demoToken: extra.demoToken,
+    voice: { config: config.voice, db: mongoose.connection.db!, demoPersonId: PERSON, overrides: { prices: demoPrices(() => clock), pharmacies: demoPharmacies, extractFn: null, planner: undefined } },
+  });
+  const say = async (text: string) => (await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: PERSON, text } })).json();
+  const post = (url: string, payload: unknown) => app.inject({ method: "POST", url, payload: payload as object });
+  const get = (url: string) => app.inject({ method: "GET", url });
+  return { app, say, post, get, adv: (s: number) => { clock = new Date(clock.getTime() + s * 1000); } };
+}
+
+suite("conversas com o agente da familia", () => {
+  it("create with text answers at once", async () => {
+    const { app, post } = await boot();
+    const r = await post(base, { caregiver_id: "cg_maria", text: "Tem alguma pendência?" });
+    expect(r.statusCode).toBe(200);
+    const c = r.json();
+    expect(c).toMatchObject({ title: "Tem alguma pendência?", caregiver_id: "cg_maria", caregiver_name: "Maria" });
+    expect(c.messages).toHaveLength(2);
+    expect(c.messages[0]).toMatchObject({ from: "user", text: "Tem alguma pendência?" });
+    expect(c.messages[1].from).toBe("agent");
+    expect(c.messages[1].paragraphs.length).toBeGreaterThanOrEqual(1);
+    expect(c.messages[1].paragraphs.length).toBeLessThanOrEqual(3);
+    await app.close();
+  });
+
+  it("title: clipped to 40 chars with an ellipsis; without text it is 'Nova conversa' and takes the first question", async () => {
+    const { app, post } = await boot();
+    const long = "Pode me contar tudo o que ele falou sobre remédio nesta semana?";
+    expect((await post(base, { caregiver_id: "cg_maria", text: long })).json().title).toBe(`${long.slice(0, 39)}…`);
+    const empty = (await post(base, { caregiver_id: "cg_ana" })).json();
+    expect(empty).toMatchObject({ title: "Nova conversa", messages: [] });
+    const after = (await post(`${base}/${empty.id}/messages`, { caregiver_id: "cg_ana", text: "E a semana?" })).json();
+    expect(after.title).toBe("E a semana?");
+    await app.close();
+  });
+
+  it("list, read, append, delete", async () => {
+    const { app, post, get, adv } = await boot();
+    const a = (await post(base, { caregiver_id: "cg_maria", text: "Tem alguma pendência?" })).json();
+    adv(60);
+    const b = (await post(base, { caregiver_id: "cg_pedro", text: "Como foi a semana?" })).json();
+    adv(60);
+    const appended = await post(`${base}/${a.id}/messages`, { caregiver_id: "cg_maria", text: "E o remédio?" });
+    expect(appended.statusCode).toBe(200);
+    expect(appended.json().messages).toHaveLength(4);
+    expect(appended.json().title).toBe("Tem alguma pendência?"); // the title does not change
+
+    const list = (await get(base)).json();
+    expect(list.items.map((i: any) => i.id)).toEqual([a.id, b.id]); // newest activity first
+    expect(list.items[0]).toMatchObject({ caregiver_name: "Maria", preview: expect.any(String) });
+    expect(list.items[0].preview.length).toBeGreaterThan(0);
+    expect(list.items[0].messages).toBeUndefined();
+    expect(list.items[1].caregiver_name).toBe("Pedro");
+    expect((await get(`${base}/${a.id}`)).json().messages).toHaveLength(4);
+
+    expect((await app.inject({ method: "DELETE", url: `${base}/${a.id}` })).json()).toEqual({ ok: true });
+    const gone = await get(`${base}/${a.id}`);
+    expect(gone.statusCode).toBe(404);
+    expect(gone.json()).toEqual({ error: "conversation_not_found" });
+    expect((await app.inject({ method: "DELETE", url: `${base}/${a.id}` })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("rules answerer uses only stored data", async () => {
+    const { app, say, post } = await boot();
+    await say("O remédio da pressão tá acabando.");
+    const c = (await post(base, { caregiver_id: "cg_maria", text: "E o remédio?" })).json();
+    const answer = c.messages[1].paragraphs.join("\n").toLowerCase();
+    expect(answer).toContain("o remédio da pressão tá acabando");
+    await app.close();
+  });
+
+  it("answers honestly when nothing was recorded", async () => {
+    const { app, post } = await boot();
+    for (const q of ["Ele dormiu bem?", "Ele caiu?"]) {
+      const c = (await post(base, { caregiver_id: "cg_maria", text: q })).json();
+      expect(c.messages[1].paragraphs.join(" ")).toMatch(/nada registrado|não contou/i);
+    }
+    await app.close();
+  });
+
+  it("falls back to rules when the LLM fails", async () => {
+    const ctx: AgentContext = { personName: "Seu José", messages: [{ at: "2026-11-15T15:00:00Z", quote: "Tô com dor no joelho.", category: "Saúde", status: "confirmed" }], openTasks: [], weekText: "Semana.", upcoming: [] };
+    const rules = await rulesAnswerer("Ele sentiu dor?", ctx);
+    expect(rules.join(" ")).toContain("Tô com dor no joelho.");
+    const failing = claudeAnswerer({ apiKey: "k", model: "m", fetchImpl: (() => Promise.reject(new Error("boom"))) as unknown as typeof fetch });
+    expect(await failing("Ele sentiu dor?", ctx)).toEqual(rules);
+    const httpError = claudeAnswerer({ apiKey: "k", model: "m", fetchImpl: (async () => new Response("{}", { status: 500 })) as typeof fetch });
+    expect(await httpError("Ele sentiu dor?", ctx)).toEqual(rules);
+    const slow = claudeAnswerer({ apiKey: "k", model: "m", timeoutMs: 20, fetchImpl: ((_u: unknown, init: RequestInit) => new Promise((_r, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted"))))) as typeof fetch });
+    expect(await slow("Ele sentiu dor?", ctx)).toEqual(rules);
+  });
+
+  it("claude answers are split into paragraphs", async () => {
+    const ok = claudeAnswerer({ apiKey: "k", model: "m", fetchImpl: (async () => new Response(JSON.stringify({ content: [{ type: "text", text: "Primeiro.\n\nSegundo." }] }), { status: 200 })) as typeof fetch });
+    expect(await ok("Oi?", { personName: "x", messages: [], openTasks: [], weekText: "", upcoming: [] })).toEqual(["Primeiro.", "Segundo."]);
+  });
+
+  it("validation", async () => {
+    const { app, post } = await boot();
+    expect((await post(base, { caregiver_id: "cg_maria", text: "" })).statusCode).toBe(400);
+    expect((await post(base, { caregiver_id: "cg_maria", text: "x".repeat(1001) })).json().error).toBe("invalid_request");
+    expect((await post(base, { caregiver_id: "cg_x", text: "Oi" })).json()).toEqual({ error: "unknown_caregiver" });
+    const missing = await post(`${base}/conv_nope/messages`, { caregiver_id: "cg_maria", text: "Oi" });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toEqual({ error: "conversation_not_found" });
+    expect((await post("/api/persons/nobody/agent/conversations", { caregiver_id: "cg_maria" })).json()).toEqual({ error: "person_not_found" });
+    await app.close();
+  });
+
+  it("needs the bearer token when one is set", async () => {
+    const { app, get } = await boot({ demoToken: "secret" });
+    expect((await get(base)).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: base, headers: { authorization: "Bearer secret" } })).statusCode).toBe(200);
+    await app.close();
+  });
+});

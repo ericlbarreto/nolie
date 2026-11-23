@@ -129,3 +129,12 @@ export function shortWhen(iso: string): string {
   const min = m[5] === "00" ? "" : `:${m[5]}`;
   return `${label} ${Number(m[4])}h${min}`;
 }
+
+const WD_SHORT = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+
+/** São Paulo weekday and hour of an instant, for the screens: "quinta, 15h" or "quinta, 15h30". */
+export function weekdayHour(iso: string): string {
+  const d = new Date(new Date(iso).getTime() - 3 * 3600_000);
+  const min = d.getUTCMinutes();
+  return `${WD_SHORT[d.getUTCDay()]}, ${d.getUTCHours()}h${min ? String(min).padStart(2, "0") : ""}`;
+}

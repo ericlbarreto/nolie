@@ -1,0 +1,125 @@
+import { weekdayHour } from "./datetime.js";
+import type { Deps } from "./engine.js";
+import { CATEGORY } from "./person-routes.js";
+import type { PeopleDirectory } from "./store.js";
+import { weeklySummary } from "./summary.js";
+
+/**
+ * What the family agent may answer from: the last 7 days of what the person said, the open tasks, the week text
+ * and the coming appointments. Nothing else reaches an answer, so nothing can be invented from outside it.
+ */
+export interface AgentContext {
+  personName: string;
+  messages: Array<{ at: string; quote: string; category: string; status: string }>;
+  openTasks: Array<{ title: string; owner: string | null }>;
+  weekText: string;
+  upcoming: Array<{ label: string; title: string }>;
+}
+
+/** One answer in 1 to 3 short paragraphs for a family member. */
+export type Answerer = (question: string, ctx: AgentContext) => Promise<string[]>;
+
+export async function buildAgentContext(deps: Deps, directory: PeopleDirectory, personId: string): Promise<AgentContext> {
+  const { store } = deps;
+  const now = deps.now();
+  const [person, caregivers, events, todos, appointments, week] = await Promise.all([
+    directory.person(personId), directory.caregivers(personId),
+    store.eventsBetween(personId, new Date(now.getTime() - 7 * 86400_000).toISOString(), now.toISOString()),
+    store.todosOf(personId, 200), store.appointmentsFrom(personId, now.toISOString()), weeklySummary(store, personId, undefined, now),
+  ]);
+  const names = new Map(caregivers.map((c) => [c.id, c.name]));
+  return {
+    personName: person?.name ?? "a pessoa",
+    messages: events.map((e) => ({ at: e.occurred_at, quote: e.raw_quote, category: CATEGORY[e.type] ?? "Saúde", status: e.held && e.status === "pending" ? "waiting" : e.status })),
+    openTasks: todos.filter((t) => !t.done).map((t) => ({ title: t.text, owner: t.owner_kind === "person" && t.owner_id ? (names.get(t.owner_id) ?? t.owner_id) : null })),
+    weekText: week.text,
+    upcoming: appointments.slice(0, 5).map((a) => ({ label: weekdayHour(a.starts_at_utc), title: a.title })),
+  };
+}
+
+const NOTHING = "Nada registrado sobre isso nos últimos 7 dias.";
+const plural = (n: number, one: string, many: string) => (n === 1 ? `${n} ${one}` : `${n} ${many}`);
+const spDay = (iso: string) => { const d = new Date(new Date(iso).getTime() - 3 * 3600_000); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`; };
+const quoted = (ms: AgentContext["messages"]) => ms.slice(-3).map((m) => `${spDay(m.at)}: “${m.quote}”`).join("; ");
+
+/** A topic of the rules answerer: what the question is about and how to say what was recorded about it. */
+const INTENTS: Array<{ re: RegExp; answer: (ctx: AgentContext) => string[] }> = [
+  { re: /noite|dorm|sono/i, answer: (c) => {
+    const m = c.messages.filter((x) => /noite|dorm|sono/i.test(x.quote));
+    return m.length ? [`${c.personName} falou de sono ou de noite ${plural(m.length, "vez", "vezes")} nos últimos 7 dias.`, quoted(m)] : [NOTHING];
+  } },
+  { re: /pend|tarefa|falta fazer/i, answer: (c) => {
+    const waiting = c.messages.filter((x) => x.status === "waiting").length;
+    const lines = c.openTasks.length ? [`${plural(c.openTasks.length, "tarefa em aberto", "tarefas em aberto")}: ${c.openTasks.slice(0, 5).map((t) => `${t.title} (${t.owner ? `com ${t.owner}` : "sem responsável"})`).join("; ")}.`] : ["Nenhuma tarefa em aberto."];
+    if (waiting) lines.push(`${plural(waiting, "recado aguarda", "recados aguardam")} a conferência de um cuidador.`);
+    return lines;
+  } },
+  { re: /rem[eé]dio/i, answer: (c) => {
+    const m = c.messages.filter((x) => x.category === "Remédio");
+    return m.length ? [`${c.personName} falou de remédio ${plural(m.length, "vez", "vezes")} nos últimos 7 dias.`, quoted(m)] : [NOTHING];
+  } },
+  { re: /consulta|m[eé]dico|exame/i, answer: (c) => {
+    const m = c.messages.filter((x) => x.category === "Consulta");
+    const out: string[] = [];
+    if (c.upcoming.length) out.push(`Na agenda: ${c.upcoming.map((u) => `${u.title} (${u.label})`).join("; ")}.`);
+    if (m.length) out.push(`${c.personName} falou de consulta ou exame ${plural(m.length, "vez", "vezes")}.`, quoted(m));
+    return out.length ? out : [NOTHING];
+  } },
+  { re: /semana|resumo/i, answer: (c) => [c.weekText] },
+  { re: /tont|dor|sintoma/i, answer: (c) => {
+    const m = c.messages.filter((x) => x.category === "Saúde");
+    return m.length ? [`${c.personName} falou de saúde ${plural(m.length, "vez", "vezes")} nos últimos 7 dias.`, quoted(m)] : [NOTHING];
+  } },
+];
+
+const FALLBACK = "Posso contar o que foi registrado sobre remédios, consultas e exames, sintomas, tarefas em aberto e o resumo da semana.";
+
+/** Answers only with what was recorded, quoting him literally. No cause, no judgement, no advice. */
+export const rulesAnswerer: Answerer = async (question, ctx) => {
+  const hit = INTENTS.find((i) => i.re.test(question));
+  return (hit ? hit.answer(ctx) : [NOTHING, FALLBACK]).slice(0, 3);
+};
+
+const SYSTEM = `Você responde a um familiar que cuida de um idoso, em português do Brasil, só com os dados que vêm na mensagem.
+Regras:
+- Responda apenas com o que está nos dados. Se os dados não dizem, diga que não há nada registrado sobre isso.
+- Não diagnostique, não explique causa e não julgue se algo é normal ou preocupante.
+- Não recomende, não ajuste e não comente remédio ou dose.
+- Para dúvida de saúde, sugira falar com o médico.
+- Cite as frases dele entre aspas quando ajudar.
+- Escreva de 1 a 3 parágrafos curtos, separados por linha em branco.`;
+
+const dataText = (q: string, c: AgentContext) => [
+  `Pessoa: ${c.personName}`,
+  `Resumo da semana: ${c.weekText}`,
+  `O que ele disse (7 dias):\n${c.messages.map((m) => `- ${spDay(m.at)} [${m.category}, ${m.status}] “${m.quote}”`).join("\n") || "(nada)"}`,
+  `Tarefas em aberto:\n${c.openTasks.map((t) => `- ${t.title} (${t.owner ?? "sem responsável"})`).join("\n") || "(nenhuma)"}`,
+  `Próximos compromissos:\n${c.upcoming.map((u) => `- ${u.title}, ${u.label}`).join("\n") || "(nenhum)"}`,
+  `Pergunta: ${q}`,
+].join("\n\n");
+
+/** Claude (Messages API). A timeout, an error or an empty reply falls back to the rules answer, so a question always gets an answer. */
+export function claudeAnswerer(o: { apiKey: string; model: string; timeoutMs?: number; fetchImpl?: typeof fetch }): Answerer {
+  const f = o.fetchImpl ?? fetch;
+  return async (question, ctx) => {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), o.timeoutMs ?? 15_000);
+    try {
+      const res = await f("https://api.anthropic.com/v1/messages", {
+        method: "POST", signal: ac.signal,
+        headers: { "content-type": "application/json", "x-api-key": o.apiKey, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({ model: o.model, max_tokens: 400, system: SYSTEM, messages: [{ role: "user", content: dataText(question, ctx) }] }),
+      });
+      if (!res.ok) throw new Error(`llm_http_${res.status}`);
+      const data = (await res.json()) as { content?: Array<{ type: string; text?: string }> };
+      const text = data.content?.filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n") ?? "";
+      const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).slice(0, 3);
+      if (!paragraphs.length) throw new Error("llm_empty");
+      return paragraphs;
+    } catch {
+      return rulesAnswerer(question, ctx);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
