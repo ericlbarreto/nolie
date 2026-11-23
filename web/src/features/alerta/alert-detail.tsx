@@ -11,8 +11,8 @@ import { easeOutSoft } from "../../components/motion";
 import { AlertHeader } from "./header";
 import { Escalation } from "./escalation";
 import { MotionChart } from "./motion-chart";
-import { Triage } from "./triage";
-import { caregiverNames, CLIP_SECONDS, escalationRows, getIncident, hhmm, resolvedSummary } from "./data";
+import { ClipCard, Triage } from "./triage";
+import { caregiverNames, CLIP_SECONDS, audioPlacement, clipSource, escalationRows, getIncident, hhmm, resolvedSummary } from "./data";
 
 const MD = "(min-width: 768px)";
 function useIsDesktop(): boolean {
@@ -105,8 +105,11 @@ function DetailView(p: DetailProps) {
   );
   const escalation = <Escalation rows={rows} desktop={desktop} />;
   const chart = <MotionChart desktop={desktop} impactG={incident.sensor_trace.impact_g} live={p.live} />;
-  const triageCard = p.triage && (
-    <Triage
+  const clipOnly = audioPlacement(!!p.triage, p.clip) === "clip-only";
+  const triageCard = clipOnly ? (
+    <ClipCard desktop={desktop} seconds={incident.clip?.seconds ?? CLIP_SECONDS} clip={p.clip ?? null} />
+  ) : (
+    p.triage && <Triage
       desktop={desktop}
       seconds={incident.clip?.seconds ?? CLIP_SECONDS}
       transcript={p.triage.transcript}
@@ -247,7 +250,7 @@ function LiveAlertDetail({ id }: { id: string }) {
       lead={verdict?.lead ?? null}
       title={`${inc.type === "sos" ? "Pedido de ajuda" : "Possível queda"} às ${hhmm(inc.opened_at)}`}
       triage={inc.triage ? { transcript: inc.triage.transcript ?? "", reading: inc.triage.explanation ?? "", verdict } : null}
-      clip={inc.clip ? { src: `${API_URL}${inc.clip.url}` } : null}
+      clip={clipSource(inc, API_URL!)}
       live={{ freeFallMs: inc.sensor_trace.free_fall_ms, calm: inc.sensor_trace.checked?.calm }}
       error={error}
       busy={busy}

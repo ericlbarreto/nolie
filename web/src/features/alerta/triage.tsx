@@ -187,3 +187,25 @@ export function Triage({
     </section>
   );
 }
+
+/** The fall's audio on its own, for an incident that has a clip but no triage. */
+export function ClipCard({ desktop, seconds, clip }: { desktop: boolean; seconds: number; clip: { src: string } | null }) {
+  return (
+    <section className={`flex flex-col gap-4 rounded-lg bg-paper ${desktop ? "p-7" : "p-5"}`}>
+      <h2
+        className={
+          desktop
+            ? "font-display text-2xl leading-[40px] font-bold text-ink"
+            : "font-display text-[20px] leading-[26px] font-semibold text-ink"
+        }
+      >
+        Gravação
+      </h2>
+      {clip ? (
+        <TriagePlayer seconds={seconds} src={clip.src} />
+      ) : (
+        <p className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">Sem áudio desta vez.</p>
+      )}
+    </section>
+  );
+}

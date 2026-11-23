@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { escalationRows, resolvedSummary, triageDetail } from "./data";
+import { audioPlacement, clipSource, escalationRows, resolvedSummary, triageDetail } from "./data";
 import { liveStats } from "./motion-chart";
 import { actionError } from "../painel/map";
 import { makeIncident } from "../painel/fixtures.test-helpers";
@@ -66,5 +66,19 @@ describe("liveStats", () => {
     ]);
     expect(liveStats(undefined, { calm: false })).toEqual([{ label: "Depois do impacto", value: "Com movimento" }]);
     expect(liveStats(undefined, {})).toEqual([]);
+  });
+});
+
+describe("clip without triage", () => {
+  const clip = { clip_id: "c", seconds: 30, url: "/api/clips/c/audio.wav", received_at: "2026-11-21T17:32:44.000Z" };
+  it("builds the audio source from the server URL and keeps the seconds", () => {
+    expect(clipSource(makeIncident({ clip }), "http://localhost:4000")).toEqual({ src: "http://localhost:4000/api/clips/c/audio.wav", seconds: 30 });
+    expect(clipSource(makeIncident(), "http://localhost:4000")).toBeNull();
+  });
+  it("shows the audio on its own card when there is no triage (live), in the triage card otherwise", () => {
+    expect(audioPlacement(false, clipSource(makeIncident({ clip }), "http://x"))).toBe("clip-only");
+    expect(audioPlacement(false, null)).toBe("clip-only"); // "Sem áudio desta vez."
+    expect(audioPlacement(true, null)).toBe("triage");
+    expect(audioPlacement(false, undefined)).toBe("triage"); // demo
   });
 });

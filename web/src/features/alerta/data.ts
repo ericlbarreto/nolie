@@ -247,3 +247,13 @@ export const traceRangeLabel = "14h31min58s a 14h32min20s";
 export function formatG(g: number): string {
   return `${g.toFixed(1).replace(".", ",")} g`;
 }
+
+/** The clip's audio from the server, or `null` when the incident has none. */
+export function clipSource(inc: IncidentView, apiUrl: string): { src: string; seconds: number } | null {
+  return inc.clip ? { src: `${apiUrl}${inc.clip.url}`, seconds: inc.clip.seconds } : null;
+}
+
+/** Which block carries the audio: the triage card when there is a triage, otherwise a card of its own (live data only). */
+export function audioPlacement(hasTriage: boolean, clip: unknown): "triage" | "clip-only" {
+  return hasTriage || clip === undefined ? "triage" : "clip-only";
+}
