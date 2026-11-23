@@ -17,7 +17,7 @@ export function ConversationModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onSend: (conversationId: string | null, text: string) => void;
+  onSend: (conversationId: string | null, text: string) => void | Promise<boolean>;
 }) {
   const reduce = useReducedMotion();
 
@@ -65,7 +65,7 @@ function Panel({
   onSend,
 }: {
   onClose: () => void;
-  onSend: (conversationId: string | null, text: string) => void;
+  onSend: (conversationId: string | null, text: string) => void | Promise<boolean>;
 }) {
   const { state, dispatch } = useAgente();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -261,7 +261,7 @@ function Chat({
   inputRef: React.RefObject<HTMLInputElement | null>;
   onBack: () => void;
   onClose: () => void;
-  onSend: (text: string) => void;
+  onSend: (text: string) => void | Promise<boolean>;
 }) {
   const { state } = useAgente();
   const [draft, setDraft] = useState("");
@@ -278,8 +278,10 @@ function Chat({
     e.preventDefault();
     const text = draft.trim();
     if (!text) return;
-    onSend(text);
+    const result = onSend(text);
     setDraft("");
+    // Not saved (live mode): put the text back unless the person already started something else.
+    if (result) void result.then((ok) => { if (!ok) setDraft((d) => d || text); });
   }
 
   return (

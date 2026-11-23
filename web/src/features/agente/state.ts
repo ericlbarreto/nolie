@@ -52,6 +52,12 @@ export type AgenteAction =
   | { type: "send"; conversationId: string; message: ChatMessage }
   | { type: "typing"; conversationId: string; on: boolean }
   | { type: "deleteChat"; id: string }
+  /** Live chats: the saved list arrived. Keeps loaded messages and unsaved local chats. */
+  | { type: "syncChats"; list: Conversation[] }
+  /** Live chats: a saved conversation (with its messages) replaces the local one with id `replaces`, or is added. */
+  | { type: "saveChat"; conversation: Conversation; replaces?: string }
+  /** Live chats: the message was not saved; take it back out of the chat. */
+  | { type: "unsend"; conversationId: string; messageId: string }
   | { type: "addToAppointment" }
   | { type: "loadLive"; tasks: Task[]; recados: Recado[]; weekDays: WeekDay[]; weekGroups: WeekGroup[] };
 
@@ -95,8 +101,8 @@ export function agenteReducer(state: AgenteState, action: AgenteAction): AgenteS
         id: action.id,
         title: "Nova conversa",
         day: "Hoje",
-        meta: "agora · Maria",
-        sideMeta: "Hoje, agora · Maria",
+        meta: `agora · ${personLabel(viewer()).name}`,
+        sideMeta: `Hoje, agora · ${personLabel(viewer()).name}`,
         messages: [],
       };
       return { ...state, conversations: [fresh, ...state.conversations], openConversation: fresh.id };
@@ -127,6 +133,27 @@ export function agenteReducer(state: AgenteState, action: AgenteAction): AgenteS
         state.openConversation === action.id ? (conversations[0]?.id ?? null) : state.openConversation;
       return { ...state, conversations, openConversation: open, typing: state.typing.filter((id) => id !== action.id) };
     }
+    case "syncChats": {
+      const local = new Map(state.conversations.map((c) => [c.id, c]));
+      const saved = action.list.map((c) => ({ ...c, messages: local.get(c.id)?.messages ?? c.messages }));
+      const unsaved = state.conversations.filter((c) => c.id.startsWith("c-"));
+      const conversations = [...unsaved, ...saved];
+      const open = state.openConversation && conversations.some((c) => c.id === state.openConversation) ? state.openConversation : null;
+      return { ...state, conversations, openConversation: open };
+    }
+    case "saveChat": {
+      const from = action.replaces ?? action.conversation.id;
+      const exists = state.conversations.some((c) => c.id === from);
+      const conversations = exists ? state.conversations.map((c) => (c.id === from ? action.conversation : c)) : [action.conversation, ...state.conversations];
+      return {
+        ...state,
+        conversations,
+        openConversation: state.openConversation === from ? action.conversation.id : state.openConversation,
+        typing: state.typing.map((id) => (id === from ? action.conversation.id : id)),
+      };
+    }
+    case "unsend":
+      return { ...state, conversations: state.conversations.map((c) => (c.id === action.conversationId ? { ...c, messages: c.messages.filter((m) => m.id !== action.messageId) } : c)) };
     case "addToAppointment":
       return { ...state, addedToAppointment: true };
     case "loadLive":

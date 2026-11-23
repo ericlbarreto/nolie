@@ -2,7 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useReducer, useRef, 
 import { MotionConfig } from "motion/react";
 import { ConversationModal } from "./conversation-modal";
 import { AGENT_DELAY_MS, cannedReply } from "./data";
-import { Notice } from "./notice";
+import { conversationsKey, createConversation, getConversation, isServerConversation, sendMessage, toConversation, useConversations } from "./chat-live";
+import { failureMessage, Notice } from "./notice";
+import { useQueryClient } from "@tanstack/react-query";
 import { liveEnabled, restoreAction, useLiveData, useLiveDispatch, type LiveData } from "./live";
 import { AgenteContext, agenteReducer, initialAgenteState, type AgenteState } from "./state";
 
@@ -20,8 +22,8 @@ interface Ui {
 
 const UiContext = createContext<Ui | null>(null);
 
-/** First state with the API on: no tasks or messages until the server answers. The chats stay simulated (no API yet). */
-const emptyLive: AgenteState = { ...initialAgenteState, tasks: [], recados: [], weekGroups: [], weekDays: initialAgenteState.weekDays.map((d) => ({ ...d, count: 0 })) };
+/** First state with the API on: no tasks or messages until the server answers. The chats come from the saved conversations. */
+const emptyLive: AgenteState = { ...initialAgenteState, conversations: [], tasks: [], recados: [], weekGroups: [], weekDays: initialAgenteState.weekDays.map((d) => ({ ...d, count: 0 })) };
 
 export function useAgenteUi() {
   const ctx = useContext(UiContext);
@@ -51,6 +53,20 @@ export function AgenteProvider({ children }: { children: ReactNode }) {
     else if (live.error) rawDispatch({ type: "loadLive", tasks: initialAgenteState.tasks, recados: initialAgenteState.recados, weekDays: initialAgenteState.weekDays, weekGroups: initialAgenteState.weekGroups });
   }, [live.data, live.error]);
 
+  const qc = useQueryClient();
+  const chats = useConversations();
+  // The saved conversations (summaries). The messages of one are fetched when it is opened or answered.
+  useEffect(() => {
+    if (chats.data) rawDispatch({ type: "syncChats", list: chats.data.map((c) => toConversation(c, new Date())) });
+  }, [chats.data]);
+  useEffect(() => {
+    const id = state.openConversation;
+    if (!liveEnabled || !id || !isServerConversation(id)) return;
+    let cancelled = false;
+    getConversation(id).then((c) => { if (!cancelled) rawDispatch({ type: "saveChat", conversation: toConversation(c, new Date()) }); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [state.openConversation]);
+
   const [chatOpen, setChatOpen] = useState(false);
   const timers = useRef<number[]>([]);
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
@@ -60,7 +76,8 @@ export function AgenteProvider({ children }: { children: ReactNode }) {
     setChatOpen(true);
   }, [dispatch]);
 
-  const send = useCallback((conversationId: string | null, text: string) => {
+  /** Resolves false when the message was not saved (live mode), so the box can keep the typed text. */
+  const send = useCallback(async (conversationId: string | null, text: string): Promise<boolean> => {
     let id = conversationId;
     if (!id) {
       id = `c-${Date.now()}`;
@@ -68,6 +85,23 @@ export function AgenteProvider({ children }: { children: ReactNode }) {
     }
     const convId = id;
     const stamp = Date.now();
+    if (liveEnabled) {
+      const messageId = `u-${stamp}`;
+      dispatch({ type: "send", conversationId: convId, message: { id: messageId, from: "user", text } });
+      dispatch({ type: "typing", conversationId: convId, on: true });
+      try {
+        const saved = isServerConversation(convId) ? await sendMessage(convId, text) : await createConversation(text);
+        dispatch({ type: "saveChat", conversation: toConversation(saved, new Date()), replaces: convId });
+        return true;
+      } catch (e) {
+        dispatch({ type: "unsend", conversationId: convId, messageId });
+        setNotice(failureMessage(e));
+        return false;
+      } finally {
+        dispatch({ type: "typing", conversationId: convId, on: false });
+        void qc.invalidateQueries({ queryKey: conversationsKey });
+      }
+    }
     dispatch({ type: "send", conversationId: convId, message: { id: `u-${stamp}`, from: "user", text } });
     dispatch({ type: "typing", conversationId: convId, on: true });
     const t = window.setTimeout(() => {
@@ -76,7 +110,8 @@ export function AgenteProvider({ children }: { children: ReactNode }) {
       dispatch({ type: "typing", conversationId: convId, on: false });
     }, AGENT_DELAY_MS);
     timers.current.push(t);
-  }, [dispatch]);
+    return true;
+  }, [dispatch, qc]);
 
   const ui: Ui = { openChat, notify: setNotice, live: { enabled: liveEnabled, loaded: !!live.data, error: live.error } };
 

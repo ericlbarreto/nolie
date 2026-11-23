@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPostCoded, API_URL, CAREGIVER_ID, connectLive, PERSON_ID } from "../../lib/api";
 import { type Category, type PriceInfo, type Recado, type Task, type WeekDay, type WeekGroup } from "./data";
+import { conversationsKey, deleteConversation, isServerConversation } from "./chat-live";
 import { failureMessage } from "./notice";
 import { registerPeople } from "./people";
 import type { AgenteAction } from "./state";
@@ -175,7 +176,7 @@ export function useLiveMembers(): { members: LiveMember[] | undefined; unassigne
 
 /**
  * Wraps the screen's dispatch: the four task actions ("Eu cuido", "Pedir para alguém", "Perguntar no grupo",
- * "Marcar como feito") also go to the server. The screen updates at once; if the server refuses, the person is told and the refresh brings back what the server has.
+ * "Marcar como feito") and deleting a saved chat also go to the server. The screen updates at once; if the server refuses, the person is told and the refresh brings back what the server has.
  */
 export function useLiveDispatch(dispatch: (a: AgenteAction) => void, onError: (message: string) => void): (a: AgenteAction) => void {
   const qc = useQueryClient();
@@ -191,5 +192,7 @@ export function useLiveDispatch(dispatch: (a: AgenteAction) => void, onError: (m
     else if (action.type === "assign") void send(`${action.taskId}/assign`, { caregiver_id: action.person });
     else if (action.type === "askGroup") void send(`${action.taskId}/ask-group`);
     else if (action.type === "done") void send(`${action.taskId}/done`, { caregiver_id: CAREGIVER_ID });
+    else if (action.type === "deleteChat" && isServerConversation(action.id))
+      void deleteConversation(action.id).catch((e: unknown) => errRef.current(failureMessage(e))).finally(() => void qc.invalidateQueries({ queryKey: conversationsKey }));
   }, [qc]);
 }
