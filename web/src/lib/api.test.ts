@@ -73,3 +73,56 @@ describe("connectDashboard", () => {
     expect(FakeWS.all).toHaveLength(2);
   });
 });
+
+describe("resolveApiUrl", () => {
+  it("maps same-origin to the page origin, trims a trailing slash, and is undefined when unset", async () => {
+    const { resolveApiUrl } = await load(async () => new Response("{}"));
+    expect(resolveApiUrl("same-origin", "https://x.trycloudflare.com")).toBe("https://x.trycloudflare.com");
+    expect(resolveApiUrl("http://localhost:4000/", undefined)).toBe("http://localhost:4000");
+    expect(resolveApiUrl(undefined, "https://x")).toBeUndefined();
+    expect(resolveApiUrl("", "https://x")).toBeUndefined();
+  });
+});
+
+describe("wsUrl", () => {
+  it("swaps http for ws and https for wss", async () => {
+    vi.stubEnv("VITE_API_URL", "https://x.trycloudflare.com");
+    vi.resetModules();
+    const a = await import("./api");
+    expect(a.wsUrl("/ws/device")).toBe("wss://x.trycloudflare.com/ws/device");
+    vi.stubEnv("VITE_API_URL", "http://localhost:4000");
+    vi.resetModules();
+    const b = await import("./api");
+    expect(b.wsUrl("/ws/device")).toBe("ws://localhost:4000/ws/device");
+  });
+});
+
+describe("device constants", () => {
+  it("default the device id and leave the location token unset", async () => {
+    vi.stubEnv("VITE_DEVICE_ID", "");
+    vi.stubEnv("VITE_LOCATION_TOKEN", "");
+    vi.resetModules();
+    const m = await import("./api");
+    expect(m.DEVICE_ID).toBe("wristband-001");
+    expect(m.LOCATION_TOKEN).toBeUndefined();
+  });
+});
+
+describe("apiPostRaw", () => {
+  it("sends the blob with its content type and the bearer token", async () => {
+    vi.stubEnv("VITE_API_TOKEN", "tok");
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const { apiPostRaw } = await load(fetchMock as unknown as typeof fetch);
+    const blob = new Blob(["abc"], { type: "audio/webm" });
+    await expect(apiPostRaw("/api/voice/v1/x", blob, "audio/webm")).resolves.toEqual({ ok: true });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://api.test/api/voice/v1/x");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(blob);
+    expect(init.headers).toMatchObject({ "content-type": "audio/webm", authorization: "Bearer tok" });
+  });
+  it("rejects with an ApiCodeError carrying the server code", async () => {
+    const { apiPostRaw } = await load(async () => new Response(JSON.stringify({ error: "bad_audio" }), { status: 400 }));
+    await expect(apiPostRaw("/x", new Blob(["a"]), "audio/webm")).rejects.toMatchObject({ status: 400, code: "bad_audio" });
+  });
+});
