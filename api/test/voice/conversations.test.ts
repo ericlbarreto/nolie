@@ -142,6 +142,8 @@ suite("conversas com o agente da familia", () => {
     expect(await httpError("Ele sentiu dor?", ctx)).toEqual(rules);
     const slow = claudeAnswerer({ apiKey: "k", model: "m", timeoutMs: 20, fetchImpl: ((_u: unknown, init: RequestInit) => new Promise((_r, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted"))))) as typeof fetch });
     expect(await slow("Ele sentiu dor?", ctx)).toEqual(rules);
+    const cut = claudeAnswerer({ apiKey: "k", model: "m", fetchImpl: (async () => new Response(JSON.stringify({ stop_reason: "max_tokens", content: [{ type: "text", text: 'Os recados pendentes são: "Tô com dor", "' }] }), { status: 200 })) as typeof fetch });
+    expect(await cut("Ele sentiu dor?", ctx)).toEqual(rules);
   });
 
   it("claude answers are split into paragraphs", async () => {
