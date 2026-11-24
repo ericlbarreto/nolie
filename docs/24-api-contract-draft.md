@@ -118,7 +118,7 @@ Shape of `GET /api/incidents/:id` *[Proposal]*:
   },
   "triage": { "clip": { "id": "clp_...", "seconds": 30, "url": "/api/clips/clp_.../audio.wav" },
               "transcript": null, "result": null },
-  "location": { "room": "sala", "lat": -8.04, "lng": -34.87, "age_s": 120, "source": "phone" },
+  "location": { "address": "Rua das Flores, 120, Centro", "lat": -8.04, "lng": -34.87, "age_s": 120, "source": "phone" },
   "timeline": [ { "at": "...", "kind": "triage_asked" } ]
 }
 ```

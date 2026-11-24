@@ -34,7 +34,7 @@ describe("createLocator", () => {
     store.set(DEMO_PERSON_ID, { lat: 1, lng: 2, captured_at: secondsAgo(PHONE_LOCATION_MAX_AGE_S + 60), received_at: secondsAgo(1) });
     expect(await createLocator({ store, repo })(DEMO_PERSON_ID, now)).toEqual({
       source: "registered",
-      room: "sala",
+      address: "Rua das Flores, 120, Centro",
       captured_at: now,
       age_s_at_open: 0,
     });
@@ -44,8 +44,8 @@ describe("createLocator", () => {
     expect((await createLocator({ store, repo })(DEMO_PERSON_ID, now))?.source).toBe("registered");
   });
 
-  it("has nothing when there is neither a phone reading nor a room", async () => {
-    await repo.upsertPerson({ person_id: "p2", display_name: "Sem cômodos" });
+  it("has nothing when there is neither a phone reading nor a registered address", async () => {
+    await repo.upsertPerson({ person_id: "p2", display_name: "Sem endereço", rooms: ["sala"] });
     expect(await createLocator({ store, repo })("p2", now)).toBeUndefined();
     expect(await createLocator({ store, repo })("unknown", now)).toBeUndefined();
   });
@@ -63,15 +63,10 @@ describe("describeLocation", () => {
     expect(describeLocation(undefined)).toEqual({ text: "local desconhecido" });
   });
 
-  it("names a registered room with the right preposition", () => {
-    const room = (name: string) => describeLocation({ source: "registered", room: name, captured_at: now, age_s_at_open: 0 }).text;
-    expect([room("sala"), room("cozinha"), room("quarto"), room("banheiro"), room("varanda")]).toEqual([
-      "na sala",
-      "na cozinha",
-      "no quarto",
-      "no banheiro",
-      "em varanda",
-    ]);
+  it("says the registered address, and never a room", () => {
+    const registered = { source: "registered" as const, address: "Rua das Flores, 120, Centro", captured_at: now, age_s_at_open: 0 };
+    expect(describeLocation(registered)).toEqual({ text: "no endereço cadastrado: Rua das Flores, 120, Centro" });
+    expect(describeLocation({ source: "registered", captured_at: now, age_s_at_open: 0 })).toEqual({ text: "local desconhecido" });
   });
 
   it("computes the age at send time when given a time, never below zero", () => {

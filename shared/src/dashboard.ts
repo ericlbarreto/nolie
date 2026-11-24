@@ -87,7 +87,8 @@ export const timelineItemSchema = z.object({
   resolution: z.enum(["false_alarm", "ok_confirmed", "help_arrived", "emergency_called"]).optional(),
   /** For example "Possível queda: avisando a família". */
   title: z.string(),
-  room: z.string().optional(),
+  /** The registered address of the person, when the incident has no phone location. */
+  address: z.string().optional(),
 });
 export const dayTimelineSchema = z.object({
   /** The day shown, YYYY-MM-DD, in Brasília time. */

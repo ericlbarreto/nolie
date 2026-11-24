@@ -95,7 +95,8 @@ export interface IncidentTriage {
 
 export interface IncidentLocation {
   source: "phone" | "registered";
-  room?: string;
+  /** The registered home address (source "registered"). The system never knows the room. */
+  address?: string;
   lat?: number;
   lng?: number;
   accuracy_m?: number;

@@ -43,7 +43,7 @@
 | Q1 | ~~Hackathon dates, freeze time, and demo date.~~ **Resolved by D16.** | Team | `25-product-and-hackathon.md`. |
 | Q2 | **Answered by D13 for the product: always listening, no push-to-talk.** Implementation is Q21. Original question: **always-on microphone** or event-triggered / push-to-talk? | Team | Battery (200 mAh), audio volume, microphone quality and LGPD. The Paper UI showed push-to-talk plus a clip after a fall; **Eric dropped push-to-talk and wants 30 s recorded from the detection (D11)**; what "24/7" means is Q21. |
 | Q3 | Which **telephony provider** and **voice agent** for the call to the family? Who creates the account and pays? | Team | `04-alarms-and-escalation.md`. |
-| Q4 | **Location**: only rooms at home by Wi-Fi, or does the product assume the phone provides location? | Team | `08-location.md`. |
+| Q4 | **Location**: only rooms at home by Wi-Fi, or does the product assume the phone provides location? | Team | **Answered (Eric, 2026-11-23): no rooms.** Messages say the phone's last location (with its age and a map link) when recent, otherwise the registered home address. See `08-location.md` and `superpowers/plans/EXECUTION-NOTES.md`. |
 | Q5 | How to word health insights without implying a diagnosis; regulatory position (ANVISA). | Team | `10-privacy-lgpd-security.md`. |
 | Q6 | Database and hosting. | Team | `09-architecture-and-data.md`. |
 | Q7 | Dashboard login and consent flow. | Team | `07-family-and-contacts.md`. |
