@@ -396,7 +396,7 @@ export function LiveAjudaBody({ view, incident, names }: { view: "steps" | "wait
 const locationText: Partial<Record<LocationState, string>> = {
   asking: "Aguardando a permissão de localização…",
   on: "Mostrando onde este celular está no painel da família.",
-  temporary: "Localização temporariamente indisponível",
+  temporary: "Localização temporariamente indisponível.",
   denied: "A localização está desligada. Para ligar, permita a localização para este site nos ajustes do navegador.",
   unavailable: "Este celular não informa a localização.",
 };

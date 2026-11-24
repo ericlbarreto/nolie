@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { IncidentView } from "@nolie/shared";
 import {
   SIMULATED_FALL,
+  adoptOpen,
   ajudaView,
   countdownSeconds,
   initialPulseira,
@@ -116,6 +117,40 @@ describe("pulseiraReducer: falls", () => {
   });
 });
 
+describe("pulseiraReducer: an open incident left by a reload", () => {
+  const adopt = (now: number, seconds = 20): PulseiraAction => ({ type: "adopt_open", now, seconds, impact_g: 8 });
+
+  it("adopt from pronta → possivel_queda with a fresh deadline and nothing sent", () => {
+    const { state, emits } = run([adopt(5000, 25)]);
+    expect(state).toMatchObject({ kind: "possivel_queda", startedAt: 5000, deadline: 5000 + 25_000, impact_g: 8 });
+    expect(emits).toEqual([]);
+  });
+
+  it("adopt is ignored while already in a fall", () => {
+    for (const from of [
+      run([sensorFall(1000)]).state,
+      run([sensorFall(1000), checked(2000, true)]).state,
+      run([sensorFall(1000), { type: "help", now: 2000 }]).state,
+    ]) {
+      const next = pulseiraReducer(from, adopt(9000));
+      expect(next.kind).toBe(from.kind);
+      expect(next.emit).toBeUndefined();
+      if (from.kind === "possivel_queda") expect(next).toMatchObject({ startedAt: from.startedAt, deadline: from.deadline });
+    }
+  });
+
+  it("silence after adopt emits fall_confirmed exactly once", () => {
+    const { state, emits } = run([adopt(0, 20), { type: "timeout", now: 19_000 }, { type: "timeout", now: 20_000 }, { type: "timeout", now: 30_000 }]);
+    expect(state.kind).toBe("ajuda_acionada");
+    expect(emits).toEqual([{ kind: "fall_confirmed", impact_g: 8 }]);
+  });
+
+  it("after adopt, Estou bem cancels and Preciso de ajuda escalates", () => {
+    expect(run([adopt(0), { type: "im_ok" }]).emits).toEqual([{ kind: "triage_answer", answer: "ok" }]);
+    expect(run([adopt(0), { type: "help", now: 1 }]).emits).toEqual([{ kind: "triage_answer", answer: "help" }]);
+  });
+});
+
 describe("pulseiraReducer: local demo stays as before", () => {
   it("speech → gravando → anotado → cancel → pronta", () => {
     const { state } = run([{ type: "speech_detected" }, { type: "speech_ended" }, { type: "cancel" }]);
@@ -194,5 +229,14 @@ describe("page helpers", () => {
     expect(resyncIncident(undefined, inc({ status: "resolved" }), "wristband-001")).toEqual({ incident: undefined });
     expect(resyncIncident(undefined, "gone", "wristband-001")).toEqual({ incident: undefined });
     expect(resyncIncident(tracked, inc({ id: "inc_9", status: "resolved" }), "wristband-001")).toEqual({ incident: tracked });
+  });
+
+  it("adoptOpen: only this wristband's incident still waiting for an answer", () => {
+    expect(adoptOpen(inc({ status: "detected", sensor_trace: { impact_g: 9.1 } }), "wristband-001", 100, 20)).toEqual({ type: "adopt_open", now: 100, seconds: 20, impact_g: 9.1 });
+    expect(adoptOpen(inc({ status: "alarm" }), "wristband-001", 100, 20)).toEqual({ type: "adopt_open", now: 100, seconds: 20, impact_g: 0 });
+    expect(adoptOpen(inc({ status: "escalating" }), "wristband-001", 100, 20)).toBeUndefined();
+    expect(adoptOpen(inc({ status: "resolved" }), "wristband-001", 100, 20)).toBeUndefined();
+    expect(adoptOpen(inc({ status: "alarm", device_id: "wristband-002" }), "wristband-001", 100, 20)).toBeUndefined();
+    expect(adoptOpen(null, "wristband-001", 100, 20)).toBeUndefined();
   });
 });

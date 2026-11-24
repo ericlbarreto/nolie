@@ -1,4 +1,4 @@
-import type { DeviceClient } from "./device";
+import type { ClipWriter, DeviceClient } from "./device";
 
 /**
  * The 30 s fall clip. It reuses the page's one microphone stream (Task 4's `openMic`): an AudioWorklet
@@ -50,18 +50,29 @@ const modules = new WeakMap<AudioContext, Promise<void>>();
 
 /**
  * Records `ms` of the open microphone into a clip tied to the fall (`incident_ref` = the fall_detected id).
- * Resolves when the clip ended (true if the server acked it). Never throws: no worklet means no clip.
+ * `onRecorded` runs once, as soon as the recording stops (or could not start), so listening can resume
+ * without waiting for the upload. Resolves when the clip ended (true if the server acked it).
+ * The clip only starts with its first samples: a recording with no audio sends nothing.
+ * Never throws: no worklet means no clip.
  */
 export async function recordClip(o: {
   mic: { stream: MediaStream; ctx: AudioContext };
   device: DeviceClient;
   incidentRef: string;
   ms?: number;
+  onRecorded?: () => void;
 }): Promise<boolean> {
   const { ctx, stream } = o.mic;
   let src: MediaStreamAudioSourceNode | undefined;
   let node: AudioWorkletNode | undefined;
   let sink: GainNode | undefined;
+  let recorded = false;
+  const stopped = () => {
+    if (recorded) return;
+    recorded = true;
+    try { src?.disconnect(); node?.disconnect(); sink?.disconnect(); } catch { /* already gone */ }
+    o.onRecorded?.();
+  };
   try {
     if (!ctx.audioWorklet) return false;
     let loaded = modules.get(ctx);
@@ -70,21 +81,28 @@ export async function recordClip(o: {
       modules.set(ctx, loaded);
     }
     await loaded;
-    const clip = o.device.startClip({ incident_ref: o.incidentRef });
+    let clip: ClipWriter | undefined;
     const ds = createDownsampler(ctx.sampleRate);
     src = ctx.createMediaStreamSource(stream);
     node = new AudioWorkletNode(ctx, "pcm-tap");
     sink = ctx.createGain();
     sink.gain.value = 0; // the node must be pulled by the graph to run, but nothing is played
-    node.port.onmessage = (e: MessageEvent<Float32Array>) => clip.write(ds.push(e.data));
+    node.port.onmessage = (e: MessageEvent<Float32Array>) => {
+      const pcm = ds.push(e.data);
+      if (pcm.length === 0) return;
+      clip ??= o.device.startClip({ incident_ref: o.incidentRef });
+      clip.write(pcm);
+    };
     src.connect(node).connect(sink).connect(ctx.destination);
     await new Promise((r) => setTimeout(r, o.ms ?? CLIP_MS));
     node.port.onmessage = null;
+    stopped();
+    if (!clip) return false; // nothing recorded: no audio_start, no audio_end
     return await clip.end();
   } catch {
     modules.delete(ctx);
     return false;
   } finally {
-    try { src?.disconnect(); node?.disconnect(); sink?.disconnect(); } catch { /* already gone */ }
+    stopped();
   }
 }

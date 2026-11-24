@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { createDownsampler, downsample } from "./clip";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createDownsampler, downsample, recordClip } from "./clip";
+import type { DeviceClient } from "./device";
 
 const filled = (n: number, v: number) => new Float32Array(n).fill(v);
 
@@ -40,5 +41,62 @@ describe("createDownsampler", () => {
     for (let i = 0; i < input.length; i += 128) parts.push(...ds.push(input.subarray(i, i + 128)));
     expect(parts.length).toBe(whole.length);
     expect(parts).toEqual(Array.from(whole));
+  });
+});
+
+describe("recordClip", () => {
+  type Port = { onmessage: ((e: { data: Float32Array }) => void) | null };
+  let port: Port;
+
+  function fakes() {
+    port = { onmessage: null };
+    const node = { port, connect: (n: unknown) => n, disconnect: () => {} };
+    vi.stubGlobal("AudioWorkletNode", function () { return node; });
+    const chain = { connect: (n: unknown) => n, disconnect: () => {} };
+    const ctx = {
+      sampleRate: 16_000,
+      destination: {},
+      audioWorklet: { addModule: () => Promise.resolve() },
+      createMediaStreamSource: () => chain,
+      createGain: () => ({ ...chain, gain: { value: 1 } }),
+    } as unknown as AudioContext;
+    const writes: Int16Array[] = [];
+    const end = vi.fn(() => Promise.resolve(true));
+    const startClip = vi.fn(() => ({ clipId: "c1", write: (p: Int16Array) => writes.push(p), end }));
+    const device = { startClip } as unknown as DeviceClient;
+    return { mic: { stream: {} as MediaStream, ctx }, device, startClip, end, writes };
+  }
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("a recording with no audio sends nothing", async () => {
+    const f = fakes();
+    const onRecorded = vi.fn();
+    const done = recordClip({ mic: f.mic, device: f.device, incidentRef: "e1", ms: 1000, onRecorded });
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(done).resolves.toBe(false);
+    expect(f.startClip).not.toHaveBeenCalled();
+    expect(onRecorded).toHaveBeenCalledTimes(1);
+  });
+
+  it("onRecorded runs when the recording stops, before the server acks the clip", async () => {
+    const f = fakes();
+    let ack!: (v: boolean) => void;
+    f.end.mockImplementation(() => new Promise<boolean>((r) => (ack = r)));
+    const onRecorded = vi.fn();
+    const done = recordClip({ mic: f.mic, device: f.device, incidentRef: "e1", ms: 1000, onRecorded });
+    await vi.advanceTimersByTimeAsync(0);
+    port.onmessage!({ data: new Float32Array(160).fill(0.5) });
+    expect(f.startClip).toHaveBeenCalledWith({ incident_ref: "e1" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onRecorded).toHaveBeenCalledTimes(1);
+    expect(f.end).toHaveBeenCalledTimes(1);
+    ack(true);
+    await expect(done).resolves.toBe(true);
+    expect(onRecorded).toHaveBeenCalledTimes(1);
   });
 });

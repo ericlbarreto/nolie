@@ -61,6 +61,24 @@ async function post(report: ReturnType<typeof toReport>): Promise<boolean> {
   }
 }
 
+/** Best effort: the server forgets the last point. A failure (offline, old API) never blocks stopping. */
+async function forget(): Promise<void> {
+  if (!API_URL) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+  try {
+    await fetch(`${API_URL}/api/persons/${PERSON_ID}/location`, {
+      method: "DELETE",
+      headers: LOCATION_TOKEN ? { authorization: `Bearer ${LOCATION_TOKEN}` } : {},
+      signal: controller.signal,
+    });
+  } catch {
+    /* the point then ages out after 6 h, or goes with an API restart */
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Shares the wristband phone's location with the API. Only the /pulseira screen uses it, so it is always
  * the wearer's phone, never the caregiver's. `start` must come from a user tap (the browser asks consent).
@@ -79,12 +97,19 @@ export function useLocationSharing(): {
   const lastSent = useRef<Point | undefined>(undefined);
   /** A POST on the way: watch readings do not start another one before it succeeds or fails (offline). */
   const inFlight = useRef(false);
+  /** The POST on the way, so a stop deletes only after it landed (or the point would come back). */
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
+  /** Bumped on every stop: a POST that answers after a stop does not count as the last sent point. */
+  const generation = useRef(0);
 
   const send = useCallback(async (p: GeolocationPosition) => {
     inFlight.current = true;
+    const gen = generation.current;
+    const request = post(toReport(p));
+    sending.current = request.catch(() => {});
     try {
-      const ok = await post(toReport(p));
-      if (ok) {
+      const ok = await request;
+      if (ok && gen === generation.current) {
         lastSent.current = { at: p.timestamp, lat: p.coords.latitude, lng: p.coords.longitude };
         setLastSentAt(new Date());
       }
@@ -97,7 +122,11 @@ export function useLocationSharing(): {
     if (watchId.current !== undefined) navigator.geolocation?.clearWatch(watchId.current);
     watchId.current = undefined;
     latest.current = undefined;
+    // Sharing again starts from scratch: the first reading is sent at once, not compared with an old point.
+    lastSent.current = undefined;
+    generation.current += 1;
     setState("off");
+    void sending.current.then(forget);
   }, []);
 
   const start = useCallback(() => {

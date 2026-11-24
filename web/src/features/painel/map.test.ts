@@ -56,8 +56,8 @@ describe("placeFrom", () => {
       text: "última localização do celular, há 8 min",
       link: "https://maps.google.com/?q=-8.05,-34.9",
     });
-    expect(placeFrom({ source: "phone", lat: 1, lng: 2, captured_at: "2026-11-21T17:39:50.000Z", age_s_at_open: 0 }, now)!.text).toBe("última localização do celular, agora há pouco");
-    expect(placeFrom({ source: "phone", lat: 1, lng: 2, captured_at: "2026-11-21T15:40:00.000Z", age_s_at_open: 0 }, now)!.text).toBe("última localização do celular, há 2 h");
+    expect(placeFrom({ source: "phone", lat: 1, lng: 2, captured_at: "2026-11-21T17:39:50.000Z", age_s_at_open: 0 }, now).text).toBe("última localização do celular, agora há pouco");
+    expect(placeFrom({ source: "phone", lat: 1, lng: 2, captured_at: "2026-11-21T15:40:00.000Z", age_s_at_open: 0 }, now).text).toBe("última localização do celular, há 2 h");
   });
   it("registered: the address", () => {
     expect(placeFrom({ source: "registered", address: "Rua das Flores, 120, Centro", ...base }, now)).toEqual({ text: "no endereço cadastrado: Rua das Flores, 120, Centro" });
@@ -65,7 +65,7 @@ describe("placeFrom", () => {
   it("none: says so", () => {
     expect(placeFrom(undefined, now)).toEqual({ text: "Local não informado" });
     expect(placeFrom({ source: "registered", ...base }, now)).toEqual({ text: "Local não informado" });
-    expect(placeFrom({ source: "registered", address: "  ", ...base }, now)!.text).toBe("Local não informado");
+    expect(placeFrom({ source: "registered", address: "  ", ...base }, now).text).toBe("Local não informado");
   });
 });
 

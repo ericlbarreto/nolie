@@ -89,10 +89,11 @@ function ageText(seconds: number): string {
 export const NO_PLACE: Place = { text: "Local não informado" };
 
 /**
- * Mirrors the server's `describeLocation` (decision Q4: the system never names a room). The phone's last
- * location with its age and a map link, or the registered address, or "Local não informado" (the family is told it is unknown).
+ * Same rules as the server's `describeLocation` (decision Q4: the system never names a room): the phone's last
+ * location with its age and a map link, or the registered address. Only the fallback wording differs: the
+ * dashboard shows "Local não informado", while the server's WhatsApp and call texts say "local desconhecido".
  */
-export function placeFrom(location: IncidentView["location"], now: Date): Place | null {
+export function placeFrom(location: IncidentView["location"], now: Date): Place {
   if (!location) return NO_PLACE;
   if (location.source === "phone" && location.lat !== undefined && location.lng !== undefined) {
     const age = Math.max(0, Math.round((now.getTime() - new Date(location.captured_at).getTime()) / 1000));
@@ -127,7 +128,7 @@ export function alertFrom(inc: IncidentView, names: Record<string, string>, now:
     clock: hhmm(inc.opened_at),
     title,
     description: VERDICT_TEXT[inc.triage?.verdict ?? "unclear"],
-    ...(place ? { place } : {}),
+    place,
     steps,
   };
 }
