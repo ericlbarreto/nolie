@@ -22,10 +22,24 @@ const PART_PHRASE: Record<string, string> = {
 const ACTION_TYPES: EventType[] = ["medication_out", "medication_missed", "exam_to_schedule", "appointment", "appointment_to_schedule"];
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-function resolveMed(meds: MedRow[], medText: string | null | undefined, transcript: string): MedRow | null {
+/** A registered medicine counts only when the person SAID its name ("acabou a losartana"); 2+ = ambiguous. */
+function resolveMed(meds: MedRow[], transcript: string): MedRow | null {
+  // Only the transcript counts: the extractor sees the registry and could write the name the person never said.
+  const hay = norm(transcript);
+  const found = meds.filter((m) => hay.includes(norm(m.name)));
+  return found.length === 1 ? (found[0] ?? null) : null;
+}
+
+/**
+ * "Acabou o remédio da pressão": the person described the medicine without naming it. It is kept in their own
+ * words; the registry's medicine for that alias is never filled in for them (the family knows which it is).
+ */
+function describedMed(meds: MedRow[], medText: string | null | undefined, transcript: string): string | null {
   const hay = norm(`${medText ?? ""} ${transcript}`);
-  const found = meds.filter((m) => aliasMatches(m.alias, hay) || hay.includes(norm(m.name)));
-  return found.length === 1 ? (found[0] ?? null) : null; // 0 = fora do cadastro; 2+ = ambiguo: em ambos retem para conferencia
+  const byAlias = meds.filter((m) => aliasMatches(m.alias, hay));
+  if (byAlias.length !== 1) return null; // none, or two medicines in one sentence: the family is asked which
+  const spoken = medText?.trim();
+  return friendlyAlias(spoken && /\b(d[aeo]s?|pra|pro|para)\b/.test(norm(spoken)) ? spoken : byAlias[0]!.alias);
 }
 
 export interface ReceiveResult { utterance_id: string; transcript: string; status: "pending" | "done" }
@@ -90,12 +104,14 @@ export function makeIngest(deps: Deps) {
       let ack = { title: "Anotei", subtitle: "Vai para o resumo da semana." };
 
       if (e.type === "medication_out" || e.type === "medication_missed") {
-        const med = resolveMed(meds, e.medication_text, u.transcript);
+        const med = resolveMed(meds, u.transcript);
         if (med) Object.assign(details, { medication_id: med.id, alias: med.alias, medication_name: med.name, medication_dose: med.dose });
-        const sug = med ? null : suggestMedName(e.medication_text);
+        const described = med ? null : describedMed(meds, e.medication_text, u.transcript);
+        if (described) details.medication_spoken = described;
+        const sug = med || described ? null : suggestMedName(e.medication_text);
         if (sug) details.medication_suggested = sug; // o que ele falou e nao esta no cadastro: o cuidador confirma pelo link
-        hold = !med || e.confidence < cfg.minConfidence;
-        const label = med ? friendlyAlias(med.alias) : "remédio";
+        hold = (!med && !described) || e.confidence < cfg.minConfidence;
+        const label = med ? med.name : described ?? "remédio";
         ack = e.type === "medication_out"
           ? hold ? (med ? { title: "Entendi: remédio acabou?", subtitle: "Não tenho certeza. Vou pedir para conferir." }
                         : sug ? { title: clip(`Entendi: ${sug}?`, 40), subtitle: `Vou perguntar para ${checker}.` }
@@ -144,7 +160,7 @@ export function makeIngest(deps: Deps) {
       // emergencia: nenhuma acao desta feature (so marca urgent para quem cuida da queda)
       if (isAction) {
         // O AGENTE decide os passos entre as ferramentas disponiveis; o codigo valida e aplica a politica de seguranca.
-        const plan = await deps.planner({ type: e.type, quote: e.raw_quote, confidence: e.confidence, hold, ctx: { ...toolBase, dateResolved: !!details.when_iso } });
+        const plan = await deps.planner({ type: e.type, quote: e.raw_quote, confidence: e.confidence, hold, ctx: { ...toolBase, dateResolved: !!details.when_iso, medicationNamed: !details.medication_spoken } });
         await store.setEventPlan(evId, plan);
         const planned = await planActions(deps, { id: evId, elder_id: elder.id, type: e.type }, plan, hold, toolBase.autonomy);
         resActions.push(...planned.map((p) => ({ id: p.id, kind: p.kind, status: p.status as IngestResponse["actions"][number]["status"], execute_at: p.execute_at })));

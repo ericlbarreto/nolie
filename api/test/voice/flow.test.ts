@@ -27,13 +27,13 @@ async function setup(extra: Record<string, string> = {}, over: Partial<Parameter
 suite("remedio acabando (alta confianca)", () => {
   it("salva, espera a janela de 10 s e so entao busca precos, manda WhatsApp e cria tarefa", async () => {
     const { deps, sent, post, db } = await setup();
-    const { body } = await post("O remédio da pressão tá acabando.");
+    const { body } = await post("A Losartana tá acabando.");
     expect(body.events.map((e: any) => e.type)).toEqual(["medication_out"]);
     expect(body.actions.map((a: any) => a.kind)).toEqual(["price_quote", "todo", "whatsapp"]);
     expect(body.actions.every((a: any) => a.status === "pending")).toBe(true);
     expect(body.commit_in_seconds).toBe(10);
     expect(body.needs_confirmation).toBe(false);
-    expect(body.ack.title).toBe("Anotei: remédio da pressão acabou");
+    expect(body.ack.title).toBe("Anotei: Losartana acabou");
     expect(body.ack.subtitle).toBe("Vou avisar Maria.");
 
     advance(5);
@@ -44,7 +44,7 @@ suite("remedio acabando (alta confianca)", () => {
     expect(await runDueActions(deps)).toBe(3);
     expect(sent.map((s) => s.to).sort()).toEqual(["Ana", "Maria", "Pedro"]); // dependentes e acompanhantes
     const msg = sent[0]!.text;
-    expect(msg).toContain("Ele disse: \"O remédio da pressão tá acabando.\"");
+    expect(msg).toContain("Ele disse: \"A Losartana tá acabando.\"");
     expect(msg).toContain("EXEMPLO"); // preco de demonstracao rotulado
     expect(msg).toContain("Losartana 50 mg");
     expect(msg).toContain("Nada foi comprado");
@@ -58,21 +58,32 @@ suite("remedio acabando (alta confianca)", () => {
 
   it("dizer duas vezes que o remedio acabou nao cria duas tarefas de compra", async () => {
     const { deps, post, db } = await setup();
-    await post("O remédio da pressão tá acabando.");
+    await post("A Losartana tá acabando.");
     advance(11);
     await runDueActions(deps);
-    await post("Meu remédio da pressão acabou de vez.");
+    await post("A Losartana acabou de vez.");
     advance(11);
     await runDueActions(deps);
     const todos = await db.todosOf(ELDER, 50);
     expect(todos.filter((t) => t.text === "Comprar remédio da pressão (Losartana 50 mg)")).toHaveLength(1);
   });
 
+  it("'remedio da pressao' sem dizer o nome: a tarefa e o aviso ficam com as palavras dele, nunca o remedio do cadastro", async () => {
+    const { deps, post, db, sent } = await setup();
+    await post("Meu remédio da pressão acabou, alguém precisa comprar.");
+    advance(11);
+    await runDueActions(deps);
+    const todos = await db.todosOf(ELDER, 50);
+    expect(todos.map((t) => t.text)).toEqual(["Comprar remédio da pressão"]);
+    expect(sent.length).toBeGreaterThan(0);
+    for (const m of sent) expect(JSON.stringify(m)).not.toMatch(/Losartana|50 mg/);
+  });
+
   it("a busca de preco recebe so remedio, dose e cidade (nunca o nome do idoso)", async () => {
     const queries: unknown[] = [];
     const prices: PriceProvider = { async search(q) { queries.push(q); return demoPrices(() => clock).search(q); } };
     const { deps, post } = await setup({}, { prices });
-    await post("O remédio da pressão tá acabando.");
+    await post("A Losartana tá acabando.");
     advance(11);
     await runDueActions(deps);
     expect(queries).toEqual([{ drug: "Losartana", dose: "50 mg", city: "São Paulo" }]);
@@ -81,7 +92,7 @@ suite("remedio acabando (alta confianca)", () => {
 
   it("Corrigir (reject) dentro da janela cancela tudo", async () => {
     const { app, deps, sent, post, db } = await setup();
-    const { body } = await post("O remédio da pressão tá acabando.");
+    const { body } = await post("A Losartana tá acabando.");
     const r = await app.inject({ method: "POST", url: `/api/voice/v1/events/${body.events[0].id}/reject` });
     expect(r.statusCode).toBe(200);
     advance(11);
@@ -92,7 +103,7 @@ suite("remedio acabando (alta confianca)", () => {
 
   it("Certo (confirm) executa na hora, sem esperar a janela", async () => {
     const { app, sent, post, db } = await setup();
-    const { body } = await post("O remédio da pressão tá acabando.");
+    const { body } = await post("A Losartana tá acabando.");
     const r = await app.inject({ method: "POST", url: `/api/voice/v1/events/${body.events[0].id}/confirm` });
     expect(r.statusCode).toBe(200); // responde na hora; o worker executa em seguida
     await settle(db);
@@ -101,7 +112,7 @@ suite("remedio acabando (alta confianca)", () => {
 
   it("nova fala com corrects_utterance_id invalida a anterior", async () => {
     const { deps, sent, post, db } = await setup();
-    const a = await post("O remédio da pressão tá acabando.");
+    const a = await post("A Losartana tá acabando.");
     const b = await post("Esqueci de tomar o remédio da pressão.", { corrects_utterance_id: a.body.utterance_id });
     advance(11);
     await runDueActions(deps);

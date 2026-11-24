@@ -237,7 +237,7 @@ suite("decisao do agente executada pelo worker", () => {
   it("o plano escolhido pelo agente vira as acoes (e fica guardado com os motivos)", async () => {
     const planner: Planner = async (i) => finalizePlan(i, [{ tool: "price_quote", reason: "ver quanto custa" }, { tool: "whatsapp", reason: "avisar a familia" }], "agent", "claude-teste");
     const { say, app, deps, adv } = await setup({ planner });
-    const b = await say("O remédio da pressão tá acabando.");
+    const b = await say("A Losartana tá acabando.");
     expect(b.actions.map((a: any) => a.kind)).toEqual(["price_quote", "whatsapp"]); // o agente decidiu nao criar tarefa
     adv(11); await runDueActions(deps);
     const d = (await app.inject({ method: "GET", url: `/api/voice/v1/elders/${DEMO_ELDER_ID}/dashboard` })).json();
@@ -255,7 +255,7 @@ suite("decisao do agente executada pelo worker", () => {
     const store = await h.fresh();
     const sent: any[] = [];
     const { app, deps } = buildApp({ cfg: loadConfig({ OSM: "0" }), store, now: () => clock, notifier: { async send(to, t) { sent.push(t); return { ok: true }; } }, planner, prices, pharmacies: bad });
-    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "O remédio da pressão tá acabando." } });
+    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "A Losartana tá acabando." } });
     clock = new Date(clock.getTime() + 11_000); await runDueActions(deps);
     expect((await all(store, "actions")).map((a) => `${a.kind}:${a.status}`)).toEqual(["price_quote:failed", "whatsapp:cancelled"]);
     expect(sent).toHaveLength(0);
@@ -263,7 +263,7 @@ suite("decisao do agente executada pelo worker", () => {
   it("sem stop_on_failure, 'se nao achar o preco, tudo bem': o aviso segue", async () => {
     const prices: PriceProvider = { async search() { throw new Error("sem preco"); } };
     const { say, deps, adv, sent } = await setup({ prices });
-    await say("O remédio da pressão tá acabando.");
+    await say("A Losartana tá acabando.");
     adv(11); await runDueActions(deps);
     expect(sent.some((s) => s.text.includes("Não consegui buscar ofertas de preço agora."))).toBe(true);
   });

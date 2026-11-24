@@ -102,7 +102,8 @@ function medLabel(d: Record<string, unknown>): string {
   const name = d.medication_name ? String(d.medication_name) : null;
   const dose = d.medication_dose ? ` ${d.medication_dose}` : "";
   if (alias && name) return `${alias} (${name}${dose})`;
-  return name ? `${name}${dose}` : "remédio";
+  if (name) return `${name}${dose}`;
+  return d.medication_spoken ? String(d.medication_spoken) : "remédio";
 }
 
 function fmtDateTime(isoStr: string): string {
@@ -137,7 +138,7 @@ function buildFamilyMessage(elder: ElderRow, ev: EventRow, details: Record<strin
     if (!details.medication_dose) lines.push("Dose não informada: confira a dose certa antes de comprar.");
     lines.push("Nada foi comprado. A compra é com vocês.");
   } else if (ev.type === "medication_missed") {
-    lines.push(`Nolie: ${elder.name} contou que esqueceu de tomar o remédio${details.alias ? ` (${details.alias})` : ""}.`, say, "Nolie não orienta dose. Se tiver dúvida, falem com o médico.");
+    lines.push(`Nolie: ${elder.name} contou que esqueceu de tomar o remédio${details.alias || details.medication_spoken ? ` (${String(details.alias ?? details.medication_spoken)})` : ""}.`, say, "Nolie não orienta dose. Se tiver dúvida, falem com o médico.");
   } else if (ev.type === "exam_to_schedule") {
     const cal = done("calendar")?.result as { label?: string; ics?: string } | undefined;
     const g = done("google_calendar")?.result as { link?: string } | undefined;
@@ -214,7 +215,7 @@ export async function sendToContacts(deps: Deps, elder: ElderRow, actionId: stri
 export function buildCheckerText(elderName: string, ev: EventRow, details: Record<string, unknown>, link: string, reminder = false, steps: string[] = []): string {
   const isMed = ev.type === "medication_out" || ev.type === "medication_missed";
   const head = reminder ? "Lembrete Nolie: ainda preciso da sua resposta." : "";
-  if (isMed && !details.medication_name) {
+  if (isMed && !details.medication_name && !details.medication_spoken) {
     const what = ev.type === "medication_out" ? "o remédio acabou (ou precisa comprar)" : "esqueceu de tomar o remédio";
     const sug = details.medication_suggested ? String(details.medication_suggested) : null;
     return [
@@ -409,7 +410,7 @@ export async function confirmEvent(deps: Deps, eventId: string, opts: { fromChec
   const { store } = deps;
   const ev = await store.getEvent(eventId);
   if (!ev || ev.status === "rejected") return false;
-  if ((ev.type === "medication_out" || ev.type === "medication_missed") && !ev.details.medication_name) {
+  if ((ev.type === "medication_out" || ev.type === "medication_missed") && !ev.details.medication_name && !ev.details.medication_spoken) {
     const sug = ev.details.medication_suggested;
     if (!opts.fromChecker || !sug) return true; // aguardando o cuidador dizer qual e o remedio
     await store.setEventDetails(eventId, { medication_name: String(sug), medication_source: "suggested" });
