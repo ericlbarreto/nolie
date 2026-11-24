@@ -665,7 +665,7 @@ function LivePulseira() {
           <LiveAjudaBody view={ajudaView(incident, state.at, Date.now())} incident={incident} names={names} />
           <Footer>
             {/* Decision 6: a device cannot cancel once escalating; a false alarm is the family's call. */}
-            <p className="m-0 text-center text-lg leading-normal font-semibold text-ink">Se foi engano, avise a família pelo telefone.</p>
+            <p className="m-0 text-center text-base leading-normal font-semibold text-ink">Se foi engano, avise a família pelo telefone.</p>
           </Footer>
         </>
       )}

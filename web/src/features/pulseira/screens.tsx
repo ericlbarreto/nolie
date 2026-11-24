@@ -12,7 +12,7 @@ import type { LocationState } from "./location";
 
 function MicIcon() {
   return (
-    <svg width="48" height="48" viewBox="0 0 24 24" aria-hidden className="shrink-0">
+    <svg width="32" height="32" viewBox="0 0 24 24" aria-hidden className="shrink-0">
       <g fill="none" stroke="#4A2C82" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <rect x="9" y="2" width="6" height="12" rx="3" />
         <path d="M5 11a7 7 0 0 0 14 0" />
@@ -47,9 +47,9 @@ export function ProntaBody({
   useEffect(() => endPress, []);
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-5 p-6">
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 px-5 py-6">
       <div
-        className="relative size-60 shrink-0 select-none"
+        className="relative size-44 shrink-0 select-none"
         role="status"
         aria-label={deaf ? "O microfone está desligado" : "A pulseira está ouvindo"}
         onPointerDown={startPress}
@@ -76,19 +76,19 @@ export function ProntaBody({
           </>
         )}
         <motion.div
-          className="relative flex size-full flex-col items-center justify-center gap-3 rounded-full border-2 border-primary bg-primary-soft"
+          className="relative flex size-full flex-col items-center justify-center gap-2 rounded-full border-2 border-primary bg-primary-soft"
           animate={reduce ? undefined : { scale: [1, 1.02, 1] }}
           transition={{ duration: 3, ease: "easeInOut", repeat: Infinity }}
         >
           <MicIcon />
-          <div className="text-center text-[24px] leading-[28px] font-semibold text-[#4A2C82]">
+          <div className="text-center text-lg leading-[22px] font-semibold text-[#4A2C82]">
             {deaf ? "Microfone" : "Estou"}
             <br />
             {deaf ? "desligado" : "ouvindo"}
           </div>
         </motion.div>
       </div>
-      <p className="m-0 max-w-[300px] text-center text-lg leading-normal text-ink-muted">{hint}</p>
+      <p className="m-0 max-w-[280px] text-center text-base leading-normal text-ink-muted">{hint}</p>
     </div>
   );
 }
@@ -164,7 +164,7 @@ function useSecondsLeft(deadline: number) {
   return left;
 }
 
-const RING = 128;
+const RING = 104;
 const STROKE = 4;
 const R = (RING - STROKE) / 2;
 const C = 2 * Math.PI * R;
@@ -177,8 +177,8 @@ export function QuedaBody({ startedAt, deadline, onOk, who = "a Maria" }: { star
   const remainingMs = Math.max(0, deadline - Date.now());
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6">
-      <h2 className="m-0 text-center text-[40px] leading-tight font-bold text-ink">Você está bem?</h2>
+    <div className="flex flex-1 flex-col items-center justify-center gap-5 px-5 py-6">
+      <h2 className="m-0 text-center text-[28px] leading-tight font-bold text-ink">Você está bem?</h2>
       <div className="flex flex-col items-center gap-1">
         <div className="relative flex items-center justify-center" style={{ width: RING, height: RING }}>
           <svg width={RING} height={RING} className="absolute inset-0 -rotate-90" aria-hidden>
@@ -198,20 +198,20 @@ export function QuedaBody({ startedAt, deadline, onOk, who = "a Maria" }: { star
             />
           </svg>
           <div
-            className="font-display text-4xl leading-display font-semibold text-urgent tabular-nums"
+            className="font-display text-3xl leading-display font-semibold text-urgent tabular-nums"
             aria-live="off"
           >
             {left}
           </div>
         </div>
-        <p className="m-0 max-w-[340px] text-center text-lg leading-normal text-ink" aria-live="polite">
+        <p className="m-0 max-w-[300px] text-center text-base leading-normal text-ink" aria-live="polite">
           segundos para avisar {who}
         </p>
       </div>
       <button
         type="button"
         onClick={onOk}
-        className="flex h-[120px] w-full shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-strong font-sans text-2xl leading-[40px] font-bold text-on-primary transition-opacity active:opacity-90"
+        className="flex h-20 w-full shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-strong font-sans text-xl leading-tight font-bold text-on-primary transition-opacity active:opacity-90"
       >
         Estou bem
       </button>
@@ -293,28 +293,28 @@ export function AjudaBody({ at }: { at: number }) {
   const titleTone = { ink: "text-ink font-bold", pending: "text-pending font-bold", muted: "text-ink-muted font-semibold" };
 
   return (
-    <div className="flex flex-1 flex-col gap-4 px-6 pt-6 pb-4">
-      <h2 className="m-0 text-2xl leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
+    <div className="flex flex-1 flex-col gap-3 px-5 pt-5 pb-4">
+      <h2 className="m-0 text-xl leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
       <ol className="m-0 flex list-none flex-col p-0">
         {steps.map((s, i) => (
           <motion.li
             key={s.title}
-            className={`flex items-start gap-4 py-4 ${i < steps.length - 1 ? "border-b border-primary-soft" : ""}`}
+            className={`flex items-start gap-3 py-3 ${i < steps.length - 1 ? "border-b border-primary-soft" : ""}`}
             initial={reduce ? false : { opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, ease: easeOutSoft, delay: 0.1 + i * 0.08 }}
           >
             <div
-              className={`w-16 shrink-0 font-display leading-tight font-bold whitespace-pre ${
-                s.timeSize === "xl" ? "text-xl" : "text-[18px]"
+              className={`w-14 shrink-0 font-display leading-tight font-bold whitespace-pre ${
+                s.timeSize === "xl" ? "text-lg" : "text-base"
               } ${s.timeMuted ? "text-ink-muted" : "text-ink"}`}
             >
               {s.time}
             </div>
             <Marker kind={s.marker} />
             <div className="flex flex-1 flex-col gap-0.5">
-              <div className={`text-lg leading-[28px] ${titleTone[s.titleTone]}`}>{s.title}</div>
-              <div className="text-base leading-[22px] text-ink-muted">{s.detail}</div>
+              <div className={`text-base leading-[22px] ${titleTone[s.titleTone]}`}>{s.title}</div>
+              <div className="text-sm leading-[20px] text-ink-muted">{s.detail}</div>
             </div>
           </motion.li>
         ))}
@@ -325,16 +325,16 @@ export function AjudaBody({ at }: { at: number }) {
 
 /* ------------------------------------------------------------- with the API on */
 
-const body = "flex flex-1 flex-col justify-center gap-6 p-6";
+const body = "flex flex-1 flex-col justify-center gap-4 px-5 py-6";
 
 /** First run: what this phone is about to do. "Começar" asks for motion, mic and keeps the screen on. */
 export function StartBody({ inAppBrowser }: { inAppBrowser: boolean }) {
   return (
     <div className={body}>
-      <p className="m-0 text-2xl leading-tight font-bold text-ink">
+      <p className="m-0 text-xl leading-snug font-semibold text-ink">
         Este celular vai funcionar como a pulseira do Seu José. Ele vai ouvir o que você fala e perceber se você cair. É uma demonstração: não fale dados pessoais.
       </p>
-      {inAppBrowser && <p className="m-0 rounded-md bg-urgent-soft px-4 py-3 text-lg leading-normal font-semibold text-urgent">Abra este link no Safari ou no Chrome.</p>}
+      {inAppBrowser && <p className="m-0 rounded-md bg-urgent-soft px-3.5 py-2.5 text-sm leading-[20px] font-semibold text-urgent">Abra este link no Safari ou no Chrome.</p>}
     </div>
   );
 }
@@ -343,8 +343,8 @@ export function StartBody({ inAppBrowser }: { inAppBrowser: boolean }) {
 export function VerifyingBody() {
   return (
     <div className={`${body} items-center text-center`}>
-      <h2 className="m-0 text-[32px] leading-tight font-bold text-ink">Percebi um impacto.</h2>
-      <p className="m-0 text-lg leading-normal text-ink-muted">Verificando se você caiu…</p>
+      <h2 className="m-0 text-[26px] leading-tight font-bold text-ink">Percebi um impacto.</h2>
+      <p className="m-0 text-base leading-normal text-ink-muted">Verificando se você caiu…</p>
     </div>
   );
 }
@@ -377,19 +377,19 @@ export function LiveNote({ analysing, ack }: { analysing: boolean; ack?: VoiceAc
     <motion.div
       key={ack ? `ack-${ack.title}` : "analysing"}
       role="status"
-      className={`mx-6 flex flex-col gap-1 rounded-lg p-4 ${ack?.urgent ? "bg-urgent-soft" : "bg-paper"}`}
+      className={`mx-5 flex flex-col gap-0.5 rounded-md px-4 py-3 ${ack?.urgent ? "bg-urgent-soft" : "bg-paper"}`}
       initial={reduce ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, ease: easeOutSoft }}
     >
       {ack ? (
         <>
-          <div className="text-base leading-snug font-semibold text-ink-muted">Anotei:</div>
-          <div className="text-lg leading-snug font-bold text-ink">{ack.title}</div>
-          {ack.subtitle && <div className="text-base leading-snug text-ink">{ack.subtitle}</div>}
+          <div className="text-xs leading-4 font-semibold tracking-wide text-ink-muted uppercase">Anotei</div>
+          <div className="text-base leading-snug font-bold text-ink">{ack.title}</div>
+          {ack.subtitle && <div className="text-sm leading-snug text-ink">{ack.subtitle}</div>}
         </>
       ) : (
-        <div className="text-base leading-snug font-semibold text-ink-muted">Entendendo o que você disse…</div>
+        <div className="text-sm leading-snug font-semibold text-ink-muted">Entendendo o que você disse…</div>
       )}
     </motion.div>
   );
@@ -422,11 +422,11 @@ export function AckBody({ ack }: { ack: VoiceAck }) {
 /** "Ajuda acionada" with the real escalation steps from the server, or the waiting line. */
 export function LiveAjudaBody({ view, incident, names }: { view: "steps" | "waiting" | "sending"; incident?: IncidentView; names: Record<string, string> }) {
   return (
-    <div className="flex flex-1 flex-col gap-4 px-6 pt-6 pb-4">
-      <h2 className="m-0 text-2xl leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
+    <div className="flex flex-1 flex-col gap-3 px-5 pt-5 pb-4">
+      <h2 className="m-0 text-xl leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
       {view === "steps" && incident && <Escalation rows={escalationRows(incident, names, true)} desktop={false} />}
-      {view === "waiting" && <p className="m-0 text-lg leading-normal text-ink">Pedimos ajuda. Aguardando resposta da família.</p>}
-      {view === "sending" && <p className="m-0 text-lg leading-normal text-ink-muted">Avisando a família…</p>}
+      {view === "waiting" && <p className="m-0 text-base leading-normal text-ink">Pedimos ajuda. Aguardando resposta da família.</p>}
+      {view === "sending" && <p className="m-0 text-base leading-normal text-ink-muted">Avisando a família…</p>}
     </div>
   );
 }
@@ -443,8 +443,8 @@ const locationText: Partial<Record<LocationState, string>> = {
 export function LocationCard({ state, dismissed, onShare, onDismiss, onStop }: { state: LocationState; dismissed: boolean; onShare: () => void; onDismiss: () => void; onStop: () => void }) {
   if (state === "off" && dismissed) return null;
   return (
-    <section className="mx-6 mb-4 flex flex-col gap-3 rounded-lg bg-paper p-5">
-      <p className="m-0 text-lg leading-normal text-ink">
+    <section className="mx-5 mb-3 flex flex-col gap-3 rounded-lg bg-paper p-4">
+      <p className="m-0 text-sm leading-[20px] text-ink">
         {state === "off" ? "Mostrar onde este celular está no painel da família? Fica só durante a demonstração." : locationText[state]}
       </p>
       {state === "off" && (

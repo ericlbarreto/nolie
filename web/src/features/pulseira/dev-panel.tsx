@@ -73,7 +73,7 @@ export function DevPanel({
 
   const row = "flex justify-between gap-3 text-sm leading-[18px]";
   return (
-    <section aria-label="Ferramentas de teste" className="mx-6 mt-4 flex flex-col gap-3 rounded-2xl border-2 border-dashed border-rule bg-paper p-4 text-ink">
+    <section aria-label="Ferramentas de teste" className="mx-5 mt-3 flex flex-col gap-3 rounded-2xl border-2 border-dashed border-rule bg-paper p-4 text-ink">
       <h2 className="m-0 text-sm leading-[18px] font-bold">Ferramentas de teste</h2>
       <dl className="m-0 flex flex-col gap-1">
         <div className={row}>

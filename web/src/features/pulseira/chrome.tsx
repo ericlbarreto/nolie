@@ -17,7 +17,7 @@ export function formatTime(d: Date) {
   return d.toLocaleTimeString("pt-BR", { hour: "numeric", minute: "2-digit" });
 }
 
-const headerTop = { paddingTop: "max(24px, calc(env(safe-area-inset-top) + 8px))" } as const;
+const headerTop = { paddingTop: "max(16px, calc(env(safe-area-inset-top) + 8px))" } as const;
 
 /** Paper header with the big clock and the date ("9:41 / Domingo / 15 de novembro"). */
 export function ClockHeader() {
@@ -27,13 +27,13 @@ export function ClockHeader() {
   return (
     <header className="bg-paper">
       {/* Clock and date scale with the screen so "10:59" and "24 de novembro" fit side by side down to 320 px. */}
-      <div className="flex items-end justify-between gap-3 px-6 pb-6" style={headerTop}>
-        <div style={{ fontSize: "clamp(44px, 14vw, 88px)" }} className="shrink-0 font-display font-semibold leading-display tracking-tight whitespace-pre text-ink tabular-nums">
+      <div className="flex items-end justify-between gap-3 px-5 pb-4" style={headerTop}>
+        <div style={{ fontSize: "clamp(36px, 11vw, 52px)" }} className="shrink-0 font-display font-semibold leading-display tracking-tight whitespace-pre text-ink tabular-nums">
           {formatTime(now)}
         </div>
-        <div className="flex min-w-0 flex-col items-end gap-0.5 pb-[0.6em] text-right">
-          <div style={{ fontSize: "clamp(18px, 5.6vw, 24px)" }} className="font-display leading-display font-bold text-ink capitalize">{weekday}</div>
-          <div style={{ fontSize: "clamp(14px, 4.4vw, 18px)" }} className="leading-snug font-semibold whitespace-nowrap text-ink">{day}</div>
+        <div className="flex min-w-0 flex-col items-end gap-0.5 pb-[0.35em] text-right">
+          <div style={{ fontSize: "clamp(15px, 4.2vw, 17px)" }} className="font-display leading-display font-bold text-ink capitalize">{weekday}</div>
+          <div style={{ fontSize: "clamp(13px, 3.6vw, 15px)" }} className="leading-snug font-semibold whitespace-nowrap text-ink">{day}</div>
         </div>
       </div>
     </header>
@@ -51,9 +51,9 @@ export function TitleHeader({ title, tone }: { title: string; tone: "urgent" | "
       animate={{ y: 0 }}
       transition={{ duration: 0.4, ease: easeOutSoft }}
     >
-      <div className="flex items-end justify-between px-6 pb-6" style={headerTop}>
+      <div className="flex items-end justify-between px-5 pb-4" style={headerTop}>
         <h1
-          className={`m-0 font-display text-[36px] font-semibold leading-display tracking-[-0.01em] ${
+          className={`m-0 font-display text-[26px] font-semibold leading-display tracking-[-0.01em] ${
             urgent ? "text-white" : "text-ink"
           }`}
         >
@@ -67,14 +67,14 @@ export function TitleHeader({ title, tone }: { title: string; tone: "urgent" | "
 /** Dashed row under the header: the connection status (no battery: a phone standing in for the wristband reports none). */
 export function StatusRow({ label, tone }: { label: string; tone: "primary" | "urgent" }) {
   return (
-    <div className="flex items-center justify-between border-b-2 border-dashed border-rule px-6 py-4">
+    <div className="flex items-center justify-between border-b-2 border-dashed border-rule px-5 py-2.5">
       <div className="flex items-center gap-2" role="status">
         <span
-          className={`relative block size-2.5 shrink-0 rounded-full ${
+          className={`relative block size-2 shrink-0 rounded-full ${
             tone === "urgent" ? "bg-urgent text-urgent dot-ping" : "bg-primary-strong"
           }`}
         />
-        <span className="text-base leading-[22px] font-semibold text-ink">{label}</span>
+        <span className="text-sm leading-[18px] font-semibold text-ink">{label}</span>
       </div>
     </div>
   );
@@ -85,7 +85,7 @@ export function Notice({ tone = "paper", children }: { tone?: "paper" | "urgent"
   return (
     <p
       role="status"
-      className={`m-0 mx-6 mt-4 rounded-md px-4 py-3 text-base leading-[22px] font-semibold ${
+      className={`m-0 mx-5 mt-3 rounded-md px-3.5 py-2.5 text-sm leading-[20px] font-medium ${
         tone === "urgent" ? "bg-urgent-soft text-urgent" : "bg-paper text-ink"
       }`}
     >
@@ -98,11 +98,11 @@ export function Notice({ tone = "paper", children }: { tone?: "paper" | "urgent"
 export function Footer({ children }: { children?: React.ReactNode }) {
   return (
     <footer
-      className="flex flex-col gap-4 border-t-2 border-dashed border-rule px-6 pt-4"
-      style={{ paddingBottom: "max(32px, calc(env(safe-area-inset-bottom) + 16px))" }}
+      className="flex flex-col gap-3 border-t-2 border-dashed border-rule px-5 pt-3"
+      style={{ paddingBottom: "max(16px, calc(env(safe-area-inset-bottom) + 8px))" }}
     >
       {children}
-      <p className="m-0 text-center text-sm leading-[18px] text-ink-muted">Dados sintéticos. Não substitui o 192.</p>
+      <p className="m-0 text-center text-xs leading-4 text-ink-muted">Dados sintéticos. Não substitui o 192.</p>
     </footer>
   );
 }
@@ -123,7 +123,7 @@ export function PillButton({
   return (
     <button
       type="button"
-      className={`flex h-touch-elder shrink-0 cursor-pointer items-center justify-center gap-2.5 rounded-full px-4 font-sans text-lg leading-[28px] font-bold transition-colors ${buttonTone[tone]} ${className}`}
+      className={`flex h-12 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full px-4 font-sans text-base leading-[22px] font-bold transition-colors ${buttonTone[tone]} ${className}`}
       {...rest}
     >
       {children}
