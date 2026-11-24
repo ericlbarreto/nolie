@@ -12,7 +12,8 @@ export function createAudioContext(): AudioContext {
 /** One microphone stream and audio context for the whole page; the tracks are never stopped by the listening code. */
 export async function openMic(ctx: AudioContext = createAudioContext()): Promise<{ stream: MediaStream; ctx: AudioContext }> {
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    // Gain control on: with it off an iPhone delivers speech too quiet for the phrase cutter.
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
   });
   if (ctx.state === "suspended") await ctx.resume().catch(() => {});
   return { stream, ctx };

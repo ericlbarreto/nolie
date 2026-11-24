@@ -2,10 +2,11 @@
  * Silence-based phrase cutting, ported from the lab watch (`api/voice/lab/watch.html`, mic/VAD part).
  * Pure: feed it one loudness reading per tick (about every 100 ms) and it says what to do with the recorder.
  */
-export type SegmenterOptions = { endpointMs: number; maxSegMs: number; minSpeechMs: number; leadSilenceMs: number; floorMs: number };
+export type SegmenterOptions = { endpointMs: number; maxSegMs: number; minSpeechMs: number; leadSilenceMs: number; floorMs: number; minThreshold: number };
 export type SegmenterAction = "none" | "start" | "send" | "discard";
 
-const DEFAULTS: SegmenterOptions = { endpointMs: 1400, maxSegMs: 30000, minSpeechMs: 350, leadSilenceMs: 8000, floorMs: 500 };
+const DEFAULTS: SegmenterOptions = { endpointMs: 1400, maxSegMs: 30000, minSpeechMs: 350, leadSilenceMs: 8000, floorMs: 500, minThreshold: 0.004 };
+// minThreshold: 0.01 in the lab watch was too high for an iPhone mic (speech measured around 0.002-0.008 RMS).
 const TICK_MS = 100;
 
 export function createSegmenter(o: Partial<SegmenterOptions> = {}): { step(rms: number, nowMs: number): SegmenterAction; reset(): void } {
@@ -28,7 +29,7 @@ export function createSegmenter(o: Partial<SegmenterOptions> = {}): { step(rms: 
       segStart ??= now;
       // Adaptive threshold: the background noise measured in the first 0.5 s (works with a quiet voice).
       if (now - began < c.floorMs) { floor.push(rms); return "none"; }
-      const speaking = rms > Math.max(0.01, median() * 3);
+      const speaking = rms > Math.max(c.minThreshold, median() * 3);
       let out: SegmenterAction = "none";
       if (speaking) {
         if (!spoke) out = "start";

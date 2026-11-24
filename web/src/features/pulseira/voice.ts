@@ -10,7 +10,7 @@ const NOTICE_MS = 6000;
 const MIMES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 
 /** Counters for the `?dev=1` diagnostics line; not used by the listening logic. */
-export const voiceDebug = { mime: "", recorder: "none", sent: 0, discarded: 0, uploadError: "", peak: 0 };
+export const voiceDebug = { mime: "", recorder: "none", sent: 0, discarded: 0, uploadError: "", peak: 0, max: 0 };
 
 export type VoiceState = "off" | "listening" | "analysing" | "window" | "correcting" | "denied";
 export type VoiceAck = { title: string; subtitle: string; urgent: boolean; needsConfirmation: boolean; secondsLeft: number };
@@ -180,7 +180,7 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
       for (const v of buf) sum += v * v;
       const rms = Math.sqrt(sum / buf.length);
       setLevel(Math.min(1, rms * 7));
-      voiceDebug.peak = Math.max(voiceDebug.peak * 0.9, rms);
+      voiceDebug.peak = Math.max(voiceDebug.peak * 0.9, rms); voiceDebug.max = Math.max(voiceDebug.max, rms);
       if (paused.current) return;
       if (!rec && !useChrome) startRecorder();
       const a = seg.step(rms, performance.now() - t0);

@@ -54,3 +54,16 @@ describe("createSegmenter.reset", () => {
     expect(acts.filter((a) => a === "send")).toHaveLength(1);
   });
 });
+
+describe("createSegmenter on a quiet phone mic", () => {
+  it("sends a phrase spoken at about 0.006 RMS over a 0.0008 noise floor (iPhone level)", () => {
+    const seg = createSegmenter();
+    const out: string[] = [];
+    let t = 0;
+    const feed = (rms: number, ms: number) => { for (let end = t + ms; t < end; t += 100) out.push(seg.step(rms, t)); };
+    feed(0.0008, 600); // noise floor
+    feed(0.006, 1000); // speech
+    feed(0.0008, 1600); // end of phrase
+    expect(out).toContain("send");
+  });
+});
