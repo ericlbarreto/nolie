@@ -99,10 +99,21 @@ describe("alertFrom", () => {
     ]);
   });
 
+  it("says what the wristband answered before any audio triage", () => {
+    const at = "2026-11-21T17:32:30.000Z";
+    const help = makeIncident({ timeline: [{ at, kind: "confirmed", actor: "device", data: { via: "triage" } }] });
+    expect(alertFrom(help, names, now).description).toBe("Seu José pediu ajuda.");
+    const silent = makeIncident({ timeline: [{ at, kind: "confirmed", actor: "device" }] });
+    expect(alertFrom(silent, names, now).description).toBe("Seu José não respondeu à pulseira.");
+    const both = makeIncident({ triage: { verdict: "ok", at }, timeline: [{ at, kind: "confirmed", actor: "device", data: { via: "triage" } }] });
+    expect(alertFrom(both, names, now).description).toBe("Seu José pediu ajuda.");
+  });
+
   it("covers SOS, no location, other verdicts and a SAMU time already past", () => {
     const sos = alertFrom(makeIncident({ type: "sos" }), names, now);
     expect(sos.title).toBe("Pedido de ajuda (SOS)");
-    expect(sos.description).toBe("Verificando com o Seu José.");
+    expect(sos.description).toBe("Seu José pediu ajuda.");
+    expect(alertFrom(makeIncident(), names, now).description).toBe("Verificando com o Seu José.");
     expect(alertFrom(makeIncident(), names, now).title).toBe("Possível queda");
     expect(alertFrom(makeIncident(), names, now).place).toEqual({ text: "Local não informado" });
     expect(alertFrom(makeIncident({ triage: { verdict: "needs_help", at: inc.opened_at } }), names, now).description).toBe("Seu José pediu ajuda.");

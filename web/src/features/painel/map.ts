@@ -71,6 +71,17 @@ const STEP_STATUS_TEXT: Record<NonNullable<IncidentView["escalation"]>["steps"][
   skipped: "Pulado",
 };
 
+/**
+ * What the wristband itself said, which outranks the advisory audio triage: "Preciso de ajuda" confirms with
+ * `via: "triage"`, a countdown that ran out confirms with no `via`. `undefined` while nothing was confirmed.
+ */
+function deviceVerdict(inc: IncidentView): "needs_help" | "no_response" | undefined {
+  if (inc.type === "sos") return "needs_help";
+  const confirmed = inc.timeline.find((t) => t.kind === "confirmed" && t.actor === "device");
+  if (!confirmed) return undefined;
+  return confirmed.data?.via === "triage" ? "needs_help" : "no_response";
+}
+
 function stepTitle(channel: string, name: string, state: EscalationStep["state"]): string {
   if (channel === "whatsapp_message") return `WhatsApp para ${name}`;
   if (channel === "whatsapp_call") return state === "current" ? `Ligando no WhatsApp para ${name}` : `Ligação no WhatsApp para ${name}`;
@@ -127,7 +138,7 @@ export function alertFrom(inc: IncidentView, names: Record<string, string>, now:
     id: inc.id,
     clock: hhmm(inc.opened_at),
     title,
-    description: VERDICT_TEXT[inc.triage?.verdict ?? "unclear"],
+    description: VERDICT_TEXT[deviceVerdict(inc) ?? inc.triage?.verdict ?? "unclear"],
     place,
     steps,
   };
