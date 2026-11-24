@@ -43,7 +43,7 @@ import {
 import { useAlertFeedback } from "../features/pulseira/feedback";
 import { PHONE_THRESHOLDS_VERSION, useFallSensor, type FallOutput } from "../features/pulseira/motion";
 import { createDeviceClient, type DeviceClient, type DeviceEventBody } from "../features/pulseira/device";
-import { micErrorState, openMic } from "../features/pulseira/mic";
+import { createAudioContext, micErrorState, openMic } from "../features/pulseira/mic";
 import { useVoice } from "../features/pulseira/voice";
 import { useLocationSharing } from "../features/pulseira/location";
 import { recordClip } from "../features/pulseira/clip";
@@ -265,6 +265,15 @@ function LivePulseira() {
   const voice = useVoice(mic);
   const location = useLocationSharing();
   const feedback = useAlertFeedback(mic?.ctx);
+
+  // Safety net: if iOS still suspends the audio context (call, lock, Siri), the next tap anywhere wakes it up.
+  useEffect(() => {
+    const ctx = mic?.ctx;
+    if (!ctx) return;
+    const wake = () => { if (ctx.state !== "running") void ctx.resume().catch(() => {}); };
+    document.addEventListener("pointerdown", wake);
+    return () => document.removeEventListener("pointerdown", wake);
+  }, [mic]);
 
   // Refs read by callbacks that outlive a render (socket handlers, the effect performer).
   const device = useRef<DeviceClient>(undefined);
@@ -527,7 +536,9 @@ function LivePulseira() {
   /** One tap: motion first (iOS needs requestPermission as the first call), then the mic, then the wake lock. */
   const begin = () => {
     const motionReady = sensor.enable();
-    const micReady = openMic()
+    // Created in the tap itself (after motion's requestPermission call, before any await) so iOS lets it run.
+    const ctx = createAudioContext();
+    const micReady = openMic(ctx)
       .then((m) => setMic(m))
       .catch((e) => setMicError(micErrorState(e)));
     void keepScreenOn();
