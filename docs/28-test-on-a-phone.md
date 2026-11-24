@@ -60,3 +60,30 @@ Not done yet. Run it once through the tunnel, on a real iPhone and a real Androi
 |---|---|---|---|---|---|---|
 | iPhone | _to fill_ | | | | | |
 | Android | _to fill_ | | | | | |
+
+## Browser run (2026-11-24, desktop Chrome and the app's built-in browser)
+
+End to end against the private test database, the wristband driven by "Enviar como fala" and "Simular queda" (the mic and location prompts were left unanswered, so speech went in as text).
+
+| Check | Result |
+|---|---|
+| A phrase reaches the Agente live (category, action, status) | Pass |
+| "Simular queda" with no answer: the countdown ends, the Painel shows the alert, WhatsApp to Maria, then the call to Pedro | Pass |
+| "Estou bem" cancels: the Painel logs "cancelado na pulseira" | Pass |
+| "Preciso de ajuda agora": the escalation starts and the card says "Seu José pediu ajuda." | Pass after a fix (it said "Verificando com o Seu José.") |
+| "Falso alarme" and "Marcar como resolvido" on the Painel: the wristband shows "Alerta encerrado" and listens again | Pass |
+| The wristband reconnects by itself after an API restart and keeps the help screen | Pass |
+| A medicine the elder did not name in the records goes to "conferência"; confirming it runs the agent | Pass |
+| "Eu cuido disso", "Pedir para alguém", "Marcar como feito" | Pass after a fix (the owner flipped back to "Sem responsável" for about 4 s) |
+| "Conversar com o agente": open questions | Pass after two fixes (cut replies were saved; any answer quoting "Losartana 50 mg" was thrown away as advice) |
+| Saying twice that a medicine ran out | Pass after a fix (it created a second purchase task) |
+
+Fixed in this run: the wristband screens are smaller; with no mic it says "Microfone desligado", and "Ligando o microfone" while the prompt is open; what was noted shows under the circle even with no mic.
+
+Still open:
+
+- A purchase that is not a medicine ("acabou a fralda") is filed as a symptom: the extractor has no type for it.
+- A phrase with nothing to note ("caminhei meia hora") is not kept anywhere.
+- The alert shows a phone location hours old ("há 5 h") from an earlier test.
+- The Painel header can say "Nenhum alerta agora" for a few seconds after an alert opens.
+- Real mic, motion and location on a phone are still unchecked (table above).
