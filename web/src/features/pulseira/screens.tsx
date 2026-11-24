@@ -384,7 +384,7 @@ export function LiveNote({ analysing, ack }: { analysing: boolean; ack?: VoiceAc
     >
       {ack ? (
         <>
-          <div className="text-xs leading-4 font-semibold tracking-wide text-ink-muted uppercase">Anotei</div>
+          {ack.noted && <div className="text-xs leading-4 font-semibold tracking-wide text-ink-muted uppercase">Anotei</div>}
           <div className="text-base leading-snug font-bold text-ink">{ack.title}</div>
           {ack.subtitle && <div className="text-sm leading-snug text-ink">{ack.subtitle}</div>}
         </>

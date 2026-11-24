@@ -13,7 +13,15 @@ const MIMES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 export const voiceDebug = { mime: "", recorder: "none", sent: 0, discarded: 0, uploadError: "", peak: 0, max: 0 };
 
 export type VoiceState = "off" | "listening" | "analysing" | "window" | "correcting" | "denied";
-export type VoiceAck = { title: string; subtitle: string; urgent: boolean; needsConfirmation: boolean; secondsLeft: number };
+export type VoiceAck = {
+  title: string;
+  subtitle: string;
+  urgent: boolean;
+  needsConfirmation: boolean;
+  secondsLeft: number;
+  /** False when the server heard the phrase but found nothing to note ("Ouvi, mas não vi o que anotar"). */
+  noted: boolean;
+};
 export type Voice = {
   state: VoiceState;
   level: number;
@@ -224,6 +232,7 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
     urgent: !!open.result.urgent,
     needsConfirmation: !!open.result.needs_confirmation,
     secondsLeft: Math.max(0, Math.ceil((open.endsAt - Date.now()) / 1000)),
+    noted: (open.result.events?.length ?? 0) > 0,
   };
   return { state, level, queued, ack: out, notice, pressA, pressB, sendText, pause, resume };
 }
