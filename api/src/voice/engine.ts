@@ -271,6 +271,9 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
       const toSchedule = ev.type === "appointment_to_schedule";
       const text = ev.type === "medication_out" ? `Comprar ${medLabel(details)}` : toSchedule ? "Marcar consulta médica" : `Marcar ${String(details.exam_text ?? "exame")}`;
       const kind = ev.type === "medication_out" ? "buy_medication" : toSchedule ? "schedule_appointment" : "schedule_exam";
+      // "Acabou o da pressão" said twice is one purchase: an open task for the same thing is reused, not doubled.
+      const open = (await store.todosOf(elder.id, 200)).find((t) => !t.done && t.kind === kind && t.text === text);
+      if (open) return { todo_id: open.id, text, reused: true };
       const id = newId("todo");
       await store.insertTodo({ id, elder_id: elder.id, text, kind, source_event_id: ev.id, created_at: iso(now()) });
       return { todo_id: id, text };

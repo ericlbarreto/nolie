@@ -56,6 +56,18 @@ suite("remedio acabando (alta confianca)", () => {
     expect(sent).toHaveLength(3);
   });
 
+  it("dizer duas vezes que o remedio acabou nao cria duas tarefas de compra", async () => {
+    const { deps, post, db } = await setup();
+    await post("O remédio da pressão tá acabando.");
+    advance(11);
+    await runDueActions(deps);
+    await post("Meu remédio da pressão acabou de vez.");
+    advance(11);
+    await runDueActions(deps);
+    const todos = await db.todosOf(ELDER, 50);
+    expect(todos.filter((t) => t.text === "Comprar remédio da pressão (Losartana 50 mg)")).toHaveLength(1);
+  });
+
   it("a busca de preco recebe so remedio, dose e cidade (nunca o nome do idoso)", async () => {
     const queries: unknown[] = [];
     const prices: PriceProvider = { async search(q) { queries.push(q); return demoPrices(() => clock).search(q); } };
