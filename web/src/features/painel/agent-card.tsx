@@ -33,34 +33,20 @@ export function AgentCard({ data }: { data: AgentSummary }) {
         {data.tasks.map((t, i) => (
           <li
             key={t.id}
-            className={`flex justify-between gap-3 py-[10px] ${i > 0 ? "border-t border-rule md:border-[#E2DCEE]" : ""}`}
+            className={`flex items-center justify-between gap-3 py-[10px] ${i > 0 ? "border-t border-rule md:border-[#E2DCEE]" : ""}`}
           >
-            <span className="text-sm leading-[22px] text-ink md:leading-5">{t.label}</span>
+            {/* One line per task: a long name is cut with "…" (full name on hover); the status never wraps. */}
+            <span title={t.label} className="min-w-0 truncate text-sm leading-[22px] text-ink md:leading-5">{t.label}</span>
             {t.owner ? (
-              <span className="text-[14px] leading-[22px] font-medium text-ink md:leading-5">{t.owner}</span>
+              <span className="shrink-0 whitespace-nowrap text-[14px] leading-[22px] font-medium text-ink md:leading-5">{t.owner}</span>
             ) : (
-              <Status tone="pending" dotSize={6} className="text-[14px] leading-[22px] font-medium md:leading-5">
+              <Status tone="pending" dotSize={6} className="shrink-0 whitespace-nowrap text-[14px] leading-[22px] font-medium md:leading-5">
                 Sem responsável
               </Status>
             )}
           </li>
         ))}
       </ul>
-
-      <div className="flex gap-[10px] md:gap-2">
-        <Link
-          to="/agente"
-          className="flex h-12 grow basis-0 items-center justify-center rounded-[10px] bg-ink text-sm leading-5 font-medium text-white transition-colors duration-200 hover:bg-primary-strong md:h-auto md:py-3"
-        >
-          Abrir agente
-        </Link>
-        <Link
-          to="/agente"
-          className="flex h-12 grow basis-0 items-center justify-center rounded-[10px] bg-white text-sm leading-5 font-medium text-ink transition-colors duration-200 hover:bg-primary-soft md:h-auto md:py-3"
-        >
-          Conversar
-        </Link>
-      </div>
     </section>
   );
 }

@@ -1,4 +1,5 @@
-import { useNavigate } from "react-router";
+import { useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { Stagger, StaggerItem } from "../components/motion";
 import { Insights } from "../features/agente/insights";
 import { ConversationsCard, WhoDoesWhat } from "../features/agente/lateral";
@@ -16,6 +17,22 @@ export default function Agente() {
   const { state } = useAgente();
   const { openChat, live } = useAgenteUi();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // "Ver todos" on the Painel's insights card links to /agente#insights. The router does not scroll to a hash,
+  // and the cards above change height when the server's data arrives, so scroll once the screen has its data.
+  const ready = !live.enabled || live.loaded || live.error;
+  const scrolledFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (location.hash !== "#insights" || !ready || scrolledFor.current === location.key) return;
+    // Marked inside the timer: StrictMode runs this effect twice and the first cleanup cancels the first timer.
+    const t = window.setTimeout(() => {
+      scrolledFor.current = location.key;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      document.getElementById("insights")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    }, 150);
+    return () => window.clearTimeout(t);
+  }, [location.hash, location.key, ready]);
 
   // With the server's data the sentence is counted from it; the demo fixtures keep their own text.
   const open = state.tasks.filter((t) => taskStatus(t) === "open").length;

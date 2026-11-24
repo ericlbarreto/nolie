@@ -212,7 +212,7 @@ function WeekChart({ byDay, kind, today, legend }: { byDay: ApiInsights["counts"
 /** The dark card around both versions: title, the week, and the "not a diagnosis" line. */
 function InsightsFrame({ range, children }: { range: string; children: ReactNode }) {
   return (
-    <section aria-labelledby="insights-title" className="flex flex-col gap-[18px] rounded-[16px] bg-ink p-5 md:p-[28px]">
+    <section id="insights" aria-labelledby="insights-title" className="flex scroll-mt-6 flex-col gap-[18px] rounded-[16px] bg-ink p-5 md:p-[28px]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="flex flex-col gap-[2px]">
           <h2 id="insights-title" className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-white">
@@ -239,7 +239,7 @@ function DemoInsights({ onSeeRecados }: { onSeeRecados: () => void }) {
   const remedioOwner = remedio?.owner.kind === "person" ? personById(remedio.owner.person).name : null;
 
   return (
-    <section aria-labelledby="insights-title" className="flex flex-col gap-[18px] rounded-[16px] bg-ink p-5 md:p-[28px]">
+    <section id="insights" aria-labelledby="insights-title" className="flex scroll-mt-6 flex-col gap-[18px] rounded-[16px] bg-ink p-5 md:p-[28px]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="flex flex-col gap-[2px]">
           <h2 id="insights-title" className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-white">
