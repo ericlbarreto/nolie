@@ -19,6 +19,8 @@ export interface DeviceClient {
   send(e: DeviceEventBody): string;
   startClip(m: { incident_ref?: string }): ClipWriter;
   lastAckedId(): string | undefined;
+  /** Try now instead of waiting for the backoff (the page came back to the front). No-op while connected. */
+  reconnectNow(): void;
   close(): void;
 }
 
@@ -232,6 +234,12 @@ export function createDeviceClient(o: {
       };
     },
     lastAckedId: () => acked,
+    reconnectNow() {
+      if (closed || (ws !== undefined && ws.readyState <= OPEN)) return; // connecting or open
+      clearTimeout(reconnectTimer);
+      backoff = BACKOFF_START_MS;
+      connect();
+    },
     close() {
       closed = true;
       clearTimeout(reconnectTimer);

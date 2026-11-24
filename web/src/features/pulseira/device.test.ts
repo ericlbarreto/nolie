@@ -261,4 +261,17 @@ describe("device client", () => {
     const starts = last().json().filter((m) => m.type === "audio_start");
     expect(starts.map((m) => m.clip_id)).toEqual([a.clipId, b.clipId]);
   });
+
+  it("reconnectNow skips the backoff when offline and does nothing while open", () => {
+    const { client } = setup();
+    const count = FakeSocket.all.length;
+    client.reconnectNow();
+    expect(FakeSocket.all.length).toBe(count);
+    client.send({ type: "sos" } as DeviceEventBody);
+    last().close();
+    client.reconnectNow();
+    expect(FakeSocket.all.length).toBe(count + 1);
+    last().open();
+    expect(nonHeartbeat(last()).map((m) => m.type)).toEqual(["sos"]);
+  });
 });

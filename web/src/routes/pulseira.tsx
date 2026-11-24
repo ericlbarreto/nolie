@@ -1,12 +1,50 @@
-import { useCallback, useEffect, useReducer } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import type { IncidentView, ServerCommand } from "@nolie/shared";
 import { easeOutSoft } from "../components/motion";
 import { demoActions } from "../lib/demo-store";
-import { person } from "../data/demo";
-import { initialPulseira, NOTED_MS, pulseiraReducer, RECORDING_MS, type PulseiraState } from "../features/pulseira/machine";
-import { ClockHeader, Footer, PillButton, QuietLink, StatusRow, TitleHeader } from "../features/pulseira/chrome";
-import { AjudaBody, AnotadoBody, GravandoBody, ProntaBody, QuedaBody } from "../features/pulseira/screens";
-import { useAlertFeedback, useFallSensor } from "../features/pulseira/feedback";
+import { API_URL, DEVICE_ID, PERSON_ID, apiGet, connectDashboard, wsUrl } from "../lib/api";
+import { isFinal } from "../features/painel/map";
+import {
+  CHECK_WAIT_MS,
+  NOTED_MS,
+  RECORDING_MS,
+  SIMULATED_FALL,
+  ajudaView,
+  countdownSeconds,
+  initialPulseira,
+  isInAppBrowser,
+  micDeniedText,
+  pickIncident,
+  pulseiraReducer,
+  statusLabel,
+  type ConnStatus,
+  type PulseiraAction,
+  type PulseiraEffect,
+  type PulseiraState,
+} from "../features/pulseira/machine";
+import { ClockHeader, Footer, Notice, PillButton, QuietLink, StatusRow, TitleHeader } from "../features/pulseira/chrome";
+import {
+  AckBody,
+  AjudaBody,
+  AnalysingBody,
+  AnotadoBody,
+  CorrectingBody,
+  GravandoBody,
+  LiveAjudaBody,
+  LocationCard,
+  ProntaBody,
+  QuedaBody,
+  StartBody,
+  VerifyingBody,
+} from "../features/pulseira/screens";
+import { useAlertFeedback } from "../features/pulseira/feedback";
+import { PHONE_THRESHOLDS_VERSION, useFallSensor, type FallOutput } from "../features/pulseira/motion";
+import { createDeviceClient, type DeviceClient, type DeviceEventBody } from "../features/pulseira/device";
+import { micErrorState, openMic } from "../features/pulseira/mic";
+import { useVoice } from "../features/pulseira/voice";
+import { useLocationSharing } from "../features/pulseira/location";
+import { recordClip } from "../features/pulseira/clip";
 
 function PhoneIcon() {
   return (
@@ -21,23 +59,60 @@ function PhoneIcon() {
   );
 }
 
-const statusFor: Record<PulseiraState["kind"], { label: string; tone: "primary" | "urgent" }> = {
+/** With `VITE_API_URL` the phone is the wristband; without it, the local demo of the screens. */
+export default function Pulseira() {
+  return API_URL ? <LivePulseira /> : <DemoPulseira />;
+}
+
+function Shell({ headerKey, header, status, banners, stateKey, children }: { headerKey: string; header: React.ReactNode; status: React.ReactNode; banners?: React.ReactNode; stateKey: string; children: React.ReactNode }) {
+  const reduce = useReducedMotion();
+  return (
+    <div className="min-h-dvh bg-bg">
+      <main className="mx-auto flex min-h-dvh w-full max-w-[390px] flex-col overflow-x-clip bg-bg font-sans text-ink">
+        <div key={headerKey}>{header}</div>
+        {status}
+        {banners}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={stateKey}
+            className="flex flex-1 flex-col"
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6 }}
+            transition={{ duration: 0.3, ease: easeOutSoft }}
+          >
+            {children}
+          </motion.div>
+        </AnimatePresence>
+      </main>
+    </div>
+  );
+}
+
+/* ============================================================== local demo (no API) */
+
+/** The answer window of the local demo, as before the API existed. */
+const DEMO_COUNTDOWN_SECONDS = 30;
+
+const demoStatus: Record<PulseiraState["kind"], { label: string; tone: "primary" | "urgent" }> = {
   pronta: { label: "Conectada ao painel", tone: "primary" },
   gravando: { label: "Microfone ligado", tone: "primary" },
   anotado: { label: "Conectada ao painel", tone: "primary" },
+  verifying: { label: "Ouvindo sua resposta", tone: "urgent" },
   possivel_queda: { label: "Ouvindo sua resposta", tone: "urgent" },
   ajuda_acionada: { label: "Conectada ao painel", tone: "primary" },
 };
 
-export default function Pulseira() {
+function DemoPulseira() {
   const [state, dispatch] = useReducer(pulseiraReducer, initialPulseira);
-  const reduce = useReducedMotion();
-  const alert = useAlertFeedback();
+  const { alert } = useAlertFeedback();
 
   const speech = useCallback(() => dispatch({ type: "speech_detected" }), []);
-  const fall = useCallback(() => dispatch({ type: "fall_detected", now: Date.now() }), []);
+  const fall = useCallback(
+    () => dispatch({ type: "fall_detected", now: Date.now(), seconds: DEMO_COUNTDOWN_SECONDS, fall: SIMULATED_FALL, verify: false }),
+    [],
+  );
   const help = useCallback(() => dispatch({ type: "help", now: Date.now() }), []);
-  useFallSensor(fall);
 
   // Automatic transitions: the pause ends the recording, the note fades back to listening.
   useEffect(() => {
@@ -50,10 +125,10 @@ export default function Pulseira() {
       return () => window.clearTimeout(id);
     }
     if (state.kind === "possivel_queda") {
-      const id = window.setTimeout(help, Math.max(0, state.deadline - Date.now()));
+      const id = window.setTimeout(() => dispatch({ type: "timeout", now: Date.now() }), Math.max(0, state.deadline - Date.now()));
       return () => window.clearTimeout(id);
     }
-  }, [state, help]);
+  }, [state]);
 
   // Side effects of entering a state.
   const fallKey = state.kind === "possivel_queda" ? state.startedAt : null;
@@ -65,101 +140,432 @@ export default function Pulseira() {
     if (helpKey !== null) demoActions.startIncident();
   }, [helpKey]);
 
-  const status = statusFor[state.kind];
+  const status = demoStatus[state.kind];
   const headerKey = state.kind === "possivel_queda" ? "queda" : state.kind === "ajuda_acionada" ? "ajuda" : "clock";
 
   return (
-    <div className="min-h-dvh bg-bg">
-      <main
-        className="mx-auto flex min-h-dvh w-full max-w-[390px] flex-col overflow-x-clip bg-bg font-sans text-ink"
-      >
-        <div key={headerKey}>
+    <Shell
+      headerKey={headerKey}
+      header={
+        <>
           {headerKey === "clock" && <ClockHeader />}
           {headerKey === "queda" && <TitleHeader title="Possível queda" tone="urgent" />}
           {headerKey === "ajuda" && <TitleHeader title="Avisamos a Maria" tone="paper" />}
-        </div>
-        <StatusRow label={status.label} tone={status.tone} battery={person.battery} />
+        </>
+      }
+      status={<StatusRow label={status.label} tone={status.tone} />}
+      stateKey={state.kind}
+    >
+      {state.kind === "pronta" && (
+        <>
+          <ProntaBody onDevSpeech={speech} />
+          <Footer>
+            <PillButton onClick={fall}>
+              <PhoneIcon />
+              Simular queda
+            </PillButton>
+            <QuietLink onClick={speech}>Simular fala</QuietLink>
+          </Footer>
+        </>
+      )}
 
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={state.kind}
-            className="flex flex-1 flex-col"
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6 }}
-            transition={{ duration: 0.3, ease: easeOutSoft }}
-          >
-            {state.kind === "pronta" && (
-              <>
-                <ProntaBody onDevSpeech={speech} />
-                <Footer>
-                  <PillButton onClick={fall}>
-                    <PhoneIcon />
-                    Simular queda
-                  </PillButton>
-                  <QuietLink onClick={speech}>Simular fala</QuietLink>
-                </Footer>
-              </>
-            )}
+      {state.kind === "gravando" && (
+        <>
+          <GravandoBody />
+          <Footer>
+            <PillButton onClick={() => dispatch({ type: "cancel" })}>Cancelar</PillButton>
+          </Footer>
+        </>
+      )}
 
-            {state.kind === "gravando" && (
-              <>
-                <GravandoBody />
-                <Footer>
-                  <PillButton onClick={() => dispatch({ type: "cancel" })}>Cancelar</PillButton>
-                </Footer>
-              </>
-            )}
+      {state.kind === "anotado" && (
+        <>
+          <AnotadoBody />
+          <Footer>
+            <div className="flex gap-3">
+              <PillButton className="flex-1" onClick={speech}>
+                Corrigir
+              </PillButton>
+              <PillButton tone="solid" className="flex-1" onClick={() => dispatch({ type: "cancel" })}>
+                Certo
+              </PillButton>
+            </div>
+          </Footer>
+        </>
+      )}
 
-            {state.kind === "anotado" && (
-              <>
-                <AnotadoBody />
-                <Footer>
-                  <div className="flex gap-3">
-                    <PillButton className="flex-1" onClick={speech}>
-                      Corrigir
-                    </PillButton>
-                    <PillButton tone="solid" className="flex-1" onClick={() => dispatch({ type: "cancel" })}>
-                      Certo
-                    </PillButton>
-                  </div>
-                </Footer>
-              </>
-            )}
+      {state.kind === "possivel_queda" && (
+        <>
+          <QuedaBody startedAt={state.startedAt} deadline={state.deadline} onOk={() => dispatch({ type: "im_ok" })} />
+          <Footer>
+            <PillButton tone="urgent" onClick={help}>
+              Preciso de ajuda agora
+            </PillButton>
+          </Footer>
+        </>
+      )}
 
-            {state.kind === "possivel_queda" && (
-              <>
-                <QuedaBody
-                  startedAt={state.startedAt}
-                  deadline={state.deadline}
-                  onOk={() => dispatch({ type: "im_ok" })}
-                />
-                <Footer>
-                  <PillButton tone="urgent" onClick={help}>
-                    Preciso de ajuda agora
-                  </PillButton>
-                </Footer>
-              </>
-            )}
+      {state.kind === "ajuda_acionada" && (
+        <>
+          <AjudaBody at={state.at} />
+          <Footer>
+            <PillButton
+              onClick={() => {
+                demoActions.falseAlarm();
+                dispatch({ type: "reset" });
+              }}
+            >
+              Estou bem, foi engano
+            </PillButton>
+          </Footer>
+        </>
+      )}
+    </Shell>
+  );
+}
 
-            {state.kind === "ajuda_acionada" && (
-              <>
-                <AjudaBody at={state.at} />
-                <Footer>
-                  <PillButton
-                    onClick={() => {
-                      demoActions.falseAlarm();
-                      dispatch({ type: "reset" });
-                    }}
-                  >
-                    Estou bem, foi engano
-                  </PillButton>
-                </Footer>
-              </>
+/* ============================================================== the phone as the wristband */
+
+type Mic = { stream: MediaStream; ctx: AudioContext };
+type Policy = { triage_wait_s?: number; steps?: { caregiver_id: string; caregiver_name?: string }[] };
+
+const HIDDEN_NOTICE_MS = 8000;
+const isFallKind = (k: PulseiraState["kind"]) => k === "verifying" || k === "possivel_queda" || k === "ajuda_acionada";
+
+async function keepScreenOn(): Promise<void> {
+  try {
+    const wl = (navigator as Navigator & { wakeLock?: { request(t: "screen"): Promise<unknown> } }).wakeLock;
+    await wl?.request("screen");
+  } catch {
+    /* not supported or refused: the "Mantenha esta tela aberta" line covers it */
+  }
+}
+
+function LivePulseira() {
+  const [state, setState] = useState<PulseiraState>(initialPulseira);
+  const machine = useRef<PulseiraState>(initialPulseira);
+  const [started, setStarted] = useState(false);
+  const [mic, setMic] = useState<Mic>();
+  const [micError, setMicError] = useState<"denied" | "unavailable">();
+  const [conn, setConn] = useState<ConnStatus>("connecting");
+  const [seenOffline, setSeenOffline] = useState(false);
+  const [seconds, setSeconds] = useState(() => countdownSeconds(undefined));
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [incident, setIncident] = useState<IncidentView>();
+  const [message, setMessage] = useState<{ text: string; seconds: number; key: number }>();
+  const [hiddenNotice, setHiddenNotice] = useState(false);
+  const [locationDismissed, setLocationDismissed] = useState(false);
+  const [, setTick] = useState(0);
+
+  const voice = useVoice(mic);
+  const location = useLocationSharing();
+  const feedback = useAlertFeedback(mic?.ctx);
+
+  // Refs read by callbacks that outlive a render (socket handlers, the effect performer).
+  const device = useRef<DeviceClient>(undefined);
+  const fallRef = useRef<string>(undefined);
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const clipBusy = useRef(false);
+  const live = useRef({ voice, location, mic, feedback, seconds });
+  live.current = { voice, location, mic, feedback, seconds };
+
+  const send = (e: DeviceEventBody) => device.current?.send(e);
+
+  /** Runs what the reducer asked for, in order. Device events go through one chain so the fall is always first. */
+  const perform = useCallback((effects: PulseiraEffect[]) => {
+    const later = (fn: () => unknown) => {
+      chain.current = chain.current.then(fn).catch(() => {});
+    };
+    for (const fx of effects) {
+      switch (fx.kind) {
+        case "pause_listening":
+          live.current.voice.pause();
+          break;
+        case "send_fall":
+          fallRef.current = undefined;
+          setIncident(undefined);
+          later(async () => {
+            await live.current.location.sendNow(); // ≤ 2.5 s, so the alert has a fresh place
+            const id = send({ type: "fall_detected", ...fx.fall });
+            fallRef.current = id;
+            const m = live.current.mic;
+            if (id && m && device.current && !clipBusy.current) {
+              clipBusy.current = true;
+              void recordClip({ mic: m, device: device.current, incidentRef: id }).finally(() => {
+                clipBusy.current = false;
+                live.current.voice.resume();
+              });
+            } else if (!clipBusy.current) {
+              live.current.voice.resume();
+            }
+          });
+          break;
+        case "send_checked":
+          later(() => send({ type: "fall_checked", incident_ref: fallRef.current, calm: fx.calm, mad_g: fx.mad_g, gyro_median_dps: fx.gyro_median_dps }));
+          break;
+        case "triage_answer":
+          later(() => send({ type: "triage_answer", incident_ref: fallRef.current, answer: fx.answer }));
+          break;
+        case "fall_confirmed":
+          later(() => send({ type: "fall_confirmed", incident_ref: fallRef.current, impact_g: fx.impact_g }));
+          break;
+      }
+    }
+  }, []);
+
+  const dispatch = useCallback(
+    (a: PulseiraAction) => {
+      const next = pulseiraReducer(machine.current, a);
+      if (next === machine.current) return;
+      machine.current = next;
+      setState(next);
+      if (next.emit) perform(next.emit);
+    },
+    [perform],
+  );
+
+  const onSensor = useCallback(
+    (o: FallOutput) => {
+      if (o.kind === "detected") {
+        dispatch({
+          type: "fall_detected",
+          now: Date.now(),
+          seconds: live.current.seconds,
+          fall: { impact_g: o.impact_g, trigger: o.trigger, free_fall_ms: o.free_fall_ms, thresholds_version: PHONE_THRESHOLDS_VERSION },
+          verify: true,
+        });
+      } else {
+        dispatch({ type: "fall_checked", now: Date.now(), calm: o.calm, mad_g: o.mad_g, gyro_median_dps: o.gyro_median_dps });
+      }
+    },
+    [dispatch],
+  );
+  const sensor = useFallSensor(onSensor);
+
+  const onCommand = useCallback((c: ServerCommand) => {
+    if (c.name === "show_message") setMessage({ text: c.args.text, seconds: c.args.seconds, key: Date.now() });
+    else if (c.name === "ring") live.current.feedback.ring(c.args.seconds);
+  }, []);
+
+  // The wristband's connection (heartbeats without battery), the policy and the incident pushes.
+  useEffect(() => {
+    const client = createDeviceClient({
+      url: wsUrl("/ws/device"),
+      deviceId: DEVICE_ID,
+      onCommand,
+      onStatus: (s) => {
+        setConn(s);
+        if (s === "offline") setSeenOffline(true);
+      },
+    });
+    device.current = client;
+    let alive = true;
+    apiGet<Policy>(`/api/persons/${PERSON_ID}/escalation-policy`)
+      .then((p) => {
+        if (!alive) return;
+        setSeconds(countdownSeconds(p));
+        setNames(Object.fromEntries((p.steps ?? []).map((s) => [s.caregiver_id, s.caregiver_name ?? s.caregiver_id])));
+      })
+      .catch(() => {}); // 404 or offline: 20 s
+    const stop = connectDashboard((ev) => {
+      if (ev.type !== "incident_updated" || !isFallKind(machine.current.kind)) return;
+      const inc = (ev as { incident?: IncidentView }).incident;
+      if (inc) setIncident((prev) => pickIncident(prev, inc, DEVICE_ID));
+    });
+    return () => {
+      alive = false;
+      stop();
+      client.close();
+      device.current = undefined;
+    };
+  }, [onCommand]);
+
+  // A caregiver closed the incident: the wristband goes back to listening.
+  useEffect(() => {
+    if (incident && isFinal(incident.status)) dispatch({ type: "fall_dismissed" });
+  }, [incident, dispatch]);
+
+  // Timers of the fall states. The silent fall ends in fall_confirmed (Decision 1).
+  useEffect(() => {
+    if (state.kind === "verifying") {
+      const id = window.setTimeout(() => dispatch({ type: "check_missing", now: Date.now() }), CHECK_WAIT_MS);
+      return () => window.clearTimeout(id);
+    }
+    if (state.kind === "possivel_queda") {
+      const id = window.setTimeout(() => dispatch({ type: "timeout", now: Date.now() }), Math.max(0, state.deadline - Date.now()));
+      return () => window.clearTimeout(id);
+    }
+    if (state.kind === "ajuda_acionada") {
+      const id = window.setTimeout(() => setTick((t) => t + 1), Math.max(0, state.at + 10_000 - Date.now()) + 50);
+      return () => window.clearTimeout(id);
+    }
+  }, [state, dispatch]);
+
+  const fallKey = state.kind === "possivel_queda" ? state.startedAt : null;
+  useEffect(() => {
+    if (fallKey !== null) live.current.feedback.alert();
+  }, [fallKey]);
+
+  // show_message: the text for its seconds.
+  useEffect(() => {
+    if (!message) return;
+    const id = window.setTimeout(() => setMessage(undefined), message.seconds * 1000);
+    return () => window.clearTimeout(id);
+  }, [message]);
+
+  // Back to the front: screen on again, reconnect now, audio resumed, a missed deadline caught up.
+  useEffect(() => {
+    let timer: number | undefined;
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      if (started) void keepScreenOn();
+      device.current?.reconnectNow();
+      void live.current.mic?.ctx.resume().catch(() => {});
+      dispatch({ type: "timeout", now: Date.now() });
+      if (started) {
+        setHiddenNotice(true);
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => setHiddenNotice(false), HIDDEN_NOTICE_MS);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearTimeout(timer);
+    };
+  }, [started, dispatch]);
+
+  /** One tap: motion first (iOS needs requestPermission as the first call), then the mic, then the wake lock. */
+  const begin = () => {
+    const motionReady = sensor.enable();
+    const micReady = openMic()
+      .then((m) => setMic(m))
+      .catch((e) => setMicError(micErrorState(e)));
+    void keepScreenOn();
+    setStarted(true);
+    void Promise.all([motionReady, micReady]);
+  };
+
+  const simulate = () =>
+    dispatch({ type: "fall_detected", now: Date.now(), seconds: live.current.seconds, fall: SIMULATED_FALL, verify: false });
+  const help = () => dispatch({ type: "help", now: Date.now() });
+
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  const urgent = state.kind === "verifying" || state.kind === "possivel_queda";
+  const headerKey = urgent ? "queda" : state.kind === "ajuda_acionada" ? "ajuda" : "clock";
+  const listenKey = state.kind === "pronta" ? `pronta-${voice.state}` : state.kind;
+  const micDenied = micError === "denied" || voice.state === "denied";
+
+  const banners = (
+    <>
+      {seenOffline && conn !== "online" && <Notice tone="urgent">Sem conexão. Tentando enviar…</Notice>}
+      {message && <Notice key={message.key}>{message.text}</Notice>}
+      {hiddenNotice && <Notice>Mantenha esta tela aberta.</Notice>}
+    </>
+  );
+
+  return (
+    <Shell
+      headerKey={headerKey}
+      header={
+        <>
+          {headerKey === "clock" && <ClockHeader />}
+          {headerKey === "queda" && <TitleHeader title="Possível queda" tone="urgent" />}
+          {headerKey === "ajuda" && <TitleHeader title="Pedimos ajuda" tone="paper" />}
+        </>
+      }
+      status={<StatusRow label={statusLabel(conn)} tone={urgent ? "urgent" : "primary"} />}
+      banners={banners}
+      stateKey={started ? listenKey : "start"}
+    >
+      {!started && (
+        <>
+          <StartBody inAppBrowser={isInAppBrowser(ua)} />
+          <Footer>
+            <PillButton tone="solid" onClick={begin}>
+              Começar
+            </PillButton>
+          </Footer>
+        </>
+      )}
+
+      {started && state.kind === "pronta" && (
+        <>
+          {voice.state === "window" && voice.ack ? (
+            <AckBody ack={voice.ack} />
+          ) : voice.state === "analysing" ? (
+            <AnalysingBody />
+          ) : voice.state === "correcting" ? (
+            <CorrectingBody />
+          ) : (
+            <ProntaBody hint={micError ? "A detecção de queda continua ligada." : undefined} />
+          )}
+          {voice.notice && <Notice>{voice.notice}</Notice>}
+          {micDenied && <Notice tone="urgent">{micDeniedText(ua)}</Notice>}
+          {micError === "unavailable" && <Notice tone="urgent">O microfone não está disponível neste celular.</Notice>}
+          {sensor.state === "denied" && (
+            <Notice tone="urgent">A detecção de queda está desligada. Recarregue a página e toque em Permitir. Você ainda pode usar Simular queda.</Notice>
+          )}
+          {sensor.state === "unsupported" && <Notice tone="urgent">A detecção de queda não funciona neste aparelho. Você ainda pode usar Simular queda.</Notice>}
+          <div className="h-4" />
+          <LocationCard
+            state={location.state}
+            dismissed={locationDismissed}
+            onShare={location.start}
+            onDismiss={() => setLocationDismissed(true)}
+            onStop={location.stop}
+          />
+          <Footer>
+            {voice.state === "window" ? (
+              <div className="flex gap-3">
+                <PillButton className="flex-1" onClick={voice.pressB}>
+                  Corrigir
+                </PillButton>
+                <PillButton tone="solid" className="flex-1" onClick={voice.pressA}>
+                  Certo
+                </PillButton>
+              </div>
+            ) : (
+              <PillButton onClick={simulate}>
+                <PhoneIcon />
+                Simular queda
+              </PillButton>
             )}
-          </motion.div>
-        </AnimatePresence>
-      </main>
-    </div>
+          </Footer>
+        </>
+      )}
+
+      {started && state.kind === "verifying" && (
+        <>
+          <VerifyingBody />
+          <Footer>
+            <PillButton tone="urgent" onClick={help}>
+              Preciso de ajuda agora
+            </PillButton>
+          </Footer>
+        </>
+      )}
+
+      {started && state.kind === "possivel_queda" && (
+        <>
+          <QuedaBody startedAt={state.startedAt} deadline={state.deadline} who="a família" onOk={() => dispatch({ type: "im_ok" })} />
+          <Footer>
+            <PillButton tone="urgent" onClick={help}>
+              Preciso de ajuda agora
+            </PillButton>
+          </Footer>
+        </>
+      )}
+
+      {started && state.kind === "ajuda_acionada" && (
+        <>
+          <LiveAjudaBody view={ajudaView(incident, state.at, Date.now())} incident={incident} names={names} />
+          <Footer>
+            {/* Decision 6: a device cannot cancel once escalating; a false alarm is the family's call. */}
+            <p className="m-0 text-center text-lg leading-normal font-semibold text-ink">Se foi engano, avise a família pelo telefone.</p>
+          </Footer>
+        </>
+      )}
+    </Shell>
   );
 }

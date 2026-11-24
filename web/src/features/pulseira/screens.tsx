@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
-import { COUNTDOWN_SECONDS } from "./machine";
-import { formatTime } from "./chrome";
+import type { IncidentView } from "@nolie/shared";
+import { formatTime, PillButton } from "./chrome";
+import { Escalation } from "../alerta/escalation";
+import { escalationRows } from "../alerta/data";
+import type { VoiceAck } from "./voice";
+import type { LocationState } from "./location";
 
 /* Body (middle area) of each wristband state. */
 
@@ -24,11 +28,11 @@ function MicIcon() {
  * Paper "Toque para falar" circle, but not a button. A long press on it is a
  * hidden dev shortcut for "speech detected".
  */
-export function ProntaBody({ onDevSpeech }: { onDevSpeech: () => void }) {
+export function ProntaBody({ onDevSpeech, hint = "Conte um recado para a família, como uma consulta ou um remédio acabando." }: { onDevSpeech?: () => void; hint?: string }) {
   const reduce = useReducedMotion();
   const timer = useRef<number | undefined>(undefined);
   const startPress = () => {
-    timer.current = window.setTimeout(onDevSpeech, 700);
+    if (onDevSpeech) timer.current = window.setTimeout(onDevSpeech, 700);
   };
   const endPress = () => window.clearTimeout(timer.current);
   useEffect(() => endPress, []);
@@ -75,9 +79,7 @@ export function ProntaBody({ onDevSpeech }: { onDevSpeech: () => void }) {
           </div>
         </motion.div>
       </div>
-      <p className="m-0 max-w-[300px] text-center text-lg leading-normal text-ink-muted">
-        Conte um recado para a família, como uma consulta ou um remédio acabando.
-      </p>
+      <p className="m-0 max-w-[300px] text-center text-lg leading-normal text-ink-muted">{hint}</p>
     </div>
   );
 }
@@ -158,7 +160,7 @@ const STROKE = 4;
 const R = (RING - STROKE) / 2;
 const C = 2 * Math.PI * R;
 
-export function QuedaBody({ startedAt, deadline, onOk }: { startedAt: number; deadline: number; onOk: () => void }) {
+export function QuedaBody({ startedAt, deadline, onOk, who = "a Maria" }: { startedAt: number; deadline: number; onOk: () => void; who?: string }) {
   const reduce = useReducedMotion();
   const left = useSecondsLeft(deadline);
   const total = deadline - startedAt;
@@ -194,7 +196,7 @@ export function QuedaBody({ startedAt, deadline, onOk }: { startedAt: number; de
           </div>
         </div>
         <p className="m-0 max-w-[340px] text-center text-lg leading-normal text-ink" aria-live="polite">
-          segundos para avisar a Maria
+          segundos para avisar {who}
         </p>
       </div>
       <button
@@ -204,7 +206,7 @@ export function QuedaBody({ startedAt, deadline, onOk }: { startedAt: number; de
       >
         Estou bem
       </button>
-      <span className="sr-only">{`${left} de ${COUNTDOWN_SECONDS} segundos`}</span>
+      <span className="sr-only">{`${left} de ${Math.round(total / 1000)} segundos`}</span>
     </div>
   );
 }
@@ -309,5 +311,111 @@ export function AjudaBody({ at }: { at: number }) {
         ))}
       </ol>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------- with the API on */
+
+const body = "flex flex-1 flex-col justify-center gap-6 p-6";
+
+/** First run: what this phone is about to do. "Começar" asks for motion, mic and keeps the screen on. */
+export function StartBody({ inAppBrowser }: { inAppBrowser: boolean }) {
+  return (
+    <div className={body}>
+      <p className="m-0 text-2xl leading-tight font-bold text-ink">
+        Este celular vai funcionar como a pulseira do Seu José. Ele vai ouvir o que você fala e perceber se você cair. É uma demonstração: não fale dados pessoais.
+      </p>
+      {inAppBrowser && <p className="m-0 rounded-md bg-urgent-soft px-4 py-3 text-lg leading-normal font-semibold text-urgent">Abra este link no Safari ou no Chrome.</p>}
+    </div>
+  );
+}
+
+/** Impact seen; the 2 s stillness check runs before the alarm. */
+export function VerifyingBody() {
+  return (
+    <div className={`${body} items-center text-center`}>
+      <h2 className="m-0 text-[32px] leading-tight font-bold text-ink">Percebi um impacto.</h2>
+      <p className="m-0 text-lg leading-normal text-ink-muted">Verificando se você caiu…</p>
+    </div>
+  );
+}
+
+export function AnalysingBody() {
+  return (
+    <div className={`${body} items-center text-center`}>
+      <h2 className="m-0 text-2xl leading-[40px] font-bold text-ink">Entendendo o que você disse…</h2>
+    </div>
+  );
+}
+
+export function CorrectingBody() {
+  return (
+    <div className={`${body} items-center text-center`}>
+      <h2 className="m-0 text-2xl leading-[40px] font-bold text-ink">Pode falar de novo.</h2>
+      <p className="m-0 text-lg leading-normal text-ink-muted">Vou corrigir o que anotei.</p>
+    </div>
+  );
+}
+
+/** "Anotado" with the server's real understanding of the phrase. */
+export function AckBody({ ack }: { ack: VoiceAck }) {
+  const reduce = useReducedMotion();
+  const item = (delay: number) => ({
+    initial: reduce ? false : ({ opacity: 0, y: 12 } as const),
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.4, ease: easeOutSoft, delay },
+  });
+  return (
+    <div className={body}>
+      <motion.h2 className="m-0 text-2xl leading-[40px] font-bold text-ink" {...item(0)}>
+        Entendi:
+      </motion.h2>
+      <motion.div className={`flex flex-col gap-3 rounded-lg p-6 ${ack.urgent ? "bg-urgent-soft" : "bg-paper"}`} {...item(0.1)}>
+        <div className="text-xl leading-tight font-bold text-ink">{ack.title}</div>
+        {ack.subtitle && <div className="text-lg leading-normal text-ink">{ack.subtitle}</div>}
+      </motion.div>
+      <motion.p className="m-0 text-lg leading-normal text-ink" {...item(0.22)}>
+        Está certo?
+      </motion.p>
+    </div>
+  );
+}
+
+/** "Ajuda acionada" with the real escalation steps from the server, or the waiting line. */
+export function LiveAjudaBody({ view, incident, names }: { view: "steps" | "waiting" | "sending"; incident?: IncidentView; names: Record<string, string> }) {
+  return (
+    <div className="flex flex-1 flex-col gap-4 px-6 pt-6 pb-4">
+      <h2 className="m-0 text-2xl leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
+      {view === "steps" && incident && <Escalation rows={escalationRows(incident, names, true)} desktop={false} />}
+      {view === "waiting" && <p className="m-0 text-lg leading-normal text-ink">Pedimos ajuda. Aguardando resposta da família.</p>}
+      {view === "sending" && <p className="m-0 text-lg leading-normal text-ink-muted">Avisando a família…</p>}
+    </div>
+  );
+}
+
+const locationText: Partial<Record<LocationState, string>> = {
+  asking: "Aguardando a permissão de localização…",
+  on: "Mostrando onde este celular está no painel da família.",
+  temporary: "Localização temporariamente indisponível",
+  denied: "A localização está desligada. Para ligar, permita a localização para este site nos ajustes do navegador.",
+  unavailable: "Este celular não informa a localização.",
+};
+
+/** Consent card for the phone's location (only this page ever sends it), with its off switch. */
+export function LocationCard({ state, dismissed, onShare, onDismiss, onStop }: { state: LocationState; dismissed: boolean; onShare: () => void; onDismiss: () => void; onStop: () => void }) {
+  if (state === "off" && dismissed) return null;
+  return (
+    <section className="mx-6 mb-4 flex flex-col gap-3 rounded-lg bg-paper p-5">
+      <p className="m-0 text-lg leading-normal text-ink">
+        {state === "off" ? "Mostrar onde este celular está no painel da família? Fica só durante a demonstração." : locationText[state]}
+      </p>
+      {state === "off" && (
+        <div className="flex flex-col gap-2">
+          <PillButton tone="solid" onClick={onShare}>Compartilhar localização</PillButton>
+          <PillButton onClick={onDismiss}>Agora não</PillButton>
+        </div>
+      )}
+      {(state === "on" || state === "temporary" || state === "asking") && <PillButton onClick={onStop}>Parar de compartilhar</PillButton>}
+    </section>
   );
 }

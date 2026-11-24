@@ -86,18 +86,20 @@ function ageText(seconds: number): string {
   return `há ${Math.round(seconds / 3600)} h`;
 }
 
+export const NO_PLACE: Place = { text: "Local não informado" };
+
 /**
  * Mirrors the server's `describeLocation` (decision Q4: the system never names a room). The phone's last
- * location with its age and a map link, or the registered address, or `null` (nothing is shown).
+ * location with its age and a map link, or the registered address, or "Local não informado" (the family is told it is unknown).
  */
 export function placeFrom(location: IncidentView["location"], now: Date): Place | null {
-  if (!location) return null;
+  if (!location) return NO_PLACE;
   if (location.source === "phone" && location.lat !== undefined && location.lng !== undefined) {
     const age = Math.max(0, Math.round((now.getTime() - new Date(location.captured_at).getTime()) / 1000));
     return { text: `última localização do celular, ${ageText(age)}`, link: `https://maps.google.com/?q=${location.lat},${location.lng}` };
   }
   const address = location.address?.trim();
-  return address ? { text: `no endereço cadastrado: ${address}` } : null;
+  return address ? { text: `no endereço cadastrado: ${address}` } : NO_PLACE;
 }
 
 export function alertFrom(inc: IncidentView, names: Record<string, string>, now: Date): ActiveAlert {

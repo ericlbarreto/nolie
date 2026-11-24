@@ -91,6 +91,9 @@ export function createFallDetector() {
 
 export type MotionState = "off" | "on" | "denied" | "unsupported";
 
+/** With the sensor "on" but no motion event for this long, the detection is shown as unavailable. */
+export const SILENT_SENSOR_MS = 3000;
+
 export function motionErrorState(err: unknown): MotionState {
   const name = (err as { name?: string } | null)?.name;
   return name === "NotAllowedError" ? "denied" : "unsupported";
@@ -108,6 +111,8 @@ export function useFallSensor(onOutput: (o: FallOutput) => void): { state: Motio
   cb.current = onOutput;
   const detector = useRef<ReturnType<typeof createFallDetector> | null>(null);
   const listener = useRef<((e: DeviceMotionEvent) => void) | null>(null);
+  const mounted = useRef(true);
+  const silence = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const enable = useCallback(async () => {
     if (typeof window === "undefined" || typeof DeviceMotionEvent === "undefined") {
@@ -118,16 +123,24 @@ export function useFallSensor(onOutput: (o: FallOutput) => void): { state: Motio
       const ctor = DeviceMotionEvent as MotionCtor;
       if (typeof ctor.requestPermission === "function") {
         const result = await ctor.requestPermission();
+        if (!mounted.current) return;
         if (result !== "granted") {
           setState("denied");
           return;
         }
       }
-      if (listener.current) return;
+      // The permission may resolve after the page left: never attach a listener nobody removes.
+      if (listener.current || !mounted.current) return;
       detector.current = createFallDetector();
+      let seen = false;
       listener.current = (e) => {
         const a = e.accelerationIncludingGravity;
         if (!a || a.x == null || a.y == null || a.z == null) return;
+        if (!seen) {
+          seen = true;
+          clearTimeout(silence.current);
+          setState("on");
+        }
         const r = e.rotationRate;
         const gyroDps =
           r && r.alpha != null && r.beta != null && r.gamma != null ? Math.hypot(r.alpha, r.beta, r.gamma) : null;
@@ -140,18 +153,24 @@ export function useFallSensor(onOutput: (o: FallOutput) => void): { state: Motio
       };
       window.addEventListener("devicemotion", listener.current);
       setState("on");
+      // "On" but silent (a desktop, a blocked sensor): say the detection is unavailable. A late event turns it back on.
+      silence.current = setTimeout(() => {
+        if (!seen && mounted.current) setState("unsupported");
+      }, SILENT_SENSOR_MS);
     } catch (err) {
-      setState(motionErrorState(err));
+      if (mounted.current) setState(motionErrorState(err));
     }
   }, []);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(silence.current);
       if (listener.current) window.removeEventListener("devicemotion", listener.current);
       listener.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   return { state, enable };
 }

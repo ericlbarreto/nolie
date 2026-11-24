@@ -62,9 +62,10 @@ describe("placeFrom", () => {
   it("registered: the address", () => {
     expect(placeFrom({ source: "registered", address: "Rua das Flores, 120, Centro", ...base }, now)).toEqual({ text: "no endereço cadastrado: Rua das Flores, 120, Centro" });
   });
-  it("none: nothing", () => {
-    expect(placeFrom(undefined, now)).toBeNull();
-    expect(placeFrom({ source: "registered", ...base }, now)).toBeNull();
+  it("none: says so", () => {
+    expect(placeFrom(undefined, now)).toEqual({ text: "Local não informado" });
+    expect(placeFrom({ source: "registered", ...base }, now)).toEqual({ text: "Local não informado" });
+    expect(placeFrom({ source: "registered", address: "  ", ...base }, now)!.text).toBe("Local não informado");
   });
 });
 
@@ -103,7 +104,7 @@ describe("alertFrom", () => {
     expect(sos.title).toBe("Pedido de ajuda (SOS)");
     expect(sos.description).toBe("Verificando com o Seu José.");
     expect(alertFrom(makeIncident(), names, now).title).toBe("Possível queda");
-    expect(alertFrom(makeIncident(), names, now).place).toBeUndefined();
+    expect(alertFrom(makeIncident(), names, now).place).toEqual({ text: "Local não informado" });
     expect(alertFrom(makeIncident({ triage: { verdict: "needs_help", at: inc.opened_at } }), names, now).description).toBe("Seu José pediu ajuda.");
     expect(alertFrom(makeIncident({ triage: { verdict: "ok", at: inc.opened_at } }), names, now).description).toBe("Seu José disse que está bem.");
     const past = alertFrom(inc, names, new Date("2026-11-21T17:50:00.000Z"));

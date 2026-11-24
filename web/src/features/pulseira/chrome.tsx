@@ -63,18 +63,8 @@ export function TitleHeader({ title, tone }: { title: string; tone: "urgent" | "
   );
 }
 
-function BatteryIcon() {
-  return (
-    <svg width="26" height="14" viewBox="0 0 26 14" aria-hidden className="shrink-0 text-ink">
-      <rect x="1" y="1" width="21" height="12" rx="3" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <rect x="3" y="3" width="13" height="8" rx="1.5" fill="currentColor" />
-      <rect x="23.5" y="5" width="1.5" height="4" rx="0.75" fill="currentColor" />
-    </svg>
-  );
-}
-
-/** Dashed row under the header: status on the left, battery on the right. */
-export function StatusRow({ label, tone, battery }: { label: string; tone: "primary" | "urgent"; battery: number }) {
+/** Dashed row under the header: the connection status (no battery: a phone standing in for the wristband reports none). */
+export function StatusRow({ label, tone }: { label: string; tone: "primary" | "urgent" }) {
   return (
     <div className="flex items-center justify-between border-b-2 border-dashed border-rule px-6 py-4">
       <div className="flex items-center gap-2" role="status">
@@ -85,11 +75,21 @@ export function StatusRow({ label, tone, battery }: { label: string; tone: "prim
         />
         <span className="text-base leading-[22px] font-semibold text-ink">{label}</span>
       </div>
-      <div className="flex items-center gap-1.5" aria-label={`Bateria ${battery}%`}>
-        <BatteryIcon />
-        <span className="text-base leading-[22px] font-semibold text-ink">{battery}%</span>
-      </div>
     </div>
+  );
+}
+
+/** A short line on paper under the status row (offline, a message from the family, permissions). */
+export function Notice({ tone = "paper", children }: { tone?: "paper" | "urgent"; children: React.ReactNode }) {
+  return (
+    <p
+      role="status"
+      className={`m-0 mx-6 mt-4 rounded-md px-4 py-3 text-base leading-[22px] font-semibold ${
+        tone === "urgent" ? "bg-urgent-soft text-urgent" : "bg-paper text-ink"
+      }`}
+    >
+      {children}
+    </p>
   );
 }
 
