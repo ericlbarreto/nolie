@@ -1,0 +1,132 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { API_URL, LOCATION_TOKEN, PERSON_ID } from "../../lib/api";
+
+export type LocationState = "off" | "asking" | "on" | "denied" | "unavailable";
+
+export const MIN_INTERVAL_MS = 300_000;
+export const MIN_DISTANCE_M = 50;
+/** `sendNow` gives up after this, so a slow network never delays the alert flow. */
+const SEND_TIMEOUT_MS = 2_500;
+
+interface Point {
+  at: number;
+  lat: number;
+  lng: number;
+}
+
+function distanceM(a: Point, b: Point): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Whether a new reading is worth posting: the first one, 5 minutes later, or 50 m away. */
+export function shouldSend(last: Point | undefined, next: Point): boolean {
+  if (!last) return true;
+  return next.at - last.at >= MIN_INTERVAL_MS || distanceM(last, next) >= MIN_DISTANCE_M;
+}
+
+export function toReport(p: GeolocationPosition): { lat: number; lng: number; accuracy_m: number; captured_at: string } {
+  return {
+    lat: p.coords.latitude,
+    lng: p.coords.longitude,
+    accuracy_m: Math.round(p.coords.accuracy),
+    captured_at: new Date(p.timestamp).toISOString(),
+  };
+}
+
+export function geoErrorState(e: { code: number } | undefined): "denied" | "unavailable" {
+  return e?.code === 1 ? "denied" : "unavailable";
+}
+
+async function post(report: ReturnType<typeof toReport>): Promise<boolean> {
+  if (!API_URL) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${API_URL}/api/persons/${PERSON_ID}/location`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(LOCATION_TOKEN ? { authorization: `Bearer ${LOCATION_TOKEN}` } : {}) },
+      body: JSON.stringify(report),
+      signal: controller.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Shares the wristband phone's location with the API. Only the /pulseira screen uses it, so it is always
+ * the wearer's phone, never the caregiver's. `start` must come from a user tap (the browser asks consent).
+ */
+export function useLocationSharing(): {
+  state: LocationState;
+  lastSentAt?: Date;
+  start(): void;
+  stop(): void;
+  sendNow(): Promise<void>;
+} {
+  const [state, setState] = useState<LocationState>("off");
+  const [lastSentAt, setLastSentAt] = useState<Date | undefined>();
+  const watchId = useRef<number | undefined>(undefined);
+  const latest = useRef<GeolocationPosition | undefined>(undefined);
+  const lastSent = useRef<Point | undefined>(undefined);
+
+  const send = useCallback(async (p: GeolocationPosition) => {
+    const ok = await post(toReport(p));
+    if (ok) {
+      lastSent.current = { at: p.timestamp, lat: p.coords.latitude, lng: p.coords.longitude };
+      setLastSentAt(new Date());
+    }
+  }, []);
+
+  const stop = useCallback(() => {
+    if (watchId.current !== undefined) navigator.geolocation?.clearWatch(watchId.current);
+    watchId.current = undefined;
+    latest.current = undefined;
+    setState("off");
+  }, []);
+
+  const start = useCallback(() => {
+    if (watchId.current !== undefined) return;
+    if (!("geolocation" in navigator) || !navigator.geolocation) {
+      setState("unavailable");
+      return;
+    }
+    setState("asking");
+    watchId.current = navigator.geolocation.watchPosition(
+      (p) => {
+        latest.current = p;
+        setState("on");
+        const next = { at: p.timestamp, lat: p.coords.latitude, lng: p.coords.longitude };
+        if (shouldSend(lastSent.current, next)) void send(p);
+      },
+      (e) => {
+        if (watchId.current !== undefined) navigator.geolocation.clearWatch(watchId.current);
+        watchId.current = undefined;
+        setState(geoErrorState(e));
+      },
+      { enableHighAccuracy: true },
+    );
+  }, [send]);
+
+  const sendNow = useCallback(async () => {
+    try {
+      const p = latest.current;
+      if (p) await send(p);
+    } catch {
+      /* never throws */
+    }
+  }, [send]);
+
+  useEffect(() => () => {
+    if (watchId.current !== undefined) navigator.geolocation?.clearWatch(watchId.current);
+  }, []);
+
+  return { state, lastSentAt, start, stop, sendNow };
+}
