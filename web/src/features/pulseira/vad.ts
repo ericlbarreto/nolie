@@ -8,7 +8,7 @@ export type SegmenterAction = "none" | "start" | "send" | "discard";
 const DEFAULTS: SegmenterOptions = { endpointMs: 1400, maxSegMs: 30000, minSpeechMs: 350, leadSilenceMs: 8000, floorMs: 500 };
 const TICK_MS = 100;
 
-export function createSegmenter(o: Partial<SegmenterOptions> = {}): { step(rms: number, nowMs: number): SegmenterAction } {
+export function createSegmenter(o: Partial<SegmenterOptions> = {}): { step(rms: number, nowMs: number): SegmenterAction; reset(): void } {
   const c = { ...DEFAULTS, ...o };
   let began: number | undefined; // first reading of the session (start of the noise-floor measurement)
   const floor: number[] = [];
@@ -21,6 +21,8 @@ export function createSegmenter(o: Partial<SegmenterOptions> = {}): { step(rms: 
   const median = () => [...floor].sort((a, b) => a - b)[Math.floor(floor.length / 2)] || 0.005;
 
   return {
+    /** Forgets the open phrase (pause/resume); the measured noise floor is kept. */
+    reset() { segStart = undefined; spoke = false; speechMs = 0; lastLoud = 0; },
     step(rms, now) {
       began ??= now;
       segStart ??= now;

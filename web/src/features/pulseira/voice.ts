@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PERSON_ID, apiGet, apiPost, apiPostRaw } from "../../lib/api";
-import { ackReducer, initialAck, type AckAction, type AckResult, type AckState } from "./ack";
+import { NOT_UNDERSTOOD, POLL_MS, SOURCE, audioQuery, pollStep, type Utterance } from "./request";
+import { ackReducer, initialAck, type AckAction, type AckState } from "./ack";
 import { createSegmenter } from "./vad";
 
 const V1 = "/api/voice/v1";
-const SOURCE = "pulseira-web";
 const TICK_MS = 100;
-const POLL_MS = 400;
-const POLL_TRIES = 60;
 const NOTICE_MS = 6000;
 const MIMES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 
@@ -27,7 +25,6 @@ export type Voice = {
   resume(): void;
 };
 
-type Utterance = { status: "pending" | "running" | "done" | "failed"; transcript: string; result: AckResult | null };
 type SpeechRec = { lang: string; continuous: boolean; interimResults: boolean; start(): void; stop(): void; onresult: ((e: any) => void) | null; onerror: ((e: any) => void) | null; onend: (() => void) | null };
 
 /**
@@ -47,12 +44,14 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
   const pending = useRef(0);
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const mockStt = useRef(false);
+  const mounted = useRef(true);
+  const segRef = useRef<ReturnType<typeof createSegmenter>>(undefined);
   const stopRec = useRef<(() => void) | undefined>(undefined);
 
   const dispatch = useCallback((a: AckAction) => {
     const next = ackReducer(ack.current, a);
     ack.current = next;
-    setAckState(next);
+    if (mounted.current) setAckState(next);
     if (next.emit) {
       const { kind, eventIds } = next.emit;
       for (const id of eventIds) apiPost(`${V1}/events/${id}/${kind}`, {}).catch(() => {});
@@ -60,28 +59,24 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
   }, []);
 
   const say = useCallback((t: string) => {
+    if (!mounted.current) return;
     setNotice(t);
     clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(undefined), NOTICE_MS);
   }, []);
 
-  const track = useCallback((delta: number) => { pending.current += delta; setQueued(pending.current); }, []);
+  const track = useCallback((delta: number) => { pending.current += delta; if (mounted.current) setQueued(pending.current); }, []);
 
   const poll = useCallback(async (id: string) => {
-    for (let i = 0; i < POLL_TRIES; i++) {
-      try {
-        const u = await apiGet<Utterance>(`${V1}/utterances/${id}`);
-        if (u.status === "done" && u.result) {
-          track(-1);
-          dispatch({ type: "result", utteranceId: id, result: u.result, now: Date.now(), transcript: u.transcript });
-          return;
-        }
-        if (u.status === "failed") break;
-      } catch { /* try again */ }
+    for (let tries = 0; mounted.current; tries++) {
+      let u: Utterance | undefined;
+      try { u = await apiGet<Utterance>(`${V1}/utterances/${id}`); } catch { /* try again */ }
+      if (!mounted.current) return;
+      const step = pollStep(u, tries);
+      if (step.kind === "result") { track(-1); dispatch({ type: "result", utteranceId: id, result: step.result, now: Date.now(), transcript: step.transcript }); return; }
+      if (step.kind === "notice") { track(-1); say(step.text); return; }
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
-    track(-1);
-    say("Não consegui entender agora.");
   }, [dispatch, say, track]);
 
   const takeCorrection = () => {
@@ -91,14 +86,13 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
   };
 
   const sendAudio = useCallback(async (blob: Blob, startedAt: number) => {
-    const q = new URLSearchParams({ elder_id: PERSON_ID, source: SOURCE, trigger: "button", recorded_at: new Date(startedAt).toISOString(), mode: "async" });
     const corrects = takeCorrection();
-    if (corrects) q.set("corrects_utterance_id", corrects);
+    const q = audioQuery({ recordedAt: startedAt, correctsUtteranceId: corrects });
     track(1);
     try {
       const r = await apiPostRaw<{ utterance_id?: string }>(`${V1}/ingest/audio?${q}`, blob, blob.type || "audio/webm");
-      if (r.utterance_id) void poll(r.utterance_id); else { track(-1); say("Não consegui entender agora."); }
-    } catch { track(-1); say("Não consegui enviar agora."); }
+      if (r.utterance_id) void poll(r.utterance_id); else { track(-1); say(NOT_UNDERSTOOD); }
+    } catch { track(-1); if (corrects) dispatch({ type: "restoreCorrection", utteranceId: corrects }); say("Não consegui enviar agora."); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poll, say, track]);
 
@@ -109,8 +103,8 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
     track(1);
     try {
       const r = await apiPost<{ utterance_id?: string }>(`${V1}/ingest/text?mode=async`, { elder_id: PERSON_ID, source, text: t, ...(corrects ? { corrects_utterance_id: corrects } : {}) });
-      if (r.utterance_id) void poll(r.utterance_id); else { track(-1); say("Não consegui entender agora."); }
-    } catch { track(-1); say("Não consegui enviar agora."); }
+      if (r.utterance_id) void poll(r.utterance_id); else { track(-1); say(NOT_UNDERSTOOD); }
+    } catch { track(-1); if (corrects) dispatch({ type: "restoreCorrection", utteranceId: corrects }); say("Não consegui enviar agora."); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poll, say, track]);
 
@@ -125,6 +119,7 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
     src.connect(analyser);
     const buf = new Float32Array(analyser.fftSize);
     const seg = createSegmenter();
+    segRef.current = seg;
     let useChrome = false;
     let rec: { r: MediaRecorder; chunks: Blob[]; mime: string; startedAt: number } | undefined;
     let sr: SpeechRec | undefined;
@@ -187,11 +182,10 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
       if (a === "send") { stopRecorder(true); startRecorder(); }
       else if (a === "discard") { stopRecorder(false); startRecorder(); }
     }, TICK_MS);
-    const clock = setInterval(() => { dispatch({ type: "tick", now: Date.now() }); setNow(Date.now()); }, 250);
 
     return () => {
       alive = false;
-      clearInterval(timer); clearInterval(clock);
+      clearInterval(timer);
       stopRecorder(false);
       try { sr?.stop(); } catch { /* ignore */ }
       try { src.disconnect(); } catch { /* ignore */ }
@@ -200,13 +194,21 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mic]);
 
-  useEffect(() => () => clearTimeout(noticeTimer.current), []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(noticeTimer.current); }; }, []);
+
+  // The 250 ms clock (countdown and window expiry) only runs while an ack window is open.
+  const windowOpen = !!ackState.open;
+  useEffect(() => {
+    if (!windowOpen) return;
+    const clock = setInterval(() => { dispatch({ type: "tick", now: Date.now() }); setNow(Date.now()); }, 250);
+    return () => clearInterval(clock);
+  }, [windowOpen, dispatch]);
 
   const pressA = useCallback(() => dispatch({ type: "pressA" }), [dispatch]);
   const pressB = useCallback(() => dispatch({ type: "pressB" }), [dispatch]);
   const sendText = useCallback((t: string) => { void sendTextRaw(t); }, [sendTextRaw]);
-  const pause = useCallback(() => { paused.current = true; stopRec.current?.(); setLevel(0); }, []);
-  const resume = useCallback(() => { paused.current = false; }, []);
+  const pause = useCallback(() => { paused.current = true; stopRec.current?.(); segRef.current?.reset(); setLevel(0); }, []);
+  const resume = useCallback(() => { segRef.current?.reset(); paused.current = false; }, []);
 
   const open = ackState.open;
   const state: VoiceState = denied ? "denied" : !mic ? "off" : open ? "window" : ackState.correctNext ? "correcting" : queued > 0 ? "analysing" : "listening";

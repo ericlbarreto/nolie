@@ -21,7 +21,9 @@ export type AckAction =
   | { type: "pressA" }
   | { type: "pressB" }
   | { type: "tick"; now: number }
-  | { type: "corrected" };
+  | { type: "corrected" }
+  /** A send that consumed the correction failed: put it back so it is not lost. */
+  | { type: "restoreCorrection"; utteranceId: string };
 
 export const initialAck: AckState = {};
 
@@ -44,5 +46,7 @@ export function ackReducer(state: AckState, action: AckAction): AckState {
       return state.open && action.now >= state.open.endsAt ? { correctNext: base.correctNext } : base;
     case "corrected":
       return { open: base.open };
+    case "restoreCorrection":
+      return { ...base, correctNext: base.correctNext ?? action.utteranceId };
   }
 }

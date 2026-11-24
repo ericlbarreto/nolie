@@ -32,3 +32,25 @@ describe("createSegmenter", () => {
     expect(acts[5]).toBe("start");
   });
 });
+
+describe("createSegmenter.reset", () => {
+  it("forgets a phrase in progress so resume starts fresh", () => {
+    const seg = createSegmenter();
+    for (let i = 0; i < 5; i++) seg.step(0.001, i * 100);
+    for (let i = 5; i < 15; i++) seg.step(0.05, i * 100);
+    seg.reset();
+    const acts = [];
+    for (let i = 0; i < 30; i++) acts.push(seg.step(0.001, 10000 + i * 100));
+    expect(acts).not.toContain("send");
+    expect(acts).not.toContain("discard");
+  });
+  it("segments a new phrase normally after reset", () => {
+    const seg = createSegmenter();
+    for (let i = 0; i < 5; i++) seg.step(0.001, i * 100);
+    seg.reset();
+    const acts: string[] = [];
+    for (let i = 0; i < 10; i++) acts.push(seg.step(0.05, 5000 + i * 100));
+    for (let i = 0; i < 20; i++) acts.push(seg.step(0.001, 6000 + i * 100));
+    expect(acts.filter((a) => a === "send")).toHaveLength(1);
+  });
+});
