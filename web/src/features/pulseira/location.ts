@@ -97,6 +97,8 @@ export function useLocationSharing(): {
     if (watchId.current !== undefined) navigator.geolocation?.clearWatch(watchId.current);
     watchId.current = undefined;
     latest.current = undefined;
+    // Sharing again starts from scratch: the first reading is sent at once, not compared with an old point.
+    lastSent.current = undefined;
     setState("off");
   }, []);
 

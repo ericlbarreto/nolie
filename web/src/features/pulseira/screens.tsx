@@ -396,7 +396,7 @@ export function LiveAjudaBody({ view, incident, names }: { view: "steps" | "wait
 const locationText: Partial<Record<LocationState, string>> = {
   asking: "Aguardando a permissão de localização…",
   on: "Mostrando onde este celular está no painel da família.",
-  temporary: "Localização temporariamente indisponível",
+  temporary: "Localização temporariamente indisponível.",
   denied: "A localização está desligada. Para ligar, permita a localização para este site nos ajustes do navegador.",
   unavailable: "Este celular não informa a localização.",
 };
@@ -415,7 +415,13 @@ export function LocationCard({ state, dismissed, onShare, onDismiss, onStop }: {
           <PillButton onClick={onDismiss}>Agora não</PillButton>
         </div>
       )}
-      {(state === "on" || state === "temporary" || state === "asking") && <PillButton onClick={onStop}>Parar de compartilhar</PillButton>}
+      {(state === "on" || state === "temporary" || state === "asking") && (
+        <>
+          <PillButton onClick={onStop}>Parar de compartilhar</PillButton>
+          {/* Stopping does not delete the point on the server (no route for it yet): say so. */}
+          <p className="m-0 text-base leading-normal text-ink-muted">A última localização enviada fica guardada por até 6 horas.</p>
+        </>
+      )}
     </section>
   );
 }

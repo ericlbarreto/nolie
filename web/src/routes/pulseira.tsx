@@ -594,7 +594,7 @@ function LivePulseira() {
           ) : voice.state === "correcting" ? (
             <CorrectingBody />
           ) : (
-            <ProntaBody hint={micError ? "A detecção de queda continua ligada." : undefined} />
+            <ProntaBody hint={micError && sensor.state === "on" ? "A detecção de queda continua ligada." : undefined} />
           )}
           {voice.notice && <Notice>{voice.notice}</Notice>}
           {micDenied && <Notice tone="urgent">{micDeniedText(ua)}</Notice>}
