@@ -122,11 +122,14 @@ suite("o modulo dentro da API do Nolie", () => {
     const put = (body: object) => app.inject({ method: "PUT", url, payload: body });
     const r = (await put({ name: "  Maria Souza ", email: "maria@example.com", phone: "+55 81 99999-0001", label: "neta" })).json();
     expect(r.ok).toBe(true);
-    expect(r.profile).toMatchObject({ name: "Maria Souza", email: "maria@example.com", phone: "+55 81 99999-0001", label: "neta", relation: "Neta do Seu José" });
+    expect(r.profile).toMatchObject({ name: "Maria Souza", email: "maria@example.com", phone: "+5581999990001", label: "neta", relation: "Neta do Seu José" });
     expect(await get(url)).toMatchObject({ name: "Maria Souza", email: "maria@example.com" });
+    // without "+55" a Brazilian number with DDD is stored in E.164 too
+    expect((await put({ phone: "81 99999-0002" })).json().profile.phone).toBe("+5581999990002");
+    expect((await put({ phone: "+55 81 99999-0001" })).json().profile.phone).toBe("+5581999990001");
     // the incident side (who is alerted on a fall) sees the same name and phone: one source of truth
-    expect(await repository.getCaregiver(DEMO_CAREGIVERS.maria)).toMatchObject({ name: "Maria Souza", phone: "+55 81 99999-0001" });
-    expect((await voice.store.checkersOf(PERSON))[0]).toMatchObject({ name: "Maria Souza", phone: "+55 81 99999-0001" });
+    expect(await repository.getCaregiver(DEMO_CAREGIVERS.maria)).toMatchObject({ name: "Maria Souza", phone: "+5581999990001" });
+    expect((await voice.store.checkersOf(PERSON))[0]).toMatchObject({ name: "Maria Souza", phone: "+5581999990001" });
     expect((await get(`/api/persons/${PERSON}/members`)).items.map((m: any) => m.name)).toContain("Maria Souza");
 
     // a partial edit keeps the rest; an empty e-mail removes it

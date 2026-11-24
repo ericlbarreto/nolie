@@ -444,7 +444,11 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
     const ProfilePatch = z.object({
       name: z.string().trim().min(1).max(80).optional(),
       email: z.union([z.literal(""), z.string().trim().max(120).pipe(z.email())]).optional(),
-      phone: z.string().trim().regex(/^\+?[0-9][0-9 ()-]{7,19}$/, "invalid_phone").optional(),
+      // Stored as E.164 ("+5581999990001"): the only format the fall alert can send to (providers/phone.ts).
+      phone: z.string().trim().regex(/^\+?[0-9][0-9 ()-]{7,19}$/, "invalid_phone")
+        // Without "+", a 10-11 digit number is Brazilian with DDD: add 55 (same rule as the web field).
+        .transform((s) => { const d = s.replace(/\D/g, ""); return `+${!s.startsWith("+") && (d.length === 10 || d.length === 11) ? `55${d}` : d}`; })
+        .refine((s) => /^\+\d{10,15}$/.test(s), "invalid_phone").optional(),
       label: z.string().trim().max(30).optional(),
     }).strict();
 

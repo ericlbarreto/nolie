@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from "reac
 import { useQueryClient } from "@tanstack/react-query";
 import { Avatar } from "../../components/brand";
 import { ApiError, apiPut } from "../../lib/api";
+import { formatPhone, isSendablePhone, phoneDigits } from "./phone";
 import { profilePath, type Profile } from "./profile";
 
 /** The "Perfil" tab: edit the caregiver's name, e-mail, phone and relation. Saved on the server. */
@@ -20,7 +21,8 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
 export function ProfileForm({ profile }: { profile: Profile }) {
   const qc = useQueryClient();
   const uid = useId();
-  const initial = { name: profile.name, email: profile.email ?? "", phone: profile.phone, label: profile.label };
+  // The server stores "+5581999990001"; the field shows it masked.
+  const initial = { name: profile.name, email: profile.email ?? "", phone: formatPhone(profile.phone), label: profile.label };
   const [form, setForm] = useState(initial);
   const [note, setNote] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -34,10 +36,10 @@ export function ProfileForm({ profile }: { profile: Profile }) {
     e.preventDefault();
     if (!form.name.trim()) return setNote({ tone: "bad", text: "Informe o nome." });
     if (form.email.trim() && !/^\S+@\S+\.\S+$/.test(form.email.trim())) return setNote({ tone: "bad", text: "Esse e-mail não parece certo." });
-    if (!/^\+?[0-9][0-9 ()-]{7,19}$/.test(form.phone.trim())) return setNote({ tone: "bad", text: "Informe o telefone com DDD, por exemplo +55 81 99999-0001." });
+    if (!isSendablePhone(form.phone)) return setNote({ tone: "bad", text: "Informe o telefone com DDD, por exemplo +55 81 99999-0001." });
     setSaving(true); setNote(null);
     try {
-      await apiPut(profilePath(profile.caregiver_id), { name: form.name, email: form.email.trim(), phone: form.phone, label: form.label });
+      await apiPut(profilePath(profile.caregiver_id), { name: form.name, email: form.email.trim(), phone: `+${phoneDigits(form.phone)}`, label: form.label });
       // The header shows the name, and "Quem cuida do quê" the name and the relation.
       await Promise.all([qc.invalidateQueries({ queryKey: ["voice", "profile"] }), qc.invalidateQueries({ queryKey: ["voice", "overview"] }), qc.invalidateQueries({ queryKey: ["voice", "members"] })]);
       setNote({ tone: "ok", text: "Salvo." });
@@ -59,7 +61,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
       <Field id={`${uid}-name`} label="Nome"><input id={`${uid}-name`} className={input} value={form.name} onChange={set("name")} maxLength={80} autoComplete="name" /></Field>
       <Field id={`${uid}-email`} label="E-mail"><input id={`${uid}-email`} className={input} type="email" value={form.email} onChange={set("email")} maxLength={120} autoComplete="email" placeholder="voce@exemplo.com" /></Field>
       <Field id={`${uid}-phone`} label="Telefone (WhatsApp)" hint="É para este número que vão os avisos da família.">
-        <input id={`${uid}-phone`} className={input} type="tel" value={form.phone} onChange={set("phone")} maxLength={20} autoComplete="tel" />
+        <input id={`${uid}-phone`} className={input} type="tel" value={form.phone} onChange={(e) => { setNote(null); setForm((f) => ({ ...f, phone: formatPhone(e.target.value) })); }} inputMode="tel" maxLength={20} autoComplete="tel" placeholder="+55 81 99999-0001" />
       </Field>
       <Field id={`${uid}-label`} label={`Relação com ${profile.person.name}`} hint="Por exemplo: filha, filho, neta, vizinho.">
         <input id={`${uid}-label`} className={input} value={form.label} onChange={set("label")} maxLength={30} />
