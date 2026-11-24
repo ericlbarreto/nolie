@@ -11,8 +11,8 @@ export type DeviceEventBody = DistributiveOmit<DeviceEvent, "id" | "device_id" |
 export interface ClipWriter {
   clipId: string;
   write(pcm: Int16Array): void;
-  /** Resolves when the server has acked the whole clip. */
-  end(): Promise<void>;
+  /** Resolves true when the server acked the whole clip, false when it rejected it or the client closed first. */
+  end(): Promise<boolean>;
 }
 
 export interface DeviceClient {
@@ -36,7 +36,7 @@ interface Clip {
   chunks: Int16Array[];
   bytes: number;
   ended: boolean;
-  resolve: () => void;
+  resolve: (acked: boolean) => void;
 }
 
 export function createDeviceClient(o: {
@@ -47,7 +47,10 @@ export function createDeviceClient(o: {
   WebSocketImpl?: typeof WebSocket;
 }): DeviceClient {
   const Impl = o.WebSocketImpl ?? WebSocket;
-  const bootId = crypto.randomUUID().slice(0, 8);
+  const bootId =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(16).slice(2, 10).padEnd(8, "0");
   const startedAt = performance.now();
   let seq = 0;
   let acked: string | undefined;
@@ -61,9 +64,17 @@ export function createDeviceClient(o: {
   const outbox = new Map<string, Record<string, unknown>>(); // insertion order = seq order
   const clips = new Map<string, Clip>();
   const seenCommands = new Set<string>();
+  /** Ids sent on this socket that the server answers (ack or error), oldest first. Heartbeats included. */
+  let awaiting: string[] = [];
 
   const isOpen = () => ws !== undefined && ws.readyState === OPEN;
   const sendJson = (m: unknown) => ws!.send(JSON.stringify(m));
+  const sendTracked = (id: string, m: unknown) => {
+    awaiting.push(id);
+    sendJson(m);
+  };
+  /** The server keeps one active clip per socket: only the oldest unfinished clip is on the wire. */
+  const activeClip = () => clips.values().next().value as Clip | undefined;
 
   function sendClipStart(c: Clip) {
     sendJson({
@@ -82,7 +93,15 @@ export function createDeviceClient(o: {
   function sendClip(c: Clip) {
     sendClipStart(c);
     for (const chunk of c.chunks) sendFrames(chunk);
-    if (c.ended) sendJson({ type: "audio_end", clip_id: c.id, bytes: c.bytes });
+    if (c.ended) sendTracked(c.id, { type: "audio_end", clip_id: c.id, bytes: c.bytes });
+  }
+
+  function finishClip(c: Clip, acked: boolean) {
+    clips.delete(c.id);
+    awaiting = awaiting.filter((id) => id !== c.id);
+    c.resolve(acked);
+    const next = activeClip();
+    if (next && isOpen()) sendClip(next);
   }
 
   function sendFrames(pcm: Int16Array) {
@@ -90,10 +109,15 @@ export function createDeviceClient(o: {
     for (let i = 0; i < pcm.length; i += step) ws!.send(pcm.slice(i, i + step).buffer);
   }
 
-  function flush() {
+  function flushEvents() {
     if (!isOpen()) return;
-    for (const e of outbox.values()) sendJson(e);
-    for (const c of clips.values()) if (c.ended) sendClip(c);
+    for (const e of outbox.values()) sendTracked(e.id as string, e);
+  }
+
+  /** A clip is resent only after a reconnect, never on the timer: a big upload can outlast 3 s. */
+  function flushClips() {
+    const c = activeClip();
+    if (c && isOpen()) sendClip(c);
   }
 
   function queue(body: DeviceEventBody): string {
@@ -102,7 +126,7 @@ export function createDeviceClient(o: {
     const event = { ...body, id, device_id: o.deviceId, boot_id: bootId, seq, device_ms: Math.round(performance.now() - startedAt) };
     // A heartbeat is only worth sending now: it is never kept for a resend.
     if (body.type !== "heartbeat") outbox.set(id, event);
-    if (isOpen()) sendJson(event);
+    if (isOpen()) sendTracked(id, event);
     return id;
   }
 
@@ -123,11 +147,13 @@ export function createDeviceClient(o: {
       if (socket !== ws) return;
       backoff = BACKOFF_START_MS;
       o.onStatus("online");
-      flush();
+      awaiting = [];
+      flushEvents();
+      flushClips();
       heartbeat();
       stopTimers();
       heartbeatTimer = setInterval(heartbeat, HEARTBEAT_MS);
-      resendTimer = setInterval(flush, ACK_RETRY_MS);
+      resendTimer = setInterval(flushEvents, ACK_RETRY_MS);
     };
     socket.onmessage = (e) => {
       if (socket !== ws || typeof e.data !== "string") return;
@@ -138,18 +164,23 @@ export function createDeviceClient(o: {
         return;
       }
       if (m.type === "ack" && m.id) {
+        const at = awaiting.indexOf(m.id);
+        if (at >= 0) awaiting.splice(0, at + 1); // answers come in order
         const clip = clips.get(m.id);
-        if (clip) {
-          clips.delete(m.id);
-          clip.resolve();
-        } else if (outbox.delete(m.id)) {
-          acked = m.id;
+        if (clip) finishClip(clip, true);
+        else if (outbox.delete(m.id)) acked = m.id;
+      } else if (m.type === "error") {
+        const message = String(m.message ?? "");
+        if (message === "invalid event") {
+          // No id in the reply, but the server answers in order: it is the oldest one still waiting.
+          const head = awaiting.shift();
+          // Drop it only if it is a real event; a rejected heartbeat or clip must not cost us a fall.
+          if (head !== undefined) outbox.delete(head);
+        } else if (/^(clip|audio)/.test(message)) {
+          // The server refused the clip and keeps none of it: resending would loop forever.
+          const c = activeClip();
+          if (c) finishClip(c, false);
         }
-      } else if (m.type === "error" && m.message === "invalid event") {
-        // The server rejects the event and keeps no record, so resending would loop forever.
-        // It handles messages in order, so the rejected one is the oldest still unacked.
-        const oldest = outbox.keys().next();
-        if (!oldest.done) outbox.delete(oldest.value);
       } else if (m.type === "command" && m.id) {
         if (isOpen()) sendJson({ type: "command_ack", device_id: o.deviceId, id: m.id });
         if (!seenCommands.has(m.id)) {
@@ -178,9 +209,10 @@ export function createDeviceClient(o: {
     startClip({ incident_ref }) {
       seq += 1;
       const clip: Clip = { id: `clip-${bootId}-${seq}`, incidentRef: incident_ref, chunks: [], bytes: 0, ended: false, resolve: () => {} };
-      const done = new Promise<void>((r) => (clip.resolve = r));
+      const done = new Promise<boolean>((r) => (clip.resolve = r));
       clips.set(clip.id, clip);
-      if (isOpen()) sendClipStart(clip);
+      const live = () => isOpen() && activeClip() === clip;
+      if (live()) sendClipStart(clip);
       return {
         clipId: clip.id,
         write(pcm) {
@@ -188,12 +220,12 @@ export function createDeviceClient(o: {
           const copy = pcm.slice(); // the caller may reuse its buffer
           clip.chunks.push(copy);
           clip.bytes += copy.byteLength;
-          if (isOpen()) sendFrames(copy);
+          if (live()) sendFrames(copy);
         },
         end() {
           if (!clip.ended) {
             clip.ended = true;
-            if (isOpen()) sendJson({ type: "audio_end", clip_id: clip.id, bytes: clip.bytes });
+            if (live()) sendTracked(clip.id, { type: "audio_end", clip_id: clip.id, bytes: clip.bytes });
           }
           return done;
         },
@@ -205,7 +237,7 @@ export function createDeviceClient(o: {
       clearTimeout(reconnectTimer);
       stopTimers();
       ws?.close();
-      for (const c of clips.values()) c.resolve();
+      for (const c of clips.values()) c.resolve(false);
     },
   };
 }

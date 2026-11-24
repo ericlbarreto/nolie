@@ -95,6 +95,8 @@ describe("device client", () => {
   it("error drops the event", () => {
     const { client } = setup();
     client.send(fall);
+    const beat = last().json().find((m) => m.type === "heartbeat")!;
+    last().receive({ type: "ack", id: beat.id }); // the server answers in order: heartbeat first
     last().receive({ type: "error", message: "invalid event" });
     reconnect();
     vi.advanceTimersByTime(10_000);
@@ -159,7 +161,7 @@ describe("device client", () => {
     const end = last().json().find((m) => m.type === "audio_end")!;
     expect(end).toEqual({ type: "audio_end", clip_id: clip.clipId, bytes: total });
     last().receive({ type: "ack", id: clip.clipId });
-    await expect(done).resolves.toBeUndefined();
+    await expect(done).resolves.toBe(true);
   });
 
   it("clip re-sent after a reconnect until acked", async () => {
@@ -193,5 +195,70 @@ describe("device client", () => {
     client.close();
     vi.advanceTimersByTime(60_000);
     expect(FakeSocket.all).toHaveLength(3);
+  });
+
+  it("a finished clip is not resent on the timer, only after a reconnect", () => {
+    const { client } = setup();
+    const clip = client.startClip({});
+    clip.write(new Int16Array(100));
+    void clip.end();
+    vi.advanceTimersByTime(10_000);
+    expect(last().json().filter((m) => m.type === "audio_start")).toHaveLength(1);
+  });
+
+  it("a rejected clip is not resent", async () => {
+    const { client } = setup();
+    const clip = client.startClip({});
+    const done = clip.end();
+    last().receive({ type: "error", message: "clip incomplete: got 0 of 0 bytes" });
+    await expect(done).resolves.toBe(false);
+    reconnect();
+    expect(last().json().map((m) => m.type)).not.toContain("audio_start");
+  });
+
+  it("a rejected heartbeat does not drop a queued fall", () => {
+    const { client } = setup();
+    // The open heartbeat is answered first (error), then the fall is still queued.
+    const id = client.send(fall);
+    // awaiting order on this socket: heartbeat, fall
+    last().receive({ type: "error", message: "invalid event" });
+    reconnect();
+    expect(nonHeartbeat(last()).map((m) => m.id)).toEqual([id]);
+  });
+
+  it("drops the right event when two are queued", () => {
+    const { client } = setup();
+    const a = client.send(fall);
+    const b = client.send({ type: "sos" });
+    last().receive({ type: "ack", id: a }); // also pops the heartbeat ahead of it
+    last().receive({ type: "error", message: "invalid event" }); // b is the head now
+    reconnect();
+    expect(nonHeartbeat(last())).toEqual([]);
+    expect(b).not.toBe(a);
+  });
+
+  it("a clip still recording when the socket drops restarts with audio_start", () => {
+    const { client } = setup();
+    const clip = client.startClip({});
+    clip.write(new Int16Array(100));
+    reconnect();
+    clip.write(new Int16Array(50));
+    void clip.end();
+    const types = last().json().map((m) => m.type);
+    expect(types.indexOf("audio_start")).toBeLessThan(types.indexOf("audio_end"));
+    expect(last().binary().reduce((s, f) => s + f.byteLength, 0)).toBe(300);
+    expect(last().json().find((m) => m.type === "audio_end")!.bytes).toBe(300);
+  });
+
+  it("a second clip waits for the first to finish", () => {
+    const { client } = setup();
+    const a = client.startClip({});
+    const b = client.startClip({});
+    b.write(new Int16Array(10));
+    void a.end();
+    expect(last().json().filter((m) => m.type === "audio_start")).toHaveLength(1);
+    last().receive({ type: "ack", id: a.clipId });
+    const starts = last().json().filter((m) => m.type === "audio_start");
+    expect(starts.map((m) => m.clip_id)).toEqual([a.clipId, b.clipId]);
   });
 });
