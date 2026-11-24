@@ -19,8 +19,6 @@ export type VoiceAck = {
   urgent: boolean;
   needsConfirmation: boolean;
   secondsLeft: number;
-  /** False when the server heard the phrase but found nothing to note ("Ouvi, mas não vi o que anotar"). */
-  noted: boolean;
 };
 export type Voice = {
   state: VoiceState;
@@ -232,7 +230,6 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
     urgent: !!open.result.urgent,
     needsConfirmation: !!open.result.needs_confirmation,
     secondsLeft: Math.max(0, Math.ceil((open.endsAt - Date.now()) / 1000)),
-    noted: (open.result.events?.length ?? 0) > 0,
   };
   return { state, level, queued, ack: out, notice, pressA, pressB, sendText, pause, resume };
 }
