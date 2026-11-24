@@ -26,13 +26,14 @@ export function ClockHeader() {
   const day = now.toLocaleDateString("pt-BR", { day: "numeric", month: "long" });
   return (
     <header className="bg-paper">
+      {/* Clock and date scale with the screen so "10:59" and "24 de novembro" fit side by side down to 320 px. */}
       <div className="flex items-end justify-between gap-3 px-6 pb-6" style={headerTop}>
-        <div style={{ fontSize: "clamp(52px, 16vw, 88px)" }} className="font-display font-semibold leading-display tracking-tight whitespace-pre text-ink tabular-nums">
+        <div style={{ fontSize: "clamp(44px, 14vw, 88px)" }} className="shrink-0 font-display font-semibold leading-display tracking-tight whitespace-pre text-ink tabular-nums">
           {formatTime(now)}
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-0.5 pb-3 text-right">
-          <div className="font-display text-2xl leading-display font-bold text-ink capitalize">{weekday}</div>
-          <div className="text-lg leading-[28px] font-semibold whitespace-nowrap text-ink">{day}</div>
+        <div className="flex min-w-0 flex-col items-end gap-0.5 pb-[0.6em] text-right">
+          <div style={{ fontSize: "clamp(18px, 5.6vw, 24px)" }} className="font-display leading-display font-bold text-ink capitalize">{weekday}</div>
+          <div style={{ fontSize: "clamp(14px, 4.4vw, 18px)" }} className="leading-snug font-semibold whitespace-nowrap text-ink">{day}</div>
         </div>
       </div>
     </header>
