@@ -32,13 +32,16 @@ export function ProntaBody({
   onDevSpeech,
   hint = "Conte um recado para a família, como uma consulta ou um remédio acabando.",
   deaf = false,
+  waiting = false,
 }: {
   onDevSpeech?: () => void;
   hint?: string;
   /** The microphone is off or blocked: the circle stops pulsing and stops claiming it listens. */
   deaf?: boolean;
+  /** The browser is still asking for the microphone: nothing is heard yet. */
+  waiting?: boolean;
 }) {
-  const reduce = useReducedMotion() || deaf;
+  const reduce = useReducedMotion() || deaf || waiting;
   const timer = useRef<number | undefined>(undefined);
   const startPress = () => {
     if (onDevSpeech) timer.current = window.setTimeout(onDevSpeech, 700);
@@ -51,7 +54,7 @@ export function ProntaBody({
       <div
         className="relative size-44 shrink-0 select-none"
         role="status"
-        aria-label={deaf ? "O microfone está desligado" : "A pulseira está ouvindo"}
+        aria-label={deaf ? "O microfone está desligado" : waiting ? "Esperando a permissão do microfone" : "A pulseira está ouvindo"}
         onPointerDown={startPress}
         onPointerUp={endPress}
         onPointerLeave={endPress}
@@ -82,9 +85,9 @@ export function ProntaBody({
         >
           <MicIcon />
           <div className="text-center text-[18px] leading-[22px] font-semibold text-[#4A2C82]">
-            {deaf ? "Microfone" : "Estou"}
+            {deaf ? "Microfone" : waiting ? "Ligando o" : "Estou"}
             <br />
-            {deaf ? "desligado" : "ouvindo"}
+            {deaf ? "desligado" : waiting ? "microfone" : "ouvindo"}
           </div>
         </motion.div>
       </div>

@@ -612,7 +612,11 @@ function LivePulseira() {
       {started && state.kind === "pronta" && (
         <>
           {/* Always the listening circle: understanding a phrase never replaces it (the mic keeps cutting phrases). */}
-          <ProntaBody deaf={!!micError} hint={micError && sensor.state === "on" ? "A detecção de queda continua ligada." : undefined} />
+          <ProntaBody
+            deaf={!!micError}
+            waiting={!mic && !micError}
+            hint={!mic && !micError ? "Toque em Permitir para a pulseira ouvir você." : micError && sensor.state === "on" ? "A detecção de queda continua ligada." : undefined}
+          />
           <LiveNote analysing={voice.queued > 0} ack={voice.ack} />
           {voice.notice && <Notice>{voice.notice}</Notice>}
           {micDenied && <Notice tone="urgent">{micDeniedText(ua)}</Notice>}
