@@ -1,10 +1,10 @@
 # 23. Phone connection (location and wristband link)
 
-> Status: **[Proposal]** based on web research on 2026-11-18, **revised the same day** after the team decided to use the **real wristband** and not a phone browser acting as the wristband. Most sources are developer forums, vendor pages and mailing lists, **not Apple or W3C primary documentation**; verify on a real iPhone before building on any of it. Last updated: 2026-11-18.
+> Status: **[Proposal]** based on web research on 2026-11-18, **revised the same day** after the team decided to use the **real wristband** and not a phone browser acting as the wristband. Most sources are developer forums, vendor pages and mailing lists, **not Apple or W3C primary documentation**; verify on a real iPhone before building on any of it. Last updated: 2026-11-24.
 
 ## Decision that shapes this document
 
-**Update 2026-11-21 (D12): the jury tests with a virtual wristband in the phone browser**; the real wristband is for the video and the final. The text below predates that decision. **The demo uses the real wristband** (`11-decisions.md`, D8). The "virtual wristband in a phone browser" drawn in the Paper UI is **not planned**. Location is **nice to have**; the stage demo can work without it (D6). If we want it, we want a **quick win**. The iPhone Shortcut is only an **example** of a quick win (Eric), not a requirement.
+**Update 2026-11-24 (D12, D19 to D26): the jury tests with a virtual wristband in the phone browser, and it is built.** `/pulseira` with the API on is the wristband and the locator in one device (Flow A, `26-features-and-frontend.md`); the real wristband is for the video and the final, with the phone as locator only (Flow B, proposal P10, not built). The text below predates that decision and describes the real wristband (Flow B). The real wristband is for the video and the final (D8, superseded in part by D12); the virtual wristband (Flow A) is the phone test path. Location is **nice to have**; the stage demo can work without it (D6). If we want it, we want a **quick win**. The iPhone Shortcut is only an **example** of a quick win (Eric), not a requirement.
 
 ## Two different needs
 
@@ -41,7 +41,7 @@ For the quick win the answer to the second is: **no link**. The wristband talks 
 | **R. Registered place** | The address or room typed in the registration | Fixed | Nothing | **The dodge.** Already the stage-demo choice (D6) |
 | **N. Native app with Bluetooth bridge** | An app holds a Bluetooth link to the wristband and forwards events and location | Phone GPS, also in the background | A native app, a GATT service on the wristband, app stores or TestFlight | The real answer for outdoors; **too large for the hackathon** |
 | **B. Android Chrome Web Bluetooth bridge** | A page connects to the wristband by Bluetooth | While the page is open | Android Chrome only | Not for iPhone |
-| ~~Virtual wristband in a phone browser~~ | The QR opens a page that acts as the wristband | Phone GPS | | **Not planned** (D8) |
+| **V. Virtual wristband in a phone browser (Flow A)** | `/pulseira` acts as the wristband; "Compartilhar localização" sends the phone position to `POST /api/persons/:id/location` | Phone GPS while the page is open | HTTPS (`28-test-on-a-phone.md`) | **Built** (D12, D19 to D26). The jury path; kept in memory only, 6 h at most |
 
 ## Recommendation *[Proposal]*
 
@@ -74,6 +74,14 @@ Networking: the iPhone must reach the server. On the same Wi-Fi this is the lapt
 - An optional shared secret in the `LOCATION_TOKEN` environment variable, sent as `Authorization: Bearer <token>`. **A demo-grade secret, not real authentication.**
 - The location is also pushed to dashboards over `/ws/dashboard`.
 - Verified with automated tests and with real HTTP calls (`curl`), **not** with an iPhone.
+
+## Location from the virtual wristband (Flow A)
+
+- On `/pulseira` the person taps "Compartilhar localização" and accepts the browser permission; "Parar de compartilhar" turns it off. Nothing is sent before that, and the caregiver's phone never sends location.
+- The page posts the reading to `POST /api/persons/:id/location` with `captured_at` set to the time of the reading.
+- The server keeps only the **latest** location per person, **in memory** (lost on restart), and uses it for an alert for at most **6 hours** (`PHONE_LOCATION_MAX_AGE_S` in `api/src/alerts/incident/location.ts`). Older, or none: the registered address; with no address either, the alert says "Local não informado". Never a room (Q4).
+- With `SEED_ADDRESS=0` the demo person has no address, so the phone location is the only source (D25).
+- The page keeps reporting only while it is open and the screen is on (iOS pauses `watchPosition` otherwise).
 
 ## Freshness and honesty
 

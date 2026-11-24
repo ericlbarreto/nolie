@@ -12,6 +12,10 @@
 
 If the first load gets HTTP 429 (quick tunnels cap in-flight requests), serve the built app instead: `cd web && ./node_modules/.bin/vite build && ./node_modules/.bin/vite preview --port 5173` (the preview proxies the same way; HMR is not needed on the phone). Set `VITE_API_URL=same-origin` before the build: it is baked into the bundle.
 
+## What `/pulseira` does on the phone
+
+With `VITE_API_URL` set, `/pulseira` is the real virtual wristband (Flow A, `docs/11` D19 to D26): "Começar" asks for motion, microphone and wake lock; it listens all the time; a fall comes from the phone sensor or "Simular queda". "Compartilhar localização" is optional. For a run where the place comes only from the phone, start the API with `SEED_ADDRESS=0` (the alert then shows the phone location or "Local não informado"). `/pulseira?dev=1` adds the test panel (needs `DEV_TOOLS` on in the API).
+
 ## Phone
 
 - Open it in Safari or Chrome, not inside WhatsApp or Instagram (in-app browsers block sensors and the microphone).
@@ -27,6 +31,18 @@ The tunnel address is reachable by anyone who has it.
 - Leave `LOCATION_TOKEN` unset, or set `VITE_LOCATION_TOKEN` to match.
 - Stop the tunnel after use.
 - Synthetic data only.
+
+## Flow B: a real wristband plus the phone as locator *[Proposal, not built, not tested]*
+
+The M5Stick has no GPS. When a real wristband is used, the elder's phone only reports its location, and a web page cannot do that in the background (`docs/23`). The path is an **iPhone Shortcut** that posts to `POST /api/persons/:id/location` (`docs/11` P10). The server joins the wristband and the phone by person.
+
+1. Open Shortcuts and create a Shortcut "Nolie localização".
+2. Add **Get Current Location**, then **Get Details of Locations** twice: **Latitude** and **Longitude**.
+3. Add **Get Contents of URL**: URL `https://<tunnel-address>/api/persons/person_seu_jose/location`, method **POST**, request body **JSON** with `lat` and `lng` (the server accepts numbers sent as text), header `Authorization: Bearer <token>` only if the API has `LOCATION_TOKEN` set (the demo token does not apply to this route; see "Security" above).
+4. Run it with one tap or add it to the Home Screen. For background reports, create an **Automation** (for example at a time of day or when arriving somewhere) that runs the Shortcut with "Ask Before Running" off.
+5. Allow Shortcuts to use the location when the phone asks.
+
+Check with `GET /api/persons/person_seu_jose/location`: it returns the position and `age_s`. An alert uses it for at most 6 hours; after that, the registered address, or "Local não informado". Steps vary by iOS version. Use only a team member's phone.
 
 ## Real-device check
 

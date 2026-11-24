@@ -1,10 +1,23 @@
 # 15. Demo runbook
 
-> Status: **[Proposal]**. Based on the stage scenario Eric described. Last updated: 2026-11-18.
+> Status: **[Proposal]**. Based on the stage scenario Eric described. Last updated: 2026-11-24.
 
 ## The scenario
 
 The presenter wears the wristband on stage and falls (simulated). The audience sees on the projector that Nolie detected it. **Location is not needed**: the dashboard shows a fixed place ("Auditorium") from the registration (`11-decisions.md`, D6).
+
+## The jury's path: the virtual wristband on a phone
+
+The jury has no real wristband (D12). They open the link on their phone and the phone is the wristband (Flow A, D19 to D26; setup in `28-test-on-a-phone.md`).
+
+1. Open `/pulseira` in Safari or Chrome (not inside WhatsApp or Instagram) and tap "Começar": motion, microphone and wake lock in one tap. Keep the screen on and the page open.
+2. Speak a message, for example "O remédio da pressão tá acabando": a recado and a tarefa appear on `/agente`. The phone is always listening; there is no button to talk.
+3. Optional: "Compartilhar localização". Without it, and without an address (`SEED_ADDRESS=0`), the alert says "Local não informado".
+4. Drop the phone on something soft, or tap "Simular queda". The screen asks "Você está bem?" with the countdown from the person's policy (20 s when missing).
+5. Answer "Estou bem" (the incident is cancelled), "Preciso de ajuda" (escalation), or do nothing: when the countdown ends the phone confirms the fall and escalation starts. The 30 s clip is recorded from the detection and plays on `/alerta/:id`.
+6. On a laptop, `/painel` shows the alert with the phone's last location ("Ver no mapa") or "Local não informado".
+
+Rehearsal: a fresh database name in `MONGODB_URI`, `DEMO_TOKEN` set, `DEV_TOOLS=1` only for the rehearsal (the "Limpar relatos" reset on `?dev=1`), the tunnel running. For the final link the API runs with `DEV_TOOLS=0`. Without `VITE_API_URL` the old local demo still works.
 
 ## Preparation checklist
 
@@ -34,6 +47,8 @@ The presenter wears the wristband on stage and falls (simulated). The audience s
 | The real fall is not detected | Press **button B** (simulate fall) on the wristband, or the **simulate fall** button on the dashboard |
 | Wi-Fi fails | The wristband alarm still sounds and shows on its own screen; switch to a **recorded video** of the full chain |
 | Server fails | Same recorded video; keep it on the laptop |
+| The phone loses the connection | The page resends events until acknowledged and resyncs the incident on return; if the sensor does not fire, use "Simular queda" |
+| The phone denies a permission | The screen says what is off and how to fix it (`26-features-and-frontend.md`); "Simular queda" works without the sensor |
 | The phone call fails | Show the dashboard alert only; say the call is next |
 | Wristband battery dies | Spare unit or the video |
 
