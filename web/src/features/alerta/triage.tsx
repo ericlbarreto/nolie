@@ -144,6 +144,9 @@ export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }
   );
 }
 
+const NO_AUDIO = "Sem áudio desta vez.";
+const RECORDING = "Gravando o áudio da pulseira. Chega em até 30 segundos.";
+
 /** "Triagem" card: question, clip, transcript and how the AI read it. */
 export function Triage({
   desktop,
@@ -152,6 +155,7 @@ export function Triage({
   reading,
   verdict = { label: "Sem resposta", urgent: true },
   clip,
+  pending = false,
 }: {
   desktop: boolean;
   seconds: number;
@@ -160,6 +164,8 @@ export function Triage({
   verdict?: { label: string; urgent: boolean };
   /** `undefined`: the demo's silent placeholder. `null`: the server has no clip. Otherwise the clip's audio URL. */
   clip?: { src: string } | null;
+  /** No clip yet, but the wristband may still be recording it. */
+  pending?: boolean;
 }) {
   return (
     <section className={`flex flex-col gap-4 rounded-lg bg-paper ${desktop ? "p-7" : "p-5"}`}>
@@ -179,7 +185,7 @@ export function Triage({
         A pulseira perguntou "Você está bem?"{clip === null ? "." : ` e gravou ${seconds} segundos.`}
       </p>
       {clip === null ? (
-        <p className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">Sem áudio desta vez.</p>
+        <p role="status" className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">{pending ? RECORDING : NO_AUDIO}</p>
       ) : (
         <TriagePlayer seconds={seconds} src={clip?.src} />
       )}
@@ -204,7 +210,7 @@ export function Triage({
 }
 
 /** The fall's audio on its own, for an incident that has a clip but no triage. */
-export function ClipCard({ desktop, seconds, clip }: { desktop: boolean; seconds: number; clip: { src: string } | null }) {
+export function ClipCard({ desktop, seconds, clip, pending = false }: { desktop: boolean; seconds: number; clip: { src: string } | null; pending?: boolean }) {
   return (
     <section className={`flex flex-col gap-4 rounded-lg bg-paper ${desktop ? "p-7" : "p-5"}`}>
       <h2
@@ -219,7 +225,7 @@ export function ClipCard({ desktop, seconds, clip }: { desktop: boolean; seconds
       {clip ? (
         <TriagePlayer seconds={seconds} src={clip.src} />
       ) : (
-        <p className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">Sem áudio desta vez.</p>
+        <p role="status" className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">{pending ? RECORDING : NO_AUDIO}</p>
       )}
     </section>
   );
