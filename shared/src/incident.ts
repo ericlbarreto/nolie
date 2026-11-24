@@ -75,7 +75,7 @@ export const incidentViewSchema = z.object({
   location: z
     .object({
       source: z.enum(["phone", "registered"]),
-      room: z.string().optional(),
+      address: z.string().optional(),
       lat: z.number().optional(),
       lng: z.number().optional(),
       accuracy_m: z.number().optional(),

@@ -2,6 +2,7 @@ import type { Config } from "../../../config.js";
 import { createSimulatedAdapters } from "../adapters/simulated.js";
 import type { AdapterRegistry } from "../types.js";
 import { createTwilioCallAdapter } from "./twilio-call.js";
+import { createTwilioWhatsAppAdapter } from "./twilio-whatsapp.js";
 import { createWhatsAppClient, type WhatsAppClient } from "./whatsapp-client.js";
 import { createWhatsAppMessageAdapter } from "./whatsapp-message.js";
 import type { WebhookOptions } from "../../../routes/webhooks.js";
@@ -28,8 +29,30 @@ export function buildProviders(config: Config): Providers {
       from: config.TWILIO_FROM,
       publicBaseUrl: config.PUBLIC_BASE_URL,
     });
-    webhooks.twilio = { authToken: config.TWILIO_AUTH_TOKEN, publicBaseUrl: config.PUBLIC_BASE_URL };
+    webhooks.twilio = {
+      authToken: config.TWILIO_AUTH_TOKEN,
+      publicBaseUrl: config.PUBLIC_BASE_URL,
+      allowUnsigned: config.TWILIO_ALLOW_UNSIGNED === "1",
+    };
     real.push("phone_call (Twilio)");
+  }
+
+  // WhatsApp through Twilio, unless the Meta Cloud API is set up too (it wins, below).
+  const twilioReady = config.TWILIO_ACCOUNT_SID && config.TWILIO_AUTH_TOKEN && config.PUBLIC_BASE_URL;
+  const metaReady = config.WHATSAPP_ACCESS_TOKEN && config.WHATSAPP_PHONE_NUMBER_ID;
+  if (twilioReady && config.TWILIO_WHATSAPP_FROM && !metaReady) {
+    adapters.whatsapp_message = createTwilioWhatsAppAdapter({
+      accountSid: config.TWILIO_ACCOUNT_SID!,
+      authToken: config.TWILIO_AUTH_TOKEN!,
+      from: config.TWILIO_WHATSAPP_FROM,
+      publicBaseUrl: config.PUBLIC_BASE_URL!,
+    });
+    webhooks.twilio = {
+      authToken: config.TWILIO_AUTH_TOKEN!,
+      publicBaseUrl: config.PUBLIC_BASE_URL!,
+      allowUnsigned: config.TWILIO_ALLOW_UNSIGNED === "1",
+    };
+    real.push("whatsapp_message (Twilio WhatsApp)");
   }
 
   if (config.WHATSAPP_ACCESS_TOKEN && config.WHATSAPP_PHONE_NUMBER_ID) {

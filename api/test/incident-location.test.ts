@@ -57,10 +57,10 @@ describe("the incident knows where it happened", () => {
     expect(view.json().location).toMatchObject({ source: "phone", age_s_at_open: 180 });
   });
 
-  it("falls back to the registered room when the phone never reported", async () => {
+  it("falls back to the registered address when the phone never reported", async () => {
     const app = await build();
     const incident = await fall(app);
-    expect(incident.location).toMatchObject({ source: "registered", room: "sala" });
+    expect(incident.location).toMatchObject({ source: "registered", address: "Rua das Flores, 120, Centro" });
   });
 
   it("gives the family the place in words, and the link only for written messages", async () => {

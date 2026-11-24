@@ -158,7 +158,7 @@ export function registerDashboardRoutes(
           status: i.status,
           resolution: i.resolution,
           title: incidentTitle(i),
-          room: i.location?.room,
+          address: i.location?.address,
         }));
       const body: DayTimeline = { date, items };
       return body;
