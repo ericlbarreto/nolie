@@ -28,8 +28,17 @@ function MicIcon() {
  * Paper "Toque para falar" circle, but not a button. A long press on it is a
  * hidden dev shortcut for "speech detected".
  */
-export function ProntaBody({ onDevSpeech, hint = "Conte um recado para a família, como uma consulta ou um remédio acabando." }: { onDevSpeech?: () => void; hint?: string }) {
-  const reduce = useReducedMotion();
+export function ProntaBody({
+  onDevSpeech,
+  hint = "Conte um recado para a família, como uma consulta ou um remédio acabando.",
+  deaf = false,
+}: {
+  onDevSpeech?: () => void;
+  hint?: string;
+  /** The microphone is off or blocked: the circle stops pulsing and stops claiming it listens. */
+  deaf?: boolean;
+}) {
+  const reduce = useReducedMotion() || deaf;
   const timer = useRef<number | undefined>(undefined);
   const startPress = () => {
     if (onDevSpeech) timer.current = window.setTimeout(onDevSpeech, 700);
@@ -42,7 +51,7 @@ export function ProntaBody({ onDevSpeech, hint = "Conte um recado para a famíli
       <div
         className="relative size-60 shrink-0 select-none"
         role="status"
-        aria-label="A pulseira está ouvindo"
+        aria-label={deaf ? "O microfone está desligado" : "A pulseira está ouvindo"}
         onPointerDown={startPress}
         onPointerUp={endPress}
         onPointerLeave={endPress}
@@ -73,9 +82,9 @@ export function ProntaBody({ onDevSpeech, hint = "Conte um recado para a famíli
         >
           <MicIcon />
           <div className="text-center text-[24px] leading-[28px] font-semibold text-[#4A2C82]">
-            Estou
+            {deaf ? "Microfone" : "Estou"}
             <br />
-            ouvindo
+            {deaf ? "desligado" : "ouvindo"}
           </div>
         </motion.div>
       </div>
