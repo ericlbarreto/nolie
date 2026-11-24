@@ -125,6 +125,11 @@ ${c.upcoming.map((u) => `<compromisso quando="${esc(u.label)}">${esc(u.title)}</
 
 /** A model answer that gives a dose, tells him what to take, or names a cause or a diagnosis is not sent: the rules answer replaces it. */
 const ADVICE = /\d+\s?(mg|ml|comprimid|gotas)|\btome\b|\btomar\b|aumente a dose|diagn[óo]stico|voc[êe] tem\b|[ée] sinal de/i;
+/** "Losartana 50 mg" as written in the family's own records (a task title, a quote): repeating it is not advice. */
+const DOSE = /\p{L}+\s+\d+(?:[.,]\d+)?\s?(?:mg|ml)\b/giu;
+const recordedDoses = (ctx: AgentContext) => new Set([...ctx.openTasks.map((t) => t.title), ...ctx.messages.map((m) => m.quote)].flatMap((t) => t.match(DOSE) ?? []).map((d) => d.toLowerCase()));
+/** True when a paragraph gives advice, once the doses already in the records are taken out. */
+const givesAdvice = (p: string, known: Set<string>) => ADVICE.test(p.replace(DOSE, (d) => (known.has(d.toLowerCase()) ? "" : d)));
 
 /** Claude (Messages API). A timeout, an error or an empty reply falls back to the rules answer, so a question always gets an answer. */
 export function claudeAnswerer(o: { apiKey: string; model: string; timeoutMs?: number; fetchImpl?: typeof fetch }): Answerer {
@@ -145,7 +150,8 @@ export function claudeAnswerer(o: { apiKey: string; model: string; timeoutMs?: n
       const text = data.content?.filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n") ?? "";
       const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).slice(0, 3);
       if (!paragraphs.length) throw new Error("llm_empty");
-      if (paragraphs.some((p) => ADVICE.test(p))) throw new Error("llm_advice");
+      const known = recordedDoses(ctx);
+      if (paragraphs.some((p) => givesAdvice(p, known))) throw new Error("llm_advice");
       return paragraphs;
     } catch {
       return rulesAnswerer(question, ctx);
