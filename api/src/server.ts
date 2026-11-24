@@ -13,7 +13,7 @@ await seedDemoData(repo, {
   maria: config.DEMO_PHONE_MARIA,
   pedro: config.DEMO_PHONE_PEDRO,
   ana: config.DEMO_PHONE_ANA,
-});
+}, { address: config.SEED_ADDRESS === "1" });
 const providers = buildProviders(config);
 const notifier = providers.whatsapp
   ? new Notifier({
@@ -40,7 +40,7 @@ const app = await buildApp({
   notifier,
   internalToken: config.INTERNAL_TOKEN,
   voice: voiceDb
-    ? { config: config.voice, db: voiceDb, demoPersonId: DEMO_PERSON_ID, startWorker: true, log: (m) => console.log(m) }
+    ? { config: config.voice, db: voiceDb, demoPersonId: DEMO_PERSON_ID, seedAddress: config.SEED_ADDRESS === "1", startWorker: true, log: (m) => console.log(m) }
     : undefined,
 });
 app.log.info(`storage: ${kind}`);

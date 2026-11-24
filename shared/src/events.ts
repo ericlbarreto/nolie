@@ -58,7 +58,8 @@ export const deviceEventSchema = z.discriminatedUnion("type", [
   }),
   deviceBase.extend({
     type: z.literal("heartbeat"),
-    battery: z.number().int().min(0).max(100),
+    /** Optional: a phone standing in for the wristband has no battery to report. */
+    battery: z.number().int().min(0).max(100).optional(),
     wifi_rssi: z.number().int().optional(),
   }),
 ]);

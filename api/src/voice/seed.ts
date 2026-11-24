@@ -1,3 +1,4 @@
+import { DEMO_ADDRESS } from "../db/seed.js";
 import type { Store } from "./store.js";
 
 /**
@@ -5,11 +6,15 @@ import type { Store } from "./store.js";
  * medications (so "o remédio da pressão" resolves) and the address used to look for nearby pharmacies.
  * Fictional address. Safe to run on every start: it only fills what is missing.
  */
-export async function seedVoiceDemo(store: Store, personId: string): Promise<void> {
+export async function seedVoiceDemo(store: Store, personId: string, opts: { address?: boolean } = {}): Promise<void> {
   if ((await store.medsOf(personId)).length === 0) {
     await store.insertMed({ id: `md_pressao_${personId}`, elder_id: personId, alias: "o da pressão", name: "Losartana", dose: "50 mg", stock_status: "ok" });
     await store.insertMed({ id: `md_diabetes_${personId}`, elder_id: personId, alias: "o da diabetes", name: "Metformina", dose: "850 mg", stock_status: "ok" });
   }
   const elder = await store.getElder(personId);
-  if (elder && !elder.address) await store.updateElder(personId, { address: "Rua das Acácias, 120", city: "São Paulo" });
+  // The person's address comes from the incident seed (the same demo address); only the city is the module's own.
+  // A real address (not the demo one) is never touched.
+  if (opts.address !== false && elder && !elder.city && (!elder.address || elder.address === DEMO_ADDRESS.address)) {
+    await store.updateElder(personId, { address: DEMO_ADDRESS.address, city: DEMO_ADDRESS.city });
+  }
 }

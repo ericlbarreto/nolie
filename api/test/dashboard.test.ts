@@ -79,6 +79,13 @@ describe("overview", () => {
     expect((await overview()).json().device.online).toBe(false);
   });
 
+  it("a heartbeat without battery updates last_seen_at and keeps the battery", async () => {
+    await app.incidents.handleDeviceEvent({ type: "heartbeat", device_id: DEMO_DEVICE_ID, id: "b1-1", battery: 77 });
+    nowMs += 60 * 1000;
+    await app.incidents.handleDeviceEvent({ type: "heartbeat", device_id: DEMO_DEVICE_ID, id: "b1-2" });
+    expect((await overview()).json().device).toMatchObject({ online: true, battery: 77 });
+  });
+
   it("includes the active incident", async () => {
     await fall("b1", "confirm");
     const body = (await overview()).json();

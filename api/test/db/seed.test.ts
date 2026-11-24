@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryRepository } from "../../src/db/memory.js";
-import { DEMO_CAREGIVERS, DEMO_DEVICE_ID, DEMO_PERSON_ID, seedDemoData } from "../../src/db/seed.js";
+import { DEMO_ADDRESS, DEMO_CAREGIVERS, DEMO_DEVICE_ID, DEMO_PERSON_ID, seedDemoData } from "../../src/db/seed.js";
 
 describe("seedDemoData", () => {
   it("creates Seu José, his wristband, three caregivers and the policy of the UI", async () => {
@@ -85,5 +85,30 @@ describe("seedDemoData on a database that already has data", () => {
     await seedDemoData(repo, { maria: "+5511988887777" });
     expect((await repo.getCaregiver(DEMO_CAREGIVERS.maria))?.phone).toBe("+5511988887777");
     expect((await repo.getCaregiver(DEMO_CAREGIVERS.pedro))?.phone).toBe("+55 00 00000-0002");
+  });
+});
+
+describe("seedDemoData address option", () => {
+  it("writes the shared demo address by default", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoData(repo);
+    expect((await repo.getPerson(DEMO_PERSON_ID))?.address).toBe(DEMO_ADDRESS.address);
+    expect(DEMO_ADDRESS).toEqual({ address: "Rua das Flores, 120, Centro", city: "São Paulo" });
+  });
+
+  it("writes no address with { address: false } on an empty database", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoData(repo, {}, { address: false });
+    expect((await repo.getPerson(DEMO_PERSON_ID))?.address).toBeUndefined();
+  });
+
+  it("keeps an address that already exists", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoData(repo);
+    const person = (await repo.getPerson(DEMO_PERSON_ID))!;
+    await repo.upsertPerson({ ...person, address: "Rua Real, 1" });
+    await seedDemoData(repo, {}, { address: false });
+    await seedDemoData(repo);
+    expect((await repo.getPerson(DEMO_PERSON_ID))?.address).toBe("Rua Real, 1");
   });
 });

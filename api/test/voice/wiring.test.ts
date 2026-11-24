@@ -4,8 +4,10 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import WebSocket from "ws";
 import { buildApp } from "../../src/app.js";
 import { loadConfig } from "../../src/config.js";
-import { DEMO_CAREGIVERS, DEMO_PERSON_ID, seedDemoData } from "../../src/db/seed.js";
+import { DEMO_ADDRESS, DEMO_CAREGIVERS, DEMO_PERSON_ID, seedDemoData } from "../../src/db/seed.js";
 import { InMemoryRepository } from "../../src/db/memory.js";
+import { Store } from "../../src/voice/store.js";
+import { seedVoiceDemo } from "../../src/voice/seed.js";
 import { runDueActions } from "../../src/voice/engine.js";
 import type { GoogleCalendar } from "../../src/voice/google.js";
 import { demoPharmacies, demoPrices, type Notifier } from "../../src/voice/providers.js";
@@ -346,5 +348,26 @@ suite("o modulo dentro da API do Nolie", () => {
     expect((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/messages` })).statusCode).toBe(404);
     expect((await app.inject({ method: "GET", url: "/health" })).json()).toEqual({ status: "ok" });
     await app.close();
+  });
+});
+
+suite("seed da voz: endereço de demonstração", () => {
+  const freshStore = async () => Store.fromDb((await (async () => { await mongoose.disconnect(); await mongoose.connect(mongod!.getUri(`s_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true }); return mongoose.connection.db!; })()));
+
+  it("usa o mesmo endereço do seed principal", async () => {
+    const store = await freshStore();
+    await store.updateElder(PERSON, { name: "Seu José" });
+    await seedVoiceDemo(store, PERSON);
+    expect(await store.getElder(PERSON)).toMatchObject({ address: DEMO_ADDRESS.address, city: DEMO_ADDRESS.city });
+  });
+
+  it("sem endereço com { address: false } e mantém um existente", async () => {
+    const store = await freshStore();
+    await store.updateElder(PERSON, { name: "Seu José" });
+    await seedVoiceDemo(store, PERSON, { address: false });
+    expect((await store.getElder(PERSON))?.address ?? null).toBeNull();
+    await store.updateElder(PERSON, { address: "Rua Real, 1", city: "Recife" });
+    await seedVoiceDemo(store, PERSON);
+    expect(await store.getElder(PERSON)).toMatchObject({ address: "Rua Real, 1", city: "Recife" });
   });
 });

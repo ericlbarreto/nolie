@@ -10,6 +10,14 @@ export const DEMO_CAREGIVERS = {
   ana: "cg_ana",
 } as const;
 
+/** Fictional home address shared by both seeds (the incident side and the listening module). */
+export const DEMO_ADDRESS = { address: "Rua das Flores, 120, Centro", city: "São Paulo" } as const;
+
+export interface SeedOptions {
+  /** false = do not write the demo address (default true). An existing address is always kept. */
+  address?: boolean;
+}
+
 /** Not a secret: the demo device token is only a placeholder until real device authentication exists. */
 export const DEMO_DEVICE_TOKEN = "wristband-001-demo-token";
 
@@ -31,6 +39,7 @@ function fillMissing<T extends object>(seed: T, stored: T | undefined): T {
 export async function seedDemoData(
   repo: Repository,
   phones: Partial<Record<keyof typeof DEMO_CAREGIVERS, string>> = {},
+  opts: SeedOptions = {},
 ): Promise<void> {
   await repo.upsertPerson(fillMissing({
     person_id: DEMO_PERSON_ID,
@@ -38,7 +47,7 @@ export async function seedDemoData(
     age: 78,
     phone: "+55 00 00000-0000",
     // Demo data: change it in the database to the real home address.
-    address: "Rua das Flores, 120, Centro",
+    ...(opts.address === false ? {} : { address: DEMO_ADDRESS.address }),
     rooms: ["sala", "cozinha", "quarto", "banheiro"],
   }, await repo.getPerson(DEMO_PERSON_ID)));
 

@@ -23,3 +23,11 @@ describe("empty optional variables", () => {
     expect(loadConfig({ LOCATION_TOKEN: "location-secret" }).LOCATION_TOKEN).toBe("location-secret");
   });
 });
+
+describe("SEED_ADDRESS", () => {
+  it("defaults to 1 and accepts 0", () => {
+    expect(loadConfig({}).SEED_ADDRESS).toBe("1");
+    expect(loadConfig({ SEED_ADDRESS: "0" }).SEED_ADDRESS).toBe("0");
+    expect(() => loadConfig({ SEED_ADDRESS: "x" })).toThrow();
+  });
+});
