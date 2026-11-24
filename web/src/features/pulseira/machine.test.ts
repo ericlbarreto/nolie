@@ -8,6 +8,7 @@ import {
   isInAppBrowser,
   micDeniedText,
   pickIncident,
+  resyncIncident,
   pulseiraReducer,
   statusLabel,
   type FallInfo,
@@ -178,5 +179,20 @@ describe("page helpers", () => {
     expect(ajudaView(undefined, 0, 9_000)).toBe("sending");
     expect(ajudaView(undefined, 0, 10_000)).toBe("waiting");
     expect(ajudaView(inc({}), 0, 60_000)).toBe("steps");
+  });
+
+  it("resyncIncident: a fetched incident goes through pickIncident and a closed one ends the fall", () => {
+    const tracked = inc({});
+    // Resolved while the socket was down: the fetch brings the final state and the wristband leaves "ajuda".
+    expect(resyncIncident(tracked, inc({ status: "resolved" }), "wristband-001")).toEqual({ incident: inc({ status: "resolved" }), action: { type: "fall_dismissed" } });
+    // Still escalating: keep waiting.
+    expect(resyncIncident(tracked, inc({ status: "acknowledged" }), "wristband-001")).toEqual({ incident: inc({ status: "acknowledged" }) });
+    // The tracked incident no longer exists (404, reset): the fall is over.
+    expect(resyncIncident(tracked, "gone", "wristband-001")).toEqual({ incident: tracked, action: { type: "fall_dismissed" } });
+    // Nothing tracked yet: the open incident of the overview is adopted, a closed or foreign one is not.
+    expect(resyncIncident(undefined, inc({}), "wristband-001")).toEqual({ incident: inc({}) });
+    expect(resyncIncident(undefined, inc({ status: "resolved" }), "wristband-001")).toEqual({ incident: undefined });
+    expect(resyncIncident(undefined, "gone", "wristband-001")).toEqual({ incident: undefined });
+    expect(resyncIncident(tracked, inc({ id: "inc_9", status: "resolved" }), "wristband-001")).toEqual({ incident: tracked });
   });
 });

@@ -108,9 +108,10 @@ export const apiDeleteCoded = <T,>(path: string) => codedCall<T>("DELETE", path)
 
 /**
  * Listens to `/ws/dashboard` and passes every event to `onMessage` (the Painel reads `incident_updated`,
- * `device_status` and `voice_updated`). Same reconnect as `connectLive`. Returns a function that closes it.
+ * `device_status` and `voice_updated`). Same reconnect as `connectLive`; `onOpen` runs on every (re)open, since
+ * the socket sends no snapshot. Returns a function that closes it.
  */
-export function connectDashboard(onMessage: (event: { type?: string } & Record<string, unknown>) => void): () => void {
+export function connectDashboard(onMessage: (event: { type?: string } & Record<string, unknown>) => void, onOpen?: () => void): () => void {
   if (!API_URL) return () => {};
   let ws: WebSocket | undefined;
   let closed = false;
@@ -119,7 +120,7 @@ export function connectDashboard(onMessage: (event: { type?: string } & Record<s
   const open = () => {
     if (closed) return;
     ws = new WebSocket(wsUrl("/ws/dashboard"));
-    ws.onopen = () => { wait = 1000; };
+    ws.onopen = () => { wait = 1000; onOpen?.(); };
     ws.onmessage = (e) => {
       try {
         const m = JSON.parse(String(e.data)) as { event?: { type?: string } & Record<string, unknown> };

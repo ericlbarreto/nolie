@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import type { IncidentView, ServerCommand } from "@nolie/shared";
+import type { IncidentView, Overview, ServerCommand } from "@nolie/shared";
 import { easeOutSoft } from "../components/motion";
 import { demoActions } from "../lib/demo-store";
-import { API_URL, DEVICE_ID, PERSON_ID, apiGet, connectDashboard, wsUrl } from "../lib/api";
+import { API_URL, ApiError, DEVICE_ID, PERSON_ID, apiGet, connectDashboard, wsUrl } from "../lib/api";
 import { isFinal } from "../features/painel/map";
 import {
   CHECK_WAIT_MS,
@@ -17,6 +17,7 @@ import {
   micDeniedText,
   pickIncident,
   pulseiraReducer,
+  resyncIncident,
   statusLabel,
   type ConnStatus,
   type PulseiraAction,
@@ -230,6 +231,8 @@ type Mic = { stream: MediaStream; ctx: AudioContext };
 type Policy = { triage_wait_s?: number; steps?: { caregiver_id: string; caregiver_name?: string }[] };
 
 const HIDDEN_NOTICE_MS = 8000;
+/** While help is on the way, the incident is re-read this often in case a push was missed. */
+const AJUDA_POLL_MS = 20_000;
 const isFallKind = (k: PulseiraState["kind"]) => k === "verifying" || k === "possivel_queda" || k === "ajuda_acionada";
 
 async function keepScreenOn(): Promise<void> {
@@ -324,6 +327,30 @@ function LivePulseira() {
     [perform],
   );
 
+  // The incident followed for this fall, mirrored for the resync (which runs outside renders).
+  const incidentRef = useRef<IncidentView>(undefined);
+  incidentRef.current = incident;
+
+  /** Re-reads the incident from the server: a push lost while the socket was down must not keep the page in a fall. */
+  const resync = useCallback(async () => {
+    if (!isFallKind(machine.current.kind)) return;
+    const id = incidentRef.current?.id;
+    let fetched: IncidentView | "gone" | undefined;
+    try {
+      fetched = id
+        ? await apiGet<IncidentView>(`/api/incidents/${id}`)
+        : ((await apiGet<Overview>(`/api/persons/${PERSON_ID}/overview`)).active_incident ?? undefined);
+    } catch (e) {
+      if (id && e instanceof ApiError && e.status === 404) fetched = "gone";
+      else return; // offline: try again on the next trigger
+    }
+    if (fetched === undefined || !isFallKind(machine.current.kind) || incidentRef.current?.id !== id) return;
+    const r = resyncIncident(incidentRef.current, fetched, DEVICE_ID);
+    incidentRef.current = r.incident;
+    setIncident(r.incident);
+    if (r.action) dispatch(r.action);
+  }, [dispatch]);
+
   const onSensor = useCallback(
     (o: FallOutput) => {
       if (o.kind === "detected") {
@@ -371,14 +398,14 @@ function LivePulseira() {
       if (ev.type !== "incident_updated" || !isFallKind(machine.current.kind)) return;
       const inc = (ev as { incident?: IncidentView }).incident;
       if (inc) setIncident((prev) => pickIncident(prev, inc, DEVICE_ID));
-    });
+    }, () => void resync());
     return () => {
       alive = false;
       stop();
       client.close();
       device.current = undefined;
     };
-  }, [onCommand]);
+  }, [onCommand, resync]);
 
   // A caregiver closed the incident: the wristband goes back to listening.
   useEffect(() => {
@@ -397,9 +424,13 @@ function LivePulseira() {
     }
     if (state.kind === "ajuda_acionada") {
       const id = window.setTimeout(() => setTick((t) => t + 1), Math.max(0, state.at + 10_000 - Date.now()) + 50);
-      return () => window.clearTimeout(id);
+      const poll = window.setInterval(() => void resync(), AJUDA_POLL_MS);
+      return () => {
+        window.clearTimeout(id);
+        window.clearInterval(poll);
+      };
     }
-  }, [state, dispatch]);
+  }, [state, dispatch, resync]);
 
   const fallKey = state.kind === "possivel_queda" ? state.startedAt : null;
   useEffect(() => {
@@ -422,6 +453,7 @@ function LivePulseira() {
       device.current?.reconnectNow();
       void live.current.mic?.ctx.resume().catch(() => {});
       dispatch({ type: "timeout", now: Date.now() });
+      void resync();
       if (started) {
         setHiddenNotice(true);
         window.clearTimeout(timer);
@@ -433,7 +465,7 @@ function LivePulseira() {
       document.removeEventListener("visibilitychange", onVisibility);
       window.clearTimeout(timer);
     };
-  }, [started, dispatch]);
+  }, [started, dispatch, resync]);
 
   /** One tap: motion first (iOS needs requestPermission as the first call), then the mic, then the wake lock. */
   const begin = () => {

@@ -157,6 +157,21 @@ export function pickIncident(prev: IncidentView | undefined, inc: IncidentView, 
   return isFinal(inc.status) ? undefined : inc;
 }
 
+/**
+ * Resync after the dashboard socket was down (reconnect, page back to the front, slow poll): the incident fetched
+ * from the server (`GET /api/incidents/:id`, or the overview's open one when none is tracked yet) goes through
+ * `pickIncident`; if the tracked one closed meanwhile, or no longer exists ("gone"), the fall is over.
+ */
+export function resyncIncident(
+  prev: IncidentView | undefined,
+  fetched: IncidentView | "gone",
+  deviceId: string,
+): { incident: IncidentView | undefined; action?: PulseiraAction } {
+  if (fetched === "gone") return prev ? { incident: prev, action: { type: "fall_dismissed" } } : { incident: undefined };
+  const incident = pickIncident(prev, fetched, deviceId);
+  return incident && isFinal(incident.status) ? { incident, action: { type: "fall_dismissed" } } : { incident };
+}
+
 /** "Ajuda acionada": the real steps once the server sent them, a waiting line after 10 s without. */
 export function ajudaView(incident: IncidentView | undefined, enteredAt: number, now: number): "steps" | "waiting" | "sending" {
   if (incident) return "steps";
