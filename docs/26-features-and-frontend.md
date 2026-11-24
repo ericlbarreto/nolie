@@ -1,6 +1,6 @@
 # 26. Features and front end
 
-> Status: **[Decision]** by Robério for the screens and the front-end stack; items marked **[Open]** still need the team. Source: the Claude document "Nolie — features e frontend", brought into the repo on 2026-11-21 and updated with the decisions of that day (`11-decisions.md`, D12 to D16). Last updated: 2026-11-21. Owner: Robério (`web/`).
+> Status: **[Decision]** by Robério for the screens and the front-end stack; items marked **[Open]** still need the team. Source: the Claude document "Nolie — features e frontend", brought into the repo on 2026-11-21 and updated with the decisions of that day (`11-decisions.md`, D12 to D16). Last updated: 2026-11-24. Owner: Robério (`web/`).
 > Product overview and hackathon rules: [`25-product-and-hackathon.md`](25-product-and-hackathon.md). Server as built: [`09-architecture-and-data.md`](09-architecture-and-data.md). Screen-to-endpoint map: [`20-ui-to-api-map.md`](20-ui-to-api-map.md).
 
 ## Features
@@ -74,7 +74,7 @@ Goal: the juror's phone becomes the wristband, with the same display, large and 
 |---|---|
 | Permissions | A short explanation and the "Começar" button (motion sensor, microphone and wake lock in the same tap) |
 | In-app browser | "Abra este link no Safari ou no Chrome.", with a copy-link button |
-| Ready | Time and date, "A pulseira está ouvindo", "Simular queda", the location card ("Compartilhar localização" / "Parar de compartilhar") and "conectado ao painel". **No battery** (D22) |
+| Ready | Time and date, "A pulseira está ouvindo", "Simular queda", the location card ("Compartilhar localização" / "Parar de compartilhar") and "Conectada ao painel". **No battery** (D22) |
 | Hearing speech | A sound wave while the person talks; it stops by itself after a pause |
 | Noted | What the agent understood, for example "Anotei: consulta qui 15h" |
 | Possible fall | "Você está bem?", a countdown of `triage_wait_s` (20 s when the policy has none, D20) and a huge "Estou bem" button, plus "Preciso de ajuda". When the countdown ends the device sends `fall_confirmed` (D19) |

@@ -1,10 +1,10 @@
 # 23. Phone connection (location and wristband link)
 
-> Status: **[Proposal]** based on web research on 2026-11-18, **revised the same day** after the team decided to use the **real wristband** and not a phone browser acting as the wristband. Most sources are developer forums, vendor pages and mailing lists, **not Apple or W3C primary documentation**; verify on a real iPhone before building on any of it. Last updated: 2026-11-18.
+> Status: **[Proposal]** based on web research on 2026-11-18, **revised the same day** after the team decided to use the **real wristband** and not a phone browser acting as the wristband. Most sources are developer forums, vendor pages and mailing lists, **not Apple or W3C primary documentation**; verify on a real iPhone before building on any of it. Last updated: 2026-11-24.
 
 ## Decision that shapes this document
 
-**Update 2026-11-24 (D12, D19 to D26): the jury tests with a virtual wristband in the phone browser, and it is built.** `/pulseira` with the API on is the wristband and the locator in one device (Flow A, `26-features-and-frontend.md`); the real wristband is for the video and the final, with the phone as locator only (Flow B, proposal P10, not built). The text below predates that decision and describes the real wristband (Flow B). **The demo uses the real wristband** (`11-decisions.md`, D8). Location is **nice to have**; the stage demo can work without it (D6). If we want it, we want a **quick win**. The iPhone Shortcut is only an **example** of a quick win (Eric), not a requirement.
+**Update 2026-11-24 (D12, D19 to D26): the jury tests with a virtual wristband in the phone browser, and it is built.** `/pulseira` with the API on is the wristband and the locator in one device (Flow A, `26-features-and-frontend.md`); the real wristband is for the video and the final, with the phone as locator only (Flow B, proposal P10, not built). The text below predates that decision and describes the real wristband (Flow B). The real wristband is for the video and the final (D8, superseded in part by D12); the virtual wristband (Flow A) is the phone test path. Location is **nice to have**; the stage demo can work without it (D6). If we want it, we want a **quick win**. The iPhone Shortcut is only an **example** of a quick win (Eric), not a requirement.
 
 ## Two different needs
 

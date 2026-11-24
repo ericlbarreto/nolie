@@ -1,6 +1,6 @@
 # 15. Demo runbook
 
-> Status: **[Proposal]**. Based on the stage scenario Eric described. Last updated: 2026-11-18.
+> Status: **[Proposal]**. Based on the stage scenario Eric described. Last updated: 2026-11-24.
 
 ## The scenario
 
