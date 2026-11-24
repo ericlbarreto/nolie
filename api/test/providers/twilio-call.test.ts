@@ -36,10 +36,15 @@ describe("Twilio call adapter", () => {
     const body = new URLSearchParams(calls[0]!.init.body as URLSearchParams);
     expect(body.get("To")).toBe("+5511912345678");
     expect(body.get("From")).toBe("+15005550006");
-    expect(body.get("Twiml")).toContain("Seu José pode ter caído, na sala");
-    expect(body.get("Twiml")).toContain("https://nolie.example/api/webhooks/twilio/voice/gather?incident=inc-1&amp;order=2");
+    expect(body.get("Twiml")).toBeNull(); // trial accounts refuse inline TwiML: Twilio fetches the script instead
+    const url = new URL(body.get("Url")!);
+    expect(url.origin + url.pathname).toBe("https://nolie.example/api/webhooks/twilio/voice/twiml");
+    expect(url.searchParams.get("incident")).toBe("inc-1");
+    expect(url.searchParams.get("order")).toBe("2");
+    expect(url.searchParams.get("name")).toBe("Seu José");
+    expect(url.searchParams.get("loc")).toBe("na sala");
+    for (const refused of ["Method", "StatusCallbackMethod", "StatusCallbackEvent"]) expect(body.has(refused)).toBe(false); // trial
     expect(body.get("StatusCallback")).toBe("https://nolie.example/api/webhooks/twilio/voice/status?incident=inc-1&order=2");
-    expect(body.getAll("StatusCallbackEvent")).toEqual(["answered", "completed"]);
   });
 
   it("fails with a readable detail when Twilio refuses", async () => {

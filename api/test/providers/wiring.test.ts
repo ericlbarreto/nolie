@@ -19,7 +19,7 @@ describe("buildProviders", () => {
       loadConfig({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t", TWILIO_FROM: "+15005550006", PUBLIC_BASE_URL: "https://x.example" }),
     );
     expect(full.real).toEqual(["phone_call (Twilio)"]);
-    expect(full.webhooks.twilio).toEqual({ authToken: "t", publicBaseUrl: "https://x.example" });
+    expect(full.webhooks.twilio).toEqual({ authToken: "t", publicBaseUrl: "https://x.example", allowUnsigned: false });
   });
 
   it("turns on WhatsApp with a token and a phone number id, and the webhook only with the app secret", () => {
@@ -31,6 +31,19 @@ describe("buildProviders", () => {
       loadConfig({ WHATSAPP_ACCESS_TOKEN: "T", WHATSAPP_PHONE_NUMBER_ID: "1055", WHATSAPP_APP_SECRET: "s", WHATSAPP_VERIFY_TOKEN: "verify-123" }),
     );
     expect(full.webhooks.whatsapp).toEqual({ appSecret: "s", verifyToken: "verify-123" });
+  });
+
+  it("uses Twilio for WhatsApp when the Twilio sender is set, and Meta wins when both are set", () => {
+    const base = { TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t", TWILIO_FROM: "+15005550006", PUBLIC_BASE_URL: "https://x.example" };
+    const twilio = buildProviders(loadConfig({ ...base, TWILIO_WHATSAPP_FROM: "+14155238886" }));
+    expect(twilio.real).toEqual(["phone_call (Twilio)", "whatsapp_message (Twilio WhatsApp)"]);
+    expect(twilio.whatsapp).toBeUndefined();
+    const both = buildProviders(
+      loadConfig({ ...base, TWILIO_WHATSAPP_FROM: "+14155238886", WHATSAPP_ACCESS_TOKEN: "T", WHATSAPP_PHONE_NUMBER_ID: "1055" }),
+    );
+    expect(both.real).toEqual(["phone_call (Twilio)", "whatsapp_message (WhatsApp Cloud API)"]);
+    const noBase = buildProviders(loadConfig({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t", TWILIO_WHATSAPP_FROM: "+14155238886" }));
+    expect(noBase.real).toEqual([]);
   });
 
   it("treats empty settings as not set", () => {

@@ -1,10 +1,16 @@
 import type { FastifyInstance } from "fastify";
 import type { EscalationConductor } from "../alerts/escalation/conductor.js";
 import { verifyMeta, verifyTwilio } from "../alerts/escalation/providers/signatures.js";
+import { buildCallTwiml } from "../alerts/escalation/providers/twilio-call.js";
 import type { IncidentService } from "../alerts/incident/service.js";
 
 export interface WebhookOptions {
-  twilio?: { authToken: string; publicBaseUrl: string };
+  twilio?: {
+    authToken: string;
+    publicBaseUrl: string;
+    /** Accept requests that carry NO signature (the trial proxy sends none). A wrong signature is still refused. */
+    allowUnsigned?: boolean;
+  };
   whatsapp?: { appSecret: string; verifyToken: string };
 }
 
@@ -39,9 +45,26 @@ export function registerWebhookRoutes(
       const checked = (request: { url: string; body: unknown; headers: Record<string, unknown> }): Record<string, string> | undefined => {
         const params = (request.body ?? {}) as Record<string, string>;
         const header = request.headers["x-twilio-signature"];
+        if (header === undefined && twilio.allowUnsigned) return params;
         const url = `${twilio.publicBaseUrl.replace(/\/$/, "")}${request.url}`;
         return verifyTwilio(twilio.authToken, url, params, typeof header === "string" ? header : undefined) ? params : undefined;
       };
+
+      // What the caregiver hears: Twilio fetches the script when the call is answered.
+      scope.post<{ Querystring: { incident?: string; order?: string; name?: string; loc?: string } }>(
+        "/api/webhooks/twilio/voice/twiml",
+        async (request, reply) => {
+          if (!checked(request)) return reply.code(403).send({ error: "invalid signature" });
+          const { incident = "", order = "", name = "a pessoa cuidada", loc = "" } = request.query;
+          const base = twilio.publicBaseUrl.replace(/\/$/, "");
+          reply.type("text/xml");
+          return `<?xml version="1.0" encoding="UTF-8"?>${buildCallTwiml({
+            personName: name,
+            locationText: loc || "em local não informado",
+            gatherUrl: `${base}/api/webhooks/twilio/voice/gather?incident=${encodeURIComponent(incident)}&order=${encodeURIComponent(order)}`,
+          })}`;
+        },
+      );
 
       // The caregiver pressed a key during the call.
       scope.post<{ Querystring: { incident?: string; order?: string } }>(
@@ -71,6 +94,25 @@ export function registerWebhookRoutes(
           if (status === "in-progress") await conductor.applyDelivery(id, order, "delivered", "Ligação atendida");
           else if (status === "busy" || status === "no-answer" || status === "failed" || status === "canceled") {
             await conductor.applyDelivery(id, order, "failed", `Ligação não completada (${status})`);
+          }
+          return reply.code(204).send();
+        },
+      );
+
+      // WhatsApp message progress (Twilio): delivered, read or not delivered.
+      scope.post<{ Querystring: { incident?: string; order?: string } }>(
+        "/api/webhooks/twilio/whatsapp/status",
+        async (request, reply) => {
+          const params = checked(request);
+          if (!params) return reply.code(403).send({ error: "invalid signature" });
+          const id = request.query.incident ?? "";
+          const order = Number(request.query.order);
+          const status = params.MessageStatus;
+          if (status === "delivered") await conductor.applyDelivery(id, order, "delivered");
+          else if (status === "read") await conductor.applyDelivery(id, order, "read");
+          else if (status === "failed" || status === "undelivered") {
+            const code = params.ErrorCode ? ` (erro ${params.ErrorCode})` : "";
+            await conductor.applyDelivery(id, order, "failed", `WhatsApp não entregue${code}`);
           }
           return reply.code(204).send();
         },

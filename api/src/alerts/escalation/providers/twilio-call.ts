@@ -46,16 +46,13 @@ export function createTwilioCallAdapter(config: TwilioCallConfig): ChannelAdapte
       const body = new URLSearchParams({
         To: to,
         From: config.from,
-        Twiml: buildCallTwiml({
-          personName: context.person.display_name,
-          locationText: context.locationText,
-          gatherUrl: `${base}/api/webhooks/twilio/voice/gather?${query}`,
-        }),
+        // Trial accounts refuse inline TwiML and any parameter beyond To, From, Url and StatusCallback:
+        // Twilio fetches the script from here (the `twiml` webhook) and reports the end of the call (POST, "completed").
+        Url:
+          `${base}/api/webhooks/twilio/voice/twiml?${query}` +
+          `&name=${encodeURIComponent(context.person.display_name)}&loc=${encodeURIComponent(context.locationText)}`,
         StatusCallback: `${base}/api/webhooks/twilio/voice/status?${query}`,
-        StatusCallbackMethod: "POST",
       });
-      body.append("StatusCallbackEvent", "answered");
-      body.append("StatusCallbackEvent", "completed");
       const auth = Buffer.from(`${config.accountSid}:${config.authToken}`).toString("base64");
       try {
         const response = await doFetch(`https://api.twilio.com/2010-04-01/Accounts/${config.accountSid}/Calls.json`, {

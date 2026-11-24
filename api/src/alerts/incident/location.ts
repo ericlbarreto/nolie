@@ -10,8 +10,9 @@ export type Locator = (personId: string, now: Date) => Promise<IncidentLocation 
 
 /**
  * The phone's last known location, with its age, if there is one that is recent enough;
- * otherwise the registered place (the person's first room); otherwise nothing.
- * The wristband has no GPS, so this is where the phone was, not where the person fell.
+ * otherwise the registered home address; otherwise nothing.
+ * The wristband has no GPS, so this is where the phone was, not where the person fell, and the
+ * system never claims to know the room.
  */
 export function createLocator(deps: { store: LocationStore; repo: Repository }): Locator {
   return async (personId, now) => {
@@ -25,8 +26,8 @@ export function createLocator(deps: { store: LocationStore; repo: Repository }):
         return location;
       }
     }
-    const room = (await deps.repo.getPerson(personId))?.rooms?.[0];
-    return room ? { source: "registered", room, captured_at: now, age_s_at_open: 0 } : undefined;
+    const address = (await deps.repo.getPerson(personId))?.address;
+    return address ? { source: "registered", address, captured_at: now, age_s_at_open: 0 } : undefined;
   };
 }
 
@@ -37,7 +38,6 @@ export interface LocationDescription {
   link?: string;
 }
 
-const ROOM_PREPOSITION: Record<string, string> = { sala: "na", cozinha: "na", quarto: "no", banheiro: "no" };
 
 function ageText(seconds: number): string {
   if (seconds < 60) return "agora há pouco";
@@ -57,6 +57,6 @@ export function describeLocation(location: IncidentLocation | undefined, now?: D
       link: `https://maps.google.com/?q=${location.lat},${location.lng}`,
     };
   }
-  if (location.room) return { text: `${ROOM_PREPOSITION[location.room] ?? "em"} ${location.room}` };
+  if (location.address) return { text: `no endereço cadastrado: ${location.address}` };
   return { text: "local desconhecido" };
 }

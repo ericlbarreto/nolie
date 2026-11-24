@@ -27,6 +27,8 @@ export async function seedDemoData(
     display_name: "Seu José",
     age: 78,
     phone: "+55 00 00000-0000",
+    // Demo data: change it in the database to the real home address.
+    address: "Rua das Flores, 120, Centro",
     rooms: ["sala", "cozinha", "quarto", "banheiro"],
   });
 

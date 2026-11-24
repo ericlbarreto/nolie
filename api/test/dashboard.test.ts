@@ -119,7 +119,7 @@ describe("day timeline", () => {
       ["2026-11-21T15:00:00.000Z", "Possível queda: falso alarme"],
       ["2026-11-21T16:00:00.000Z", "Possível queda: avisando a família"],
     ]);
-    expect(body.items[0]).toMatchObject({ kind: "incident", type: "fall", status: "resolved", resolution: "false_alarm", room: "sala" });
+    expect(body.items[0]).toMatchObject({ kind: "incident", type: "fall", status: "resolved", resolution: "false_alarm", address: "Rua das Flores, 120, Centro" });
   });
 
   it("uses Brasília days: 01:00 UTC belongs to the evening before", async () => {

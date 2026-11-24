@@ -26,6 +26,10 @@ const envSchema = z.object({
   TWILIO_AUTH_TOKEN: emptyAsUnset(z.string().min(1).optional()),
   /** The Twilio number the call comes from, in international format. */
   TWILIO_FROM: emptyAsUnset(z.string().min(1).optional()),
+  /** "1" accepts Twilio call webhooks that arrive WITHOUT a signature. Trial accounts fetch the call script through a proxy that does not sign. Never in production. */
+  TWILIO_ALLOW_UNSIGNED: z.enum(["0", "1"]).default("0"),
+  /** WhatsApp sender in Twilio (the sandbox number, for a demo). With the Twilio settings above, the alert goes by WhatsApp. */
+  TWILIO_WHATSAPP_FROM: emptyAsUnset(z.string().min(1).optional()),
   /** WhatsApp Cloud API. Token and phone number id, or the message stays simulated. */
   WHATSAPP_ACCESS_TOKEN: emptyAsUnset(z.string().min(1).optional()),
   WHATSAPP_PHONE_NUMBER_ID: emptyAsUnset(z.string().min(1).optional()),

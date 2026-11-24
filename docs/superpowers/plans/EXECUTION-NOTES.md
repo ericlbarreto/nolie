@@ -42,3 +42,13 @@ Open items found by the reviews (not fixed):
 - No MongoDB round-trip test for the new `triage` and `location` fields (they are stored as Mixed with Dates).
 - Holding A for 1.5 s right after answering "estou bem" in monitoring sends an SOS, and B means "simulate a fall" in monitoring but "preciso de ajuda" in the alarm: worth a look on the real wristband.
 - The WhatsApp template body for the fall alert should read well with a place such as "ultima localizacao do celular, ha 3 min https://..." in `{{2}}`.
+
+## Location: address, not room (2026-11-23)
+
+Decision (Eric): the system must not name a room, because nothing in the product knows it (the wristband has no GPS and there are no room sensors). `IncidentLocation.room` became `address`: the phone's last location (with its age and a map link) when it is recent, otherwise the person's **registered home address** ("no endereço cadastrado: ..."), otherwise "local desconhecido". `Person.rooms` is kept as data but no longer used in messages. `DayTimeline` items carry `address` instead of `room` (contract change for the web). The seed address is demo data.
+
+## Real channels on a trial account (2026-11-23)
+
+- **Twilio call**: a trial refuses inline `Twiml` and any parameter beyond `To`, `From`, `Url`, `StatusCallback`. The adapter sends `Url` and Twilio fetches the script at `POST /api/webhooks/twilio/voice/twiml`. The trial proxy (`TwilioProxy`) sends no `X-Twilio-Signature`, so `TWILIO_ALLOW_UNSIGNED=1` (default `0`, trial/demo only) accepts requests with no signature; a wrong signature is still refused. After an upgrade, leave it at `0`.
+- **WhatsApp**: the Twilio trial accepts only pre-defined content, so the alert uses the Meta Cloud API (approved template `queda_detectada`). A Twilio WhatsApp adapter (`TWILIO_WHATSAPP_FROM`, free text) exists for a paid account; Meta wins when both are configured.
+- Tried against the real Meta test number and the real Twilio trial: the WhatsApp message was delivered and read (receipts arrived signed); the call rang and the script was served. Pressing 1 (`gather`) was not confirmed.
