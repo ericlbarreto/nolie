@@ -23,16 +23,28 @@ export function DevPanel({
   lastAckedId,
   onSendText,
   onSimulateFall,
+  diag,
 }: {
   conn: ConnStatus;
   location: LocationState;
   lastAckedId: () => string | undefined;
   onSendText: (text: string) => void;
   onSimulateFall: () => void;
+  /** One-line diagnostics of the mic and location, read every second (shown so a phone test can be debugged). */
+  diag?: () => string;
 }) {
   const [text, setText] = useState("");
   const [reset, setReset] = useState<Reset>("idle");
   const [acked, setAcked] = useState<string>();
+  const [diagText, setDiagText] = useState("");
+
+  useEffect(() => {
+    if (!diag) return;
+    const read = () => setDiagText(diag());
+    read();
+    const id = window.setInterval(read, 1000);
+    return () => window.clearInterval(id);
+  }, [diag]);
 
   // The acked id lives in the device client, not in React state: read it on a timer.
   useEffect(() => {
@@ -81,6 +93,7 @@ export function DevPanel({
           <dd className="m-0 font-semibold">{locationText[location]}</dd>
         </div>
       </dl>
+      {diagText && <p className="m-0 font-mono text-xs leading-4 break-all text-ink-muted">{diagText}</p>}
 
       <form onSubmit={submit} className="flex gap-2">
         <input

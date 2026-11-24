@@ -38,6 +38,9 @@ export function toReport(p: GeolocationPosition): { lat: number; lng: number; ac
   };
 }
 
+/** Last geolocation error for the `?dev=1` diagnostics line. */
+export const locationDebug = { lastError: "" };
+
 export function geoErrorState(e: { code: number } | undefined): "denied" | "unavailable" {
   return e?.code === 1 ? "denied" : "unavailable";
 }
@@ -145,6 +148,7 @@ export function useLocationSharing(): {
       },
       (e) => {
         // Only a refusal ends the sharing; no fix or a timeout is transient: keep watching.
+        locationDebug.lastError = `${e.code} ${e.message}`.slice(0, 80);
         if (geoErrorState(e) === "denied") {
           if (watchId.current !== undefined) navigator.geolocation.clearWatch(watchId.current);
           watchId.current = undefined;

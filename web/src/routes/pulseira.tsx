@@ -44,8 +44,8 @@ import { useAlertFeedback } from "../features/pulseira/feedback";
 import { PHONE_THRESHOLDS_VERSION, useFallSensor, type FallOutput } from "../features/pulseira/motion";
 import { createDeviceClient, type DeviceClient, type DeviceEventBody } from "../features/pulseira/device";
 import { createAudioContext, micErrorState, openMic } from "../features/pulseira/mic";
-import { useVoice } from "../features/pulseira/voice";
-import { useLocationSharing } from "../features/pulseira/location";
+import { useVoice, voiceDebug } from "../features/pulseira/voice";
+import { locationDebug, useLocationSharing } from "../features/pulseira/location";
 import { recordClip } from "../features/pulseira/clip";
 import { DevPanel } from "../features/pulseira/dev-panel";
 
@@ -288,10 +288,10 @@ function LivePulseira() {
   const clipBusy = useRef(false);
   /** The clip's 30 s recording is still running (listening stays paused until it stops). */
   const recording = useRef(false);
-  const live = useRef({ voice, location, mic, feedback, seconds });
+  const live = useRef({ voice, location, mic, micError, feedback, seconds });
   /** Settles once the escalation policy was read (or failed): the answer window is known then. */
   const policyRead = useRef<Promise<unknown>>(Promise.resolve());
-  live.current = { voice, location, mic, feedback, seconds };
+  live.current = { voice, location, mic, micError, feedback, seconds };
 
   const send = (e: DeviceEventBody) => device.current?.send(e);
 
@@ -552,6 +552,21 @@ function LivePulseira() {
 
   const showDev = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("dev") === "1";
   const lastAckedId = useCallback(() => device.current?.lastAckedId(), []);
+  const diag = useCallback(() => {
+    const m = live.current.mic;
+    const v = voiceDebug;
+    return [
+      `mic:${m ? "ok" : (live.current.micError ?? "—")}`,
+      `audio:${m?.ctx.state ?? "—"}`,
+      `track:${m?.stream.getAudioTracks()[0]?.readyState ?? "—"}${m?.stream.getAudioTracks()[0]?.muted ? "/mudo" : ""}`,
+      `nível:${v.peak.toFixed(3)}`,
+      `voz:${live.current.voice.state}`,
+      `grav:${v.recorder} ${v.mime}`,
+      `frases:${v.sent} desc:${v.discarded}`,
+      v.uploadError && `erro:${v.uploadError}`,
+      locationDebug.lastError && `geo:${locationDebug.lastError}`,
+    ].filter(Boolean).join(" · ");
+  }, []);
 
   const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
   const urgent = state.kind === "verifying" || state.kind === "possivel_queda";
@@ -582,7 +597,7 @@ function LivePulseira() {
       stateKey={started ? listenKey : "start"}
     >
       {showDev && (
-        <DevPanel conn={conn} location={location.state} lastAckedId={lastAckedId} onSendText={voice.sendText} onSimulateFall={simulate} />
+        <DevPanel conn={conn} location={location.state} lastAckedId={lastAckedId} onSendText={voice.sendText} onSimulateFall={simulate} diag={diag} />
       )}
 
       {!started && (

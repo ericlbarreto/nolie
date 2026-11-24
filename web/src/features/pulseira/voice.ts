@@ -9,6 +9,9 @@ const TICK_MS = 100;
 const NOTICE_MS = 6000;
 const MIMES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 
+/** Counters for the `?dev=1` diagnostics line; not used by the listening logic. */
+export const voiceDebug = { mime: "", recorder: "none", sent: 0, discarded: 0, uploadError: "", peak: 0 };
+
 export type VoiceState = "off" | "listening" | "analysing" | "window" | "correcting" | "denied";
 export type VoiceAck = { title: string; subtitle: string; urgent: boolean; needsConfirmation: boolean; secondsLeft: number };
 export type Voice = {
@@ -92,7 +95,7 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
     try {
       const r = await apiPostRaw<{ utterance_id?: string }>(`${V1}/ingest/audio?${q}`, blob, blob.type || "audio/webm");
       if (r.utterance_id) void poll(r.utterance_id); else { track(-1); say(NOT_UNDERSTOOD); }
-    } catch { track(-1); if (corrects) dispatch({ type: "restoreCorrection", utteranceId: corrects }); say("Não consegui enviar agora."); }
+    } catch (e) { voiceDebug.uploadError = String((e as Error)?.message ?? e).slice(0, 80); track(-1); if (corrects) dispatch({ type: "restoreCorrection", utteranceId: corrects }); say("Não consegui enviar agora."); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poll, say, track]);
 
@@ -131,6 +134,7 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
     }).catch(() => {});
 
     function startRecorder() {
+      if (typeof MediaRecorder === "undefined") voiceDebug.recorder = "sem MediaRecorder";
       if (rec || useChrome || paused.current || typeof MediaRecorder === "undefined") return;
       const mime = MIMES.find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
       try {
@@ -139,7 +143,8 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
         r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
         r.start(250);
         rec = { r, chunks, mime: r.mimeType || mime, startedAt: Date.now() };
-      } catch { /* no recorder: the text fallback still works */ }
+        voiceDebug.mime = rec.mime; voiceDebug.recorder = "on";
+      } catch (e) { voiceDebug.recorder = `erro ${(e as Error)?.name ?? e}`; /* no recorder: the text fallback still works */ }
     }
     function stopRecorder(send: boolean) {
       const cur = rec;
@@ -175,12 +180,13 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
       for (const v of buf) sum += v * v;
       const rms = Math.sqrt(sum / buf.length);
       setLevel(Math.min(1, rms * 7));
+      voiceDebug.peak = Math.max(voiceDebug.peak * 0.9, rms);
       if (paused.current) return;
       if (!rec && !useChrome) startRecorder();
       const a = seg.step(rms, performance.now() - t0);
       if (useChrome) return;
-      if (a === "send") { stopRecorder(true); startRecorder(); }
-      else if (a === "discard") { stopRecorder(false); startRecorder(); }
+      if (a === "send") { voiceDebug.sent++; stopRecorder(true); startRecorder(); }
+      else if (a === "discard") { voiceDebug.discarded++; stopRecorder(false); startRecorder(); }
     }, TICK_MS);
 
     return () => {
