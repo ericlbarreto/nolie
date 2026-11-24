@@ -240,6 +240,11 @@ export class Store {
     for (const [k, v] of Object.entries(details)) $set[`details.${k}`] = v;
     return (await this.c.events.updateOne({ _id: id as never, status: "pending" }, { $set })).modifiedCount === 1;
   }
+  /** Undo of a claim whose follow-up failed: back to pending, only if still confirmed and its actions are still held. */
+  async revertClaimedToPending(id: string): Promise<boolean> {
+    if (!(await this.c.actions.countDocuments({ event_id: id, status: "needs_confirmation" }))) return false;
+    return (await this.c.events.updateOne({ _id: id as never, status: "confirmed" }, { $set: { status: "pending" } })).modifiedCount === 1;
+  }
   async setEventStatus(id: string, status: string, exceptRejected = false): Promise<boolean> {
     const r = await this.c.events.updateOne(exceptRejected ? { _id: id as never, status: { $ne: "rejected" } } : { _id: id as never }, { $set: { status } });
     return r.matchedCount > 0;

@@ -115,6 +115,23 @@ suite("conversas com o agente da familia", () => {
     await app.close();
   });
 
+  it("topics match whole words, and function words in a quote do not make a match", async () => {
+    const ctx: AgentContext = { personName: "Seu José", messages: [{ at: "2026-11-15T15:00:00Z", quote: "Tô com dor no joelho.", category: "Saúde", status: "confirmed" }], openTasks: [], weekText: "Semana.", upcoming: [] };
+    const cuidador = (await rulesAnswerer("Qual cuidador vai levar ele?", ctx)).join(" ");
+    expect(cuidador).not.toContain("falou de saúde");
+    expect((await rulesAnswerer("Tem alguma pendência?", ctx)).join(" ")).toMatch(/tarefa/i);
+    expect((await rulesAnswerer("Ele sentiu dor?", ctx)).join(" ")).toContain("falou de saúde");
+  });
+
+  it("a quote's function words do not match question words", async () => {
+    const { app, say, post } = await boot();
+    await say("Esta dor no joelho não passa.");
+    await say("Eu caí ontem no banheiro.");
+    const q = (await post(base, { caregiver_id: "cg_maria", text: "Ele estava bem ontem?" })).json();
+    expect(q.messages[1].paragraphs.join(" ")).toContain("Não encontrei");
+    await app.close();
+  });
+
   it("falls back to rules when the LLM fails", async () => {
     const ctx: AgentContext = { personName: "Seu José", messages: [{ at: "2026-11-15T15:00:00Z", quote: "Tô com dor no joelho.", category: "Saúde", status: "confirmed" }], openTasks: [], weekText: "Semana.", upcoming: [] };
     const rules = await rulesAnswerer("Ele sentiu dor?", ctx);

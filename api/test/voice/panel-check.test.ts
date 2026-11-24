@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { buildApp } from "../../src/app.js";
 import { loadConfig } from "../../src/config.js";
 import { DEMO_PERSON_ID, seedDemoData } from "../../src/db/seed.js";
@@ -145,6 +145,35 @@ suite("conferir um recado retido pelo painel", () => {
     expect(ev.status).toBe("rejected");
     expect(ev.details.medication_name).toBeUndefined();
     expect((await detail(id)).status).toBe("rejected");
+    await app.close();
+  });
+
+  it("a failing confirm rolls back to pending and a retry succeeds", async () => {
+    const { app, voice, say, post } = await boot();
+    const id = (await say("Minha consulta é na quinta.")).events[0].id;
+    const spy = vi.spyOn(voice.store, "releaseEventActions").mockRejectedValueOnce(new Error("boom"));
+    expect((await post(`${base}/${id}/confirm`, { caregiver_id: "cg_maria" })).statusCode).toBe(500);
+    spy.mockRestore();
+    expect((await voice.store.getEvent(id))!.status).toBe("pending");
+    expect((await post(`${base}/${id}/confirm`, { caregiver_id: "cg_maria" })).statusCode).toBe(200);
+    await app.close();
+  });
+
+  it("WhatsApp link: the panel wins when it answered first", async () => {
+    const { app, voice, sent, say, post } = await boot();
+    const id = (await say("Faltou o remédio.")).events[0].id;
+    await runDueActions(voice.deps);
+    const token = sent[0]!.text.match(/\/c\/(chk_[a-f0-9]+)/)![1]!;
+    expect((await post(`${base}/${id}/reject`, { caregiver_id: "cg_pedro" })).statusCode).toBe(200);
+    const late = await app.inject({ method: "POST", url: `/api/voice/v1/check/${token}/medication`, payload: { name: "Losartana" } });
+    expect(late.statusCode).toBe(409);
+    expect((await voice.store.getEvent(id))!.details.medication_name).toBeUndefined();
+    const id2 = (await say("Faltou o remédio.")).events[0].id;
+    await runDueActions(voice.deps);
+    const token2 = sent.at(-1)!.text.match(/\/c\/(chk_[a-f0-9]+)/)![1]!;
+    expect((await post(`${base}/${id2}/confirm`, { caregiver_id: "cg_maria", medication_name: "Losartana" })).statusCode).toBe(200);
+    const page = await app.inject({ method: "POST", url: `/api/voice/v1/check/${token2}/confirm` });
+    expect(page.body).toContain("Já respondido");
     await app.close();
   });
 

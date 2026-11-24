@@ -40,16 +40,16 @@ export async function buildAgentContext(deps: Deps, directory: PeopleDirectory, 
 const NOTHING = "Nada registrado sobre isso nos últimos 7 dias.";
 const NOT_FOUND = "Não encontrei esse assunto no que foi registrado nos últimos 7 dias.";
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-const STOP = new Set(["ele", "ela", "como", "para", "sobre", "tudo", "esta", "esse", "essa", "teve", "foi", "ficou", "falou", "disse", "hoje", "ontem", "semana", "alguma", "algum", "quando", "onde", "porque", "muito", "pode", "tem", "houve"]);
+const STOP = new Set(["ele", "ela", "como", "para", "sobre", "tudo", "esta", "esse", "essa", "teve", "foi", "ficou", "falou", "disse", "hoje", "ontem", "semana", "alguma", "algum", "quando", "onde", "porque", "muito", "pode", "tem", "houve", "isso", "mais", "aquele", "aquela", "ainda", "tudo", "outro", "outra", "estava", "estao", "estou", "esteve", "estar", "assim", "entao", "depois", "antes", "cada", "mesmo", "mesma", "qual", "quem", "quanto", "quais", "tinha", "vai", "vez"]);
 /** Words of at least 4 letters that say what the question is about (no accents, no filler). */
 const contentWords = (q: string) => (plain(q).match(/\p{L}{4,}/gu) ?? []).filter((w) => !STOP.has(w));
-const FUNC = new Set(["com", "que", "uma", "mas", "por", "nao", "dos", "das", "num", "nos", "nas", "ele", "ela", "meu", "seu", "ter", "ser", "foi", "tem", "sem", "ate"]);
+const FUNC = new Set(["esta", "isso", "mais", "como", "muito", "essa", "esse", "para", "sobre", "tudo", "quando", "onde", "porque", "ainda", "estou", "estava", "estao", "esteve", "entao", "depois", "antes", "tinha", "ficou", "disse", "falou", "teve", "pode", "houve", "assim", "mesmo", "mesma", "cada", "outro", "outra", "aquele", "aquela", "qual", "quem", "com", "que", "uma", "mas", "por", "nao", "dos", "das", "num", "nos", "nas", "ele", "ela", "meu", "seu", "ter", "ser", "foi", "tem", "sem", "ate"]);
 /** Same word or same stem: the first 4 letters match, or a 3-letter quote word that is a content word starts a 4-letter question word ("caiu" finds "caí"). */
 const sameTopic = (k: string, w: string) => (w.length >= 4 ? k.slice(0, 4) === w.slice(0, 4) : w.length === 3 && !FUNC.has(w) && k.length === 4 && k.startsWith(w));
 /** The recorded quotes that share a content word or stem with the question. */
 const quotesAbout = (q: string, ms: AgentContext["messages"]) => {
   const words = contentWords(q);
-  return ms.filter((m) => (plain(m.quote).match(/\p{L}{3,}/gu) ?? []).some((w) => words.some((k) => sameTopic(k, w))));
+  return ms.filter((m) => (plain(m.quote).match(/\p{L}{3,}/gu) ?? []).filter((w) => !FUNC.has(w) && !STOP.has(w)).some((w) => words.some((k) => sameTopic(k, w))));
 };
 const plural = (n: number, one: string, many: string) => (n === 1 ? `${n} ${one}` : `${n} ${many}`);
 const spDay = (iso: string) => { const d = new Date(new Date(iso).getTime() - 3 * 3600_000); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`; };
@@ -57,29 +57,29 @@ const quoted = (ms: AgentContext["messages"]) => ms.slice(-3).map((m) => `${spDa
 
 /** A topic of the rules answerer: what the question is about and how to say what was recorded about it. */
 const INTENTS: Array<{ re: RegExp; answer: (ctx: AgentContext) => string[] }> = [
-  { re: /noite|dorm|sono/i, answer: (c) => {
-    const m = c.messages.filter((x) => /noite|dorm|sono/i.test(x.quote));
+  { re: /\bnoite|\bdorm|\bsono\b/, answer: (c) => {
+    const m = c.messages.filter((x) => /\bnoite|\bdorm|\bsono\b/.test(plain(x.quote)));
     return m.length ? [`${c.personName} falou de sono ou de noite ${plural(m.length, "vez", "vezes")} nos últimos 7 dias.`, quoted(m)] : [NOTHING];
   } },
-  { re: /pend|tarefa|falta fazer/i, answer: (c) => {
+  { re: /\bpendenci|\btarefa|\bfalta fazer/, answer: (c) => {
     const waiting = c.messages.filter((x) => x.status === "waiting").length;
     const lines = c.openTasks.length ? [`${plural(c.openTasks.length, "tarefa em aberto", "tarefas em aberto")}: ${c.openTasks.slice(0, 5).map((t) => `${t.title} (${t.owner ? `com ${t.owner}` : "sem responsável"})`).join("; ")}.`] : ["Nenhuma tarefa em aberto."];
     if (waiting) lines.push(`${plural(waiting, "recado aguarda", "recados aguardam")} a conferência de um cuidador.`);
     return lines;
   } },
-  { re: /rem[eé]dio/i, answer: (c) => {
+  { re: /\bremedio/, answer: (c) => {
     const m = c.messages.filter((x) => x.category === "Remédio");
     return m.length ? [`${c.personName} falou de remédio ${plural(m.length, "vez", "vezes")} nos últimos 7 dias.`, quoted(m)] : [NOTHING];
   } },
-  { re: /consulta|m[eé]dico|exame/i, answer: (c) => {
+  { re: /\bconsulta|\bmedico|\bexame/, answer: (c) => {
     const m = c.messages.filter((x) => x.category === "Consulta");
     const out: string[] = [];
     if (c.upcoming.length) out.push(`Na agenda: ${c.upcoming.map((u) => `${u.title} (${u.label})`).join("; ")}.`);
     if (m.length) out.push(`${c.personName} falou de consulta ou exame ${plural(m.length, "vez", "vezes")}.`, quoted(m));
     return out.length ? out : [NOTHING];
   } },
-  { re: /semana|resumo/i, answer: (c) => [c.weekText] },
-  { re: /tont|dor|sintoma/i, answer: (c) => {
+  { re: /\bsemana|\bresumo/, answer: (c) => [c.weekText] },
+  { re: /\btont|\bdor(es)?\b|\bsintom/, answer: (c) => {
     const m = c.messages.filter((x) => x.category === "Saúde");
     return m.length ? [`${c.personName} falou de saúde ${plural(m.length, "vez", "vezes")} nos últimos 7 dias.`, quoted(m)] : [NOTHING];
   } },
@@ -89,7 +89,7 @@ const FALLBACK = "Posso contar o que foi registrado sobre remédios, consultas e
 
 /** Answers only with what was recorded, quoting him literally. No cause, no judgement, no advice. */
 export const rulesAnswerer: Answerer = async (question, ctx) => {
-  const hit = INTENTS.find((i) => i.re.test(question));
+  const hit = INTENTS.find((i) => i.re.test(plain(question)));
   if (hit) return hit.answer(ctx).slice(0, 3);
   const found = quotesAbout(question, ctx.messages);
   return found.length ? [`${ctx.personName} falou algo parecido ${plural(found.length, "vez", "vezes")} nos últimos 7 dias.`, quoted(found)] : [NOT_FOUND, FALLBACK];

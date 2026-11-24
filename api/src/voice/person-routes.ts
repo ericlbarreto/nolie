@@ -283,7 +283,10 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       if (!patch) return reply.code(400).send({ error: "medication_required" });
       // one winner: the medicine is written only if the message is still pending at that moment
       if (!(await store.claimPendingEvent(w.ev.id, "confirmed", patch))) return reply.code(409).send({ error: "not_waiting" });
-      await confirmEvent(deps, w.ev.id, { fromChecker: true, wait: false });
+      try { await confirmEvent(deps, w.ev.id, { fromChecker: true, wait: false }); } catch (e) {
+        await store.revertClaimedToPending(w.ev.id); // the actions are still held: let a caregiver try again
+        throw e;
+      }
       changed(deps, req.params.personId);
       return { ok: true };
     });
