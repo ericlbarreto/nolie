@@ -77,16 +77,32 @@ function stepTitle(channel: string, name: string, state: EscalationStep["state"]
   return state === "current" ? `Ligando para ${name}` : state === "next" ? `Ligar para ${name}` : `Ligação para ${name}`;
 }
 
-const MASCULINE_ROOMS = ["quarto", "banheiro", "escritório"];
-/** "na sala", "no quarto": the article follows the room's gender (default feminine). */
-export function inRoom(room: string): string {
-  const r = room.trim().toLowerCase();
-  return `${MASCULINE_ROOMS.includes(r) ? "no" : "na"} ${r}`;
+/** Where it happened, as the family reads it. `link` is a map link, only when the phone gave coordinates. */
+export interface Place { text: string; link?: string }
+
+function ageText(seconds: number): string {
+  if (seconds < 60) return "agora há pouco";
+  if (seconds < 3600) return `há ${Math.round(seconds / 60)} min`;
+  return `há ${Math.round(seconds / 3600)} h`;
+}
+
+/**
+ * Mirrors the server's `describeLocation` (decision Q4: the system never names a room). The phone's last
+ * location with its age and a map link, or the registered address, or `null` (nothing is shown).
+ */
+export function placeFrom(location: IncidentView["location"], now: Date): Place | null {
+  if (!location) return null;
+  if (location.source === "phone" && location.lat !== undefined && location.lng !== undefined) {
+    const age = Math.max(0, Math.round((now.getTime() - new Date(location.captured_at).getTime()) / 1000));
+    return { text: `última localização do celular, ${ageText(age)}`, link: `https://maps.google.com/?q=${location.lat},${location.lng}` };
+  }
+  const address = location.address?.trim();
+  return address ? { text: `no endereço cadastrado: ${address}` } : null;
 }
 
 export function alertFrom(inc: IncidentView, names: Record<string, string>, now: Date): ActiveAlert {
-  const room = inc.location?.room?.trim();
-  const title = inc.type === "sos" ? "Pedido de ajuda (SOS)" : room ? `Possível queda ${inRoom(room)}` : "Possível queda";
+  const title = inc.type === "sos" ? "Pedido de ajuda (SOS)" : "Possível queda";
+  const place = placeFrom(inc.location, now);
   const steps: EscalationStep[] = [];
   const raw = inc.escalation?.steps ?? [];
   const currentIdx = raw.findIndex((s) => s.status === "sending" || s.status === "pending");
@@ -109,6 +125,7 @@ export function alertFrom(inc: IncidentView, names: Record<string, string>, now:
     clock: hhmm(inc.opened_at),
     title,
     description: VERDICT_TEXT[inc.triage?.verdict ?? "unclear"],
+    ...(place ? { place } : {}),
     steps,
   };
 }
@@ -121,7 +138,7 @@ export function dayEventsFrom(timeline: DayTimeline, messages: ApiMessage[] | un
       event: {
         id: `inc-${it.incident_id}-${it.at}`,
         time: hhmm(it.at),
-        text: it.room ? `${it.title} · ${it.room}` : it.title,
+        text: it.address ? `${it.title} · ${it.address}` : it.title,
         tone: isFinal(it.status) ? "muted" : "urgent",
       },
     });

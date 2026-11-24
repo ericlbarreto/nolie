@@ -42,7 +42,7 @@ const base: IncidentView = {
     url: "",
     received_at: at("14:32:44"),
   },
-  location: { source: "registered", room: "Sala", captured_at: at("14:32:07"), age_s_at_open: 0 },
+  location: { source: "registered", address: "Rua das Flores, 120, Centro", captured_at: at("14:32:07"), age_s_at_open: 0 },
   repeats: [],
   timeline: [
     { at: at("14:32:07"), kind: "detected", actor: "device" },

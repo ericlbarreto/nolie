@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import type { IncidentView } from "@nolie/shared";
 import { demoActions, useDemo } from "../../lib/demo-store";
 import { ApiError, API_URL, apiPost, CAREGIVER_ID } from "../../lib/api";
-import { isFinal, actionError } from "../painel/map";
+import { isFinal, actionError, placeFrom, type Place } from "../painel/map";
 import { useIncident, useOverview, usePainelLive } from "../painel/live";
 import { easeOutSoft } from "../../components/motion";
 import { AlertHeader } from "./header";
@@ -68,7 +68,7 @@ interface DetailProps {
   resolved: boolean;
   ago: { long: string; short: string };
   /** Header: place and what the triage found (`undefined` keeps the demo wording). */
-  room: string;
+  place: Place | null;
   lead?: string | null;
   title: string;
   triage: { transcript: string; reading: string; verdict?: { label: string; urgent: boolean } } | null;
@@ -92,7 +92,7 @@ function DetailView(p: DetailProps) {
       desktop={desktop}
       resolved={resolved}
       title={p.title}
-      room={p.room}
+      place={p.place}
       lead={p.lead}
       ago={p.ago}
       resolvedAt={incident.closed_at ? hhmm(incident.closed_at) : ""}
@@ -178,7 +178,7 @@ function DemoAlertDetail() {
       names={caregiverNames}
       resolved={resolved}
       ago={ago}
-      room={incident.location?.room ?? "Casa"}
+      place={placeFrom(incident.location, new Date())}
       title={`Possível queda às ${hhmm(incident.opened_at)}`}
       triage={{ transcript: triage.transcript ?? "", reading: triage.reading ?? "" }}
       onFalseAlarm={act(demoActions.falseAlarm)}
@@ -239,14 +239,13 @@ function LiveAlertDetail({ id }: { id: string }) {
   };
 
   const verdict = inc.triage ? VERDICT[inc.triage.verdict] : undefined;
-  const room = inc.location?.room?.trim() ?? "";
   return (
     <DetailView
       incident={inc}
       names={names}
       resolved={isFinal(inc.status)}
       ago={ago}
-      room={room}
+      place={placeFrom(inc.location, new Date())}
       lead={verdict?.lead ?? null}
       title={`${inc.type === "sos" ? "Pedido de ajuda" : "Possível queda"} às ${hhmm(inc.opened_at)}`}
       triage={inc.triage ? { transcript: inc.triage.transcript ?? "", reading: inc.triage.explanation ?? "", verdict } : null}

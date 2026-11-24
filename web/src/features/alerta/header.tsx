@@ -1,7 +1,9 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { Status } from "../../components/brand";
 import { easeOutSoft } from "../../components/motion";
+import type { Place } from "../painel/map";
 
 const fade = {
   initial: { opacity: 0 },
@@ -22,7 +24,8 @@ export interface HeaderProps {
   desktop: boolean;
   resolved: boolean;
   title: string;
-  room: string;
+  /** Phone location or registered address (`null`: unknown, nothing shown). */
+  place: Place | null;
   /** "há 3 minutos" / "há 3 min" */
   ago: { long: string; short: string };
   resolvedAt: string;
@@ -38,7 +41,22 @@ export interface HeaderProps {
 }
 
 const DEMO_LEAD = "Seu José não respondeu";
-const join = (parts: Array<string | null | undefined>) => parts.filter(Boolean).join(" · ");
+/** Parts separated by " · "; empty parts are dropped. */
+const join = (parts: Array<ReactNode>): ReactNode[] =>
+  parts.filter(Boolean).flatMap((part, i) => (i === 0 ? [part] : [" · ", part]));
+
+/** The place text, followed by "Ver no mapa" when the phone gave coordinates. */
+function placeParts(place: Place | null): ReactNode[] {
+  if (!place) return [];
+  return [
+    place.text,
+    place.link ? (
+      <a key="map" href={place.link} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4">
+        Ver no mapa
+      </a>
+    ) : null,
+  ];
+}
 
 function ActionError({ error }: { error?: string | null }) {
   return error ? (
@@ -86,7 +104,7 @@ export function AlertHeader(p: HeaderProps) {
           </div>
           <AnimatePresence mode="wait" initial={false}>
             <motion.p key={p.resolved ? "r" : "a"} {...fade} className="text-lg leading-[28px] text-ink">
-              {p.resolved ? join([p.room, p.resolvedSummary]) : join([p.room, p.lead === undefined ? DEMO_LEAD : p.lead, p.ago.long])}
+              {p.resolved ? join([...placeParts(p.place), p.resolvedSummary]) : join([...placeParts(p.place), p.lead === undefined ? DEMO_LEAD : p.lead, p.ago.long])}
             </motion.p>
           </AnimatePresence>
         </div>
@@ -118,7 +136,7 @@ export function AlertHeader(p: HeaderProps) {
       <h1 className="font-display text-xl/tight font-semibold text-ink">{p.title}</h1>
       <div className="flex flex-wrap items-center gap-x-[10px]">
         <AlertStatus resolved={p.resolved} resolvedAt={p.resolvedAt} desktop={false} />
-        <span className="text-sm leading-[18px] text-ink">{p.resolved ? p.room : join([p.room, p.ago.short])}</span>
+        <span className="text-sm leading-[18px] text-ink">{p.resolved ? join(placeParts(p.place)) : join([...placeParts(p.place), p.ago.short])}</span>
       </div>
       <AnimatePresence initial={false} mode="popLayout">
         {p.resolved ? (

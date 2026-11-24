@@ -3,7 +3,6 @@ export const person = {
   id: "person_seu_jose",
   name: "Seu José",
   age: 78,
-  room: "sala",
   battery: 82,
 };
 

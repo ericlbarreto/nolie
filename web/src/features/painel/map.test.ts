@@ -19,7 +19,7 @@ describe("applyIncidentUpdate", () => {
   });
 });
 
-import { agentSummaryFrom, alertFrom, allClearFrom, timelineErrorCopy, dayEventsFrom, greetingFrom, weeklyInsightsFrom, type ApiMessage, type ApiTask } from "./map";
+import { agentSummaryFrom, alertFrom, allClearFrom, timelineErrorCopy, dayEventsFrom, greetingFrom, placeFrom, weeklyInsightsFrom, type ApiMessage, type ApiTask } from "./map";
 import type { ApiInsights } from "../agente/live";
 
 // 2026-11-15 is a Sunday; 17:45Z is 14h45 in São Paulo.
@@ -48,9 +48,29 @@ describe("greetingFrom", () => {
   });
 });
 
+describe("placeFrom", () => {
+  const now = new Date("2026-11-21T17:40:00.000Z");
+  const base = { captured_at: "2026-11-21T17:32:00.000Z", age_s_at_open: 0 };
+  it("phone: age and a map link", () => {
+    expect(placeFrom({ source: "phone", lat: -8.05, lng: -34.9, ...base }, now)).toEqual({
+      text: "última localização do celular, há 8 min",
+      link: "https://maps.google.com/?q=-8.05,-34.9",
+    });
+    expect(placeFrom({ source: "phone", lat: 1, lng: 2, captured_at: "2026-11-21T17:39:50.000Z", age_s_at_open: 0 }, now)!.text).toBe("última localização do celular, agora há pouco");
+    expect(placeFrom({ source: "phone", lat: 1, lng: 2, captured_at: "2026-11-21T15:40:00.000Z", age_s_at_open: 0 }, now)!.text).toBe("última localização do celular, há 2 h");
+  });
+  it("registered: the address", () => {
+    expect(placeFrom({ source: "registered", address: "Rua das Flores, 120, Centro", ...base }, now)).toEqual({ text: "no endereço cadastrado: Rua das Flores, 120, Centro" });
+  });
+  it("none: nothing", () => {
+    expect(placeFrom(undefined, now)).toBeNull();
+    expect(placeFrom({ source: "registered", ...base }, now)).toBeNull();
+  });
+});
+
 describe("alertFrom", () => {
   const inc = makeIncident({
-    location: { source: "registered", room: "Sala", captured_at: "2026-11-21T17:32:07.000Z", age_s_at_open: 0 },
+    location: { source: "registered", address: "Rua das Flores, 120, Centro", captured_at: "2026-11-21T17:32:07.000Z", age_s_at_open: 0 },
     triage: { verdict: "no_response", at: "2026-11-21T17:32:40.000Z" },
     escalation: {
       started_at: "2026-11-21T17:33:00.000Z",
@@ -68,7 +88,8 @@ describe("alertFrom", () => {
     const a = alertFrom(inc, names, now);
     expect(a.id).toBe("inc_1");
     expect(a.clock).toBe("14h32");
-    expect(a.title).toBe("Possível queda na sala");
+    expect(a.title).toBe("Possível queda");
+    expect(a.place).toEqual({ text: "no endereço cadastrado: Rua das Flores, 120, Centro" });
     expect(a.description).toBe("Seu José não respondeu à pulseira.");
     expect(a.steps.map((s) => [s.title, s.state])).toEqual([
       ["14h33 · WhatsApp para Maria", "done"],
@@ -77,19 +98,12 @@ describe("alertFrom", () => {
     ]);
   });
 
-  it("uses the article of the room", () => {
-    const at = (room: string) => alertFrom(makeIncident({ location: { source: "registered", room, captured_at: inc.opened_at, age_s_at_open: 0 } }), names, now).title;
-    expect(at("Quarto")).toBe("Possível queda no quarto");
-    expect(at("Banheiro")).toBe("Possível queda no banheiro");
-    expect(at("Sala")).toBe("Possível queda na sala");
-    expect(at("Cozinha")).toBe("Possível queda na cozinha");
-  });
-
-  it("covers SOS, no room, other verdicts and a SAMU time already past", () => {
+  it("covers SOS, no location, other verdicts and a SAMU time already past", () => {
     const sos = alertFrom(makeIncident({ type: "sos" }), names, now);
     expect(sos.title).toBe("Pedido de ajuda (SOS)");
     expect(sos.description).toBe("Verificando com o Seu José.");
     expect(alertFrom(makeIncident(), names, now).title).toBe("Possível queda");
+    expect(alertFrom(makeIncident(), names, now).place).toBeUndefined();
     expect(alertFrom(makeIncident({ triage: { verdict: "needs_help", at: inc.opened_at } }), names, now).description).toBe("Seu José pediu ajuda.");
     expect(alertFrom(makeIncident({ triage: { verdict: "ok", at: inc.opened_at } }), names, now).description).toBe("Seu José disse que está bem.");
     const past = alertFrom(inc, names, new Date("2026-11-21T17:50:00.000Z"));
@@ -105,7 +119,7 @@ describe("dayEventsFrom", () => {
       {
         date: "2026-11-15",
         items: [
-          { at: "2026-11-15T13:00:00.000Z", kind: "incident", incident_id: "i1", type: "fall", status: "resolved", title: "Possível queda", room: "Sala" },
+          { at: "2026-11-15T13:00:00.000Z", kind: "incident", incident_id: "i1", type: "fall", status: "resolved", title: "Possível queda", address: "Rua das Flores, 120, Centro" },
           { at: "2026-11-15T17:00:00.000Z", kind: "incident", incident_id: "i2", type: "fall", status: "escalating", title: "Possível queda: avisando a família" },
         ],
       },
@@ -113,7 +127,7 @@ describe("dayEventsFrom", () => {
     );
     expect(events.map((e) => [e.time, e.tone])).toEqual([["14h00", "urgent"], ["11h05", "default"], ["10h00", "muted"]]);
     expect(events[1]!.text).toBe('Recado: "Tô meio tonto hoje"');
-    expect(events[2]!.text).toContain("Sala");
+    expect(events[2]!.text).toBe("Possível queda · Rua das Flores, 120, Centro");
   });
 
   it("is empty on a fresh day", () => {

@@ -143,6 +143,7 @@ States: no requests yet; list with tasks; "precisa de confirmação" card (the a
 Goal: show what happened and what the system already did.
 
 - "Possível queda às 14h32" and the status
+- Place: the phone's last location (with its age and a "Ver no mapa" link) or the registered home address, never a room (decision Q4 in `11-decisions.md`); omitted when unknown
 - Motion chart: free fall, impact, still. **The values come from the detector** (D9): impact ≥ 7.5 g, or ≥ 5 g with free fall; never fixed sample numbers
 - Triage: audio player for the 30 s clip, transcript and the AI reading, with the notice "não é diagnóstico"
 - Step-by-step escalation: WhatsApp sent, no answer in 2 min, call, confirmed
