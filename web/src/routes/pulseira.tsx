@@ -275,7 +275,10 @@ function LivePulseira() {
    */
   const fallId = useRef<Promise<string | undefined>>(Promise.resolve(undefined));
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+  /** A clip is recording or uploading (the server keeps one per socket). */
   const clipBusy = useRef(false);
+  /** The clip's 30 s recording is still running (listening stays paused until it stops). */
+  const recording = useRef(false);
   const live = useRef({ voice, location, mic, feedback, seconds });
   /** Settles once the escalation policy was read (or failed): the answer window is known then. */
   const policyRead = useRef<Promise<unknown>>(Promise.resolve());
@@ -308,11 +311,15 @@ function LivePulseira() {
             const m = live.current.mic;
             if (id && m && device.current && !clipBusy.current) {
               clipBusy.current = true;
-              void recordClip({ mic: m, device: device.current, incidentRef: id }).finally(() => {
+              recording.current = true;
+              const onRecorded = () => {
+                recording.current = false;
+                live.current.voice.resume(); // listening is back when the 30 s end, not when the upload is acked
+              };
+              void recordClip({ mic: m, device: device.current, incidentRef: id, onRecorded }).finally(() => {
                 clipBusy.current = false;
-                live.current.voice.resume();
               });
-            } else if (!clipBusy.current) {
+            } else if (!recording.current) {
               live.current.voice.resume();
             }
           });
