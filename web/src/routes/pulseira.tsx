@@ -46,6 +46,7 @@ import { micErrorState, openMic } from "../features/pulseira/mic";
 import { useVoice } from "../features/pulseira/voice";
 import { useLocationSharing } from "../features/pulseira/location";
 import { recordClip } from "../features/pulseira/clip";
+import { DevPanel } from "../features/pulseira/dev-panel";
 
 function PhoneIcon() {
   return (
@@ -482,6 +483,9 @@ function LivePulseira() {
     dispatch({ type: "fall_detected", now: Date.now(), seconds: live.current.seconds, fall: SIMULATED_FALL, verify: false });
   const help = () => dispatch({ type: "help", now: Date.now() });
 
+  const showDev = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("dev") === "1";
+  const lastAckedId = useCallback(() => device.current?.lastAckedId(), []);
+
   const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
   const urgent = state.kind === "verifying" || state.kind === "possivel_queda";
   const headerKey = urgent ? "queda" : state.kind === "ajuda_acionada" ? "ajuda" : "clock";
@@ -510,6 +514,10 @@ function LivePulseira() {
       banners={banners}
       stateKey={started ? listenKey : "start"}
     >
+      {showDev && (
+        <DevPanel conn={conn} location={location.state} lastAckedId={lastAckedId} onSendText={voice.sendText} onSimulateFall={simulate} />
+      )}
+
       {!started && (
         <>
           <StartBody inAppBrowser={isInAppBrowser(ua)} />
