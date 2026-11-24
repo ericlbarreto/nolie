@@ -48,3 +48,42 @@ describe("seedDemoData", () => {
     expect(device?.token_hash).not.toContain("demo-token");
   });
 });
+
+describe("seedDemoData on a database that already has data", () => {
+  async function edited() {
+    const repo = new InMemoryRepository();
+    await seedDemoData(repo);
+    const maria = (await repo.getCaregiver(DEMO_CAREGIVERS.maria))!;
+    await repo.upsertCaregiver({ ...maria, phone: "+5581999990001" });
+    const membership = (await repo.listMemberships(DEMO_PERSON_ID)).find((m) => m.caregiver_id === DEMO_CAREGIVERS.maria)!;
+    await repo.upsertMembership({ ...membership, label: "Filha" });
+    const person = (await repo.getPerson(DEMO_PERSON_ID))!;
+    await repo.upsertPerson({ ...person, address: "Rua X, 1" });
+    return repo;
+  }
+
+  it("keeps what was saved in the app", async () => {
+    const repo = await edited();
+    await seedDemoData(repo);
+    expect((await repo.getCaregiver(DEMO_CAREGIVERS.maria))?.phone).toBe("+5581999990001");
+    const labels = (await repo.listMemberships(DEMO_PERSON_ID)).find((m) => m.caregiver_id === DEMO_CAREGIVERS.maria)?.label;
+    expect(labels).toBe("Filha");
+    expect((await repo.getPerson(DEMO_PERSON_ID))?.address).toBe("Rua X, 1");
+  });
+
+  it("fills a field the stored record lacks", async () => {
+    const repo = await edited();
+    const person = { ...(await repo.getPerson(DEMO_PERSON_ID))! } as Record<string, unknown>;
+    delete person.address;
+    await repo.upsertPerson(person as never);
+    await seedDemoData(repo);
+    expect((await repo.getPerson(DEMO_PERSON_ID))?.address).toBe("Rua das Flores, 120, Centro");
+  });
+
+  it("lets DEMO_PHONE values override the stored phone", async () => {
+    const repo = await edited();
+    await seedDemoData(repo, { maria: "+5511988887777" });
+    expect((await repo.getCaregiver(DEMO_CAREGIVERS.maria))?.phone).toBe("+5511988887777");
+    expect((await repo.getCaregiver(DEMO_CAREGIVERS.pedro))?.phone).toBe("+55 00 00000-0002");
+  });
+});
