@@ -61,6 +61,11 @@ export type PulseiraAction =
   | { type: "check_missing"; now: number }
   /** The incident ended somewhere else (a caregiver closed it): back to listening, nothing to send. */
   | { type: "fall_dismissed" }
+  /**
+   * An incident of this wristband is still open from before a reload or a closed tab (the server has no triage
+   * timer): take it back with a fresh answer window. Nothing is sent now; the answer or the silence closes it.
+   */
+  | { type: "adopt_open"; now: number; seconds: number; impact_g: number }
   | { type: "im_ok" }
   | { type: "help"; now: number }
   | { type: "timeout"; now: number }
@@ -107,6 +112,11 @@ export function pulseiraReducer(state: PulseiraState, action: PulseiraAction): P
         : same();
     case "fall_dismissed":
       return inFall(state) ? { kind: "pronta" } : same();
+    case "adopt_open": {
+      if (inFall(state)) return same();
+      const { now, seconds, impact_g } = action;
+      return { kind: "possivel_queda", startedAt: now, deadline: now + seconds * 1000, impact_g };
+    }
     case "im_ok":
       return state.kind === "possivel_queda" ? { kind: "pronta", emit: [{ kind: "triage_answer", answer: "ok" }] } : same();
     case "help":
@@ -170,6 +180,20 @@ export function resyncIncident(
   if (fetched === "gone") return prev ? { incident: prev, action: { type: "fall_dismissed" } } : { incident: undefined };
   const incident = pickIncident(prev, fetched, deviceId);
   return incident && isFinal(incident.status) ? { incident, action: { type: "fall_dismissed" } } : { incident };
+}
+
+/**
+ * After a reload or a closed tab: the open incident of this wristband that still waits for an answer
+ * (`detected` or `alarm`) becomes an `adopt_open` with a fresh window. Anything else is left alone.
+ */
+export function adoptOpen(
+  inc: IncidentView | null | undefined,
+  deviceId: string,
+  now: number,
+  seconds: number,
+): Extract<PulseiraAction, { type: "adopt_open" }> | undefined {
+  if (!inc || inc.device_id !== deviceId || (inc.status !== "detected" && inc.status !== "alarm")) return undefined;
+  return { type: "adopt_open", now, seconds, impact_g: inc.sensor_trace?.impact_g ?? 0 };
 }
 
 /** "Ajuda acionada": the real steps once the server sent them, a waiting line after 10 s without. */

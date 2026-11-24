@@ -10,6 +10,7 @@ import {
   NOTED_MS,
   RECORDING_MS,
   SIMULATED_FALL,
+  adoptOpen,
   ajudaView,
   countdownSeconds,
   initialPulseira,
@@ -267,10 +268,17 @@ function LivePulseira() {
 
   // Refs read by callbacks that outlive a render (socket handlers, the effect performer).
   const device = useRef<DeviceClient>(undefined);
-  const fallRef = useRef<string>(undefined);
+  /**
+   * The `fall_detected` id of the current fall, settled by the chain once that event is queued. Each answer
+   * captures the promise of its own fall, so a newer fall cannot change where an older answer goes.
+   * `undefined` (an adopted incident) lets the server pick the device's open incident.
+   */
+  const fallId = useRef<Promise<string | undefined>>(Promise.resolve(undefined));
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const clipBusy = useRef(false);
   const live = useRef({ voice, location, mic, feedback, seconds });
+  /** Settles once the escalation policy was read (or failed): the answer window is known then. */
+  const policyRead = useRef<Promise<unknown>>(Promise.resolve());
   live.current = { voice, location, mic, feedback, seconds };
 
   const send = (e: DeviceEventBody) => device.current?.send(e);
@@ -285,13 +293,18 @@ function LivePulseira() {
         case "pause_listening":
           live.current.voice.pause();
           break;
-        case "send_fall":
-          fallRef.current = undefined;
+        case "send_fall": {
+          let settle!: (id: string | undefined) => void;
+          fallId.current = new Promise((r) => (settle = r));
           setIncident(undefined);
           later(async () => {
-            await live.current.location.sendNow(); // ≤ 2.5 s, so the alert has a fresh place
-            const id = send({ type: "fall_detected", ...fx.fall });
-            fallRef.current = id;
+            let id: string | undefined;
+            try {
+              await live.current.location.sendNow(); // ≤ 2.5 s, so the alert has a fresh place
+              id = send({ type: "fall_detected", ...fx.fall });
+            } finally {
+              settle(id); // always, or the answers of this fall would wait forever
+            }
             const m = live.current.mic;
             if (id && m && device.current && !clipBusy.current) {
               clipBusy.current = true;
@@ -304,15 +317,22 @@ function LivePulseira() {
             }
           });
           break;
-        case "send_checked":
-          later(() => send({ type: "fall_checked", incident_ref: fallRef.current, calm: fx.calm, mad_g: fx.mad_g, gyro_median_dps: fx.gyro_median_dps }));
+        }
+        case "send_checked": {
+          const ref = fallId.current;
+          later(async () => send({ type: "fall_checked", incident_ref: await ref, calm: fx.calm, mad_g: fx.mad_g, gyro_median_dps: fx.gyro_median_dps }));
           break;
-        case "triage_answer":
-          later(() => send({ type: "triage_answer", incident_ref: fallRef.current, answer: fx.answer }));
+        }
+        case "triage_answer": {
+          const ref = fallId.current;
+          later(async () => send({ type: "triage_answer", incident_ref: await ref, answer: fx.answer }));
           break;
-        case "fall_confirmed":
-          later(() => send({ type: "fall_confirmed", incident_ref: fallRef.current, impact_g: fx.impact_g }));
+        }
+        case "fall_confirmed": {
+          const ref = fallId.current;
+          later(async () => send({ type: "fall_confirmed", incident_ref: await ref, impact_g: fx.impact_g }));
           break;
+        }
       }
     }
   }, []);
@@ -388,7 +408,7 @@ function LivePulseira() {
     });
     device.current = client;
     let alive = true;
-    apiGet<Policy>(`/api/persons/${PERSON_ID}/escalation-policy`)
+    policyRead.current = apiGet<Policy>(`/api/persons/${PERSON_ID}/escalation-policy`)
       .then((p) => {
         if (!alive) return;
         setSeconds(countdownSeconds(p));
@@ -407,6 +427,35 @@ function LivePulseira() {
       device.current = undefined;
     };
   }, [onCommand, resync]);
+
+  /**
+   * After a reload or a closed tab, an incident of this wristband may still wait for an answer (the server has
+   * no triage timer): the next fall would only be a repeat of it. Once started and online, take it back with
+   * a fresh window, once per page load.
+   */
+  const adopted = useRef(false);
+  useEffect(() => {
+    if (!started || conn !== "online" || adopted.current) return;
+    adopted.current = true;
+    void (async () => {
+      await policyRead.current; // the window comes from the policy
+      let open: IncidentView | null | undefined;
+      try {
+        open = (await apiGet<Overview>(`/api/persons/${PERSON_ID}/overview`)).active_incident;
+      } catch {
+        adopted.current = false; // offline: try again on the next connect
+        return;
+      }
+      const action = adoptOpen(open, DEVICE_ID, Date.now(), live.current.seconds);
+      if (!action || !open || isFallKind(machine.current.kind)) return;
+      // The view does not carry the incident's device event id: with no incident_ref, the server sends the
+      // answer to the device's latest open incident, which is this one.
+      fallId.current = Promise.resolve(undefined);
+      incidentRef.current = open;
+      setIncident(open);
+      dispatch(action);
+    })();
+  }, [started, conn, dispatch]);
 
   // A caregiver closed the incident: the wristband goes back to listening.
   useEffect(() => {
