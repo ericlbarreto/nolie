@@ -1,0 +1,90 @@
+import type { DeviceClient } from "./device";
+
+/**
+ * The 30 s fall clip. It reuses the page's one microphone stream (Task 4's `openMic`): an AudioWorklet
+ * (`/pcm-worklet.js`, plain JS in `web/public/`) posts Float32 blocks at `ctx.sampleRate`, and they are
+ * box-averaged down to 16 kHz 16-bit PCM here, then streamed through the device client.
+ */
+export const CLIP_MS = 30_000;
+export const CLIP_RATE = 16_000;
+
+const toInt16 = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+
+/** One-shot downsample: output sample i is the mean of input [floor(i·r), floor((i+1)·r)), r = fromRate / toRate. */
+export function downsample(input: Float32Array, fromRate: number, toRate = CLIP_RATE): Int16Array {
+  const ds = createDownsampler(fromRate, toRate);
+  return ds.push(input);
+}
+
+/** Streaming version of `downsample`: feeding it blocks gives exactly the samples of one call on the whole input. */
+export function createDownsampler(fromRate: number, toRate = CLIP_RATE): { push(block: Float32Array): Int16Array } {
+  const ratio = fromRate / toRate;
+  let pending = new Float32Array(0);
+  let base = 0; // global index of pending[0]
+  let produced = 0; // output samples so far
+  return {
+    push(block) {
+      const buf = new Float32Array(pending.length + block.length);
+      buf.set(pending);
+      buf.set(block, pending.length);
+      const end = base + buf.length;
+      const out: number[] = [];
+      for (;;) {
+        const from = Math.floor(produced * ratio);
+        const to = Math.max(from + 1, Math.floor((produced + 1) * ratio));
+        if (to > end) break;
+        let sum = 0;
+        for (let i = from; i < to; i++) sum += buf[i - base]!;
+        out.push(toInt16(sum / (to - from)));
+        produced++;
+      }
+      const keepFrom = Math.floor(produced * ratio);
+      pending = buf.slice(keepFrom - base);
+      base = keepFrom;
+      return Int16Array.from(out);
+    },
+  };
+}
+
+const modules = new WeakMap<AudioContext, Promise<void>>();
+
+/**
+ * Records `ms` of the open microphone into a clip tied to the fall (`incident_ref` = the fall_detected id).
+ * Resolves when the clip ended (true if the server acked it). Never throws: no worklet means no clip.
+ */
+export async function recordClip(o: {
+  mic: { stream: MediaStream; ctx: AudioContext };
+  device: DeviceClient;
+  incidentRef: string;
+  ms?: number;
+}): Promise<boolean> {
+  const { ctx, stream } = o.mic;
+  let src: MediaStreamAudioSourceNode | undefined;
+  let node: AudioWorkletNode | undefined;
+  let sink: GainNode | undefined;
+  try {
+    if (!ctx.audioWorklet) return false;
+    let loaded = modules.get(ctx);
+    if (!loaded) {
+      loaded = ctx.audioWorklet.addModule("/pcm-worklet.js");
+      modules.set(ctx, loaded);
+    }
+    await loaded;
+    const clip = o.device.startClip({ incident_ref: o.incidentRef });
+    const ds = createDownsampler(ctx.sampleRate);
+    src = ctx.createMediaStreamSource(stream);
+    node = new AudioWorkletNode(ctx, "pcm-tap");
+    sink = ctx.createGain();
+    sink.gain.value = 0; // the node must be pulled by the graph to run, but nothing is played
+    node.port.onmessage = (e: MessageEvent<Float32Array>) => clip.write(ds.push(e.data));
+    src.connect(node).connect(sink).connect(ctx.destination);
+    await new Promise((r) => setTimeout(r, o.ms ?? CLIP_MS));
+    node.port.onmessage = null;
+    return await clip.end();
+  } catch {
+    modules.delete(ctx);
+    return false;
+  } finally {
+    try { src?.disconnect(); node?.disconnect(); sink?.disconnect(); } catch { /* already gone */ }
+  }
+}

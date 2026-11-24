@@ -3,7 +3,6 @@ export const person = {
   id: "person_seu_jose",
   name: "Seu José",
   age: 78,
-  battery: 82,
 };
 
 export const viewer = { name: "Maria", label: "Filha do Seu José", initial: "M" };

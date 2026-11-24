@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_URL, LOCATION_TOKEN, PERSON_ID } from "../../lib/api";
 
-export type LocationState = "off" | "asking" | "on" | "denied" | "unavailable";
+/** "temporary": the phone could not get a fix right now (geo error 2 or 3); sharing goes on and the next reading recovers. */
+export type LocationState = "off" | "asking" | "on" | "temporary" | "denied" | "unavailable";
 
 export const MIN_INTERVAL_MS = 300_000;
 export const MIN_DISTANCE_M = 50;
@@ -76,12 +77,19 @@ export function useLocationSharing(): {
   const watchId = useRef<number | undefined>(undefined);
   const latest = useRef<GeolocationPosition | undefined>(undefined);
   const lastSent = useRef<Point | undefined>(undefined);
+  /** A POST on the way: watch readings do not start another one before it succeeds or fails (offline). */
+  const inFlight = useRef(false);
 
   const send = useCallback(async (p: GeolocationPosition) => {
-    const ok = await post(toReport(p));
-    if (ok) {
-      lastSent.current = { at: p.timestamp, lat: p.coords.latitude, lng: p.coords.longitude };
-      setLastSentAt(new Date());
+    inFlight.current = true;
+    try {
+      const ok = await post(toReport(p));
+      if (ok) {
+        lastSent.current = { at: p.timestamp, lat: p.coords.latitude, lng: p.coords.longitude };
+        setLastSentAt(new Date());
+      }
+    } finally {
+      inFlight.current = false;
     }
   }, []);
 
@@ -104,12 +112,17 @@ export function useLocationSharing(): {
         latest.current = p;
         setState("on");
         const next = { at: p.timestamp, lat: p.coords.latitude, lng: p.coords.longitude };
-        if (shouldSend(lastSent.current, next)) void send(p);
+        if (!inFlight.current && shouldSend(lastSent.current, next)) void send(p);
       },
       (e) => {
-        if (watchId.current !== undefined) navigator.geolocation.clearWatch(watchId.current);
-        watchId.current = undefined;
-        setState(geoErrorState(e));
+        // Only a refusal ends the sharing; no fix or a timeout is transient: keep watching.
+        if (geoErrorState(e) === "denied") {
+          if (watchId.current !== undefined) navigator.geolocation.clearWatch(watchId.current);
+          watchId.current = undefined;
+          setState("denied");
+        } else {
+          setState("temporary");
+        }
       },
       { enableHighAccuracy: true },
     );
