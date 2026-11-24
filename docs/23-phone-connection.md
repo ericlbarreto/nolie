@@ -4,7 +4,7 @@
 
 ## Decision that shapes this document
 
-**Update 2026-11-24 (D12, D19 to D26): the jury tests with a virtual wristband in the phone browser, and it is built.** `/pulseira` with the API on is the wristband and the locator in one device (Flow A, `26-features-and-frontend.md`); the real wristband is for the video and the final, with the phone as locator only (Flow B, proposal P10, not built). The text below predates that decision and describes the real wristband (Flow B). The real wristband is for the video and the final (D8, superseded in part by D12); the virtual wristband (Flow A) is the phone test path. Location is **nice to have**; the stage demo can work without it (D6). If we want it, we want a **quick win**. The iPhone Shortcut is only an **example** of a quick win (Eric), not a requirement.
+**Update 2026-11-24 (D12, D19 to D26): the jury tests with a virtual wristband in the phone browser, and it is built.** `/pulseira` with the API on is the wristband and the locator in one device (Flow A, `26-features-and-frontend.md`); the real wristband is for the video and the final (D8, superseded in part by D12), with the phone as locator only (Flow B, proposal P10, not built). The text below predates that decision and describes the real wristband (Flow B); the virtual wristband (Flow A) is the phone test path. Location is **nice to have**; the stage demo can work without it (D6). If we want it, we want a **quick win**. The iPhone Shortcut is only an **example** of a quick win (Eric), not a requirement.
 
 ## Two different needs
 
@@ -70,17 +70,17 @@ Networking: the iPhone must reach the server. On the same Wi-Fi this is the lapt
 
 ## What already exists in the API
 
-- `POST /api/persons/:personId/location` (body `lat`, `lng`, optional `accuracy_m` and `captured_at`) and `GET /api/persons/:personId/location` (adds `age_s`).
+- `POST /api/persons/:personId/location` (body `lat`, `lng`, optional `accuracy_m` and `captured_at`) `GET /api/persons/:personId/location` (adds `age_s`) and `DELETE /api/persons/:personId/location` (forgets it, `204`).
 - An optional shared secret in the `LOCATION_TOKEN` environment variable, sent as `Authorization: Bearer <token>`. **A demo-grade secret, not real authentication.**
 - The location is also pushed to dashboards over `/ws/dashboard`.
 - Verified with automated tests and with real HTTP calls (`curl`), **not** with an iPhone.
 
 ## Location from the virtual wristband (Flow A)
 
-- On `/pulseira` the person taps "Compartilhar localização" and accepts the browser permission; "Parar de compartilhar" turns it off. Nothing is sent before that, and the caregiver's phone never sends location.
+- On `/pulseira` the person taps "Compartilhar localização" and accepts the browser permission; "Parar de compartilhar" stops new reports and deletes the last point on the server (`DELETE /api/persons/:id/location`, `204`, same `LOCATION_TOKEN` rule as the POST; best effort, so if it fails the point ages out after 6 hours or goes with an API restart). Nothing is sent before the tap, and the caregiver's phone never sends location.
 - The page posts the reading to `POST /api/persons/:id/location` with `captured_at` set to the time of the reading.
 - The server keeps only the **latest** location per person, **in memory** (lost on restart), and uses it for an alert for at most **6 hours** (`PHONE_LOCATION_MAX_AGE_S` in `api/src/alerts/incident/location.ts`). Older, or none: the registered address; with no address either, the alert says "Local não informado". Never a room (Q4).
-- With `SEED_ADDRESS=0` the demo person has no address, so the phone location is the only source (D25).
+- With `SEED_ADDRESS=0` on a fresh database the demo person has no address, so the phone location is the only source (D25). An existing database keeps the address it already has (the seed only fills what is missing).
 - The page keeps reporting only while it is open and the screen is on (iOS pauses `watchPosition` otherwise).
 
 ## Freshness and honesty

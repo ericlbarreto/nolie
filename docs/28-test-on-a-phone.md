@@ -14,7 +14,7 @@ If the first load gets HTTP 429 (quick tunnels cap in-flight requests), serve th
 
 ## What `/pulseira` does on the phone
 
-With `VITE_API_URL` set, `/pulseira` is the real virtual wristband (Flow A, `docs/11` D19 to D26): "Começar" asks for motion, microphone and wake lock; it listens all the time; a fall comes from the phone sensor or "Simular queda". "Compartilhar localização" is optional. For a run where the place comes only from the phone, start the API with `SEED_ADDRESS=0` (the alert then shows the phone location or "Local não informado"). `/pulseira?dev=1` adds the test panel (needs `DEV_TOOLS` on in the API).
+With `VITE_API_URL` set, `/pulseira` is the real virtual wristband (Flow A, `docs/11` D19 to D26): "Começar" asks for motion, microphone and wake lock; it listens all the time; a fall comes from the phone sensor or "Simular queda". "Compartilhar localização" is optional. For a run where the place comes only from the phone, start the API with `SEED_ADDRESS=0` **and a fresh database name in `MONGODB_URI`** (the alert then shows the phone location or "Local não informado"). `SEED_ADDRESS=0` only stops the seed from writing the demo address: a database that already has it keeps it (the seed fills only what is missing). Use a fresh database name in `MONGODB_URI`, or remove `address` from the `person_seu_jose` record first. `/pulseira?dev=1` adds the test panel (needs `DEV_TOOLS` on in the API).
 
 ## Phone
 

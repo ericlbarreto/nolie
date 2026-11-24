@@ -16,7 +16,7 @@ The firmware (`fall_detector`, `03-fall-detection.md`) already computes everythi
 | Button B during the alarm | `triage_answer { incident_ref, answer: "help" }` | "Preciso de ajuda" (escalates at once) |
 | 20 s without an answer | `fall_confirmed` | Starts the escalation |
 | Button A held 1.5 s | `sos` | SOS incident |
-| Battery | `heartbeat { battery, wifi_rssi }` | Battery and "pulseira online" |
+| Battery | `heartbeat { battery?, wifi_rssi? }` | Battery and "pulseira online" (the virtual wristband sends no battery, D22) |
 
 Notes:
 
@@ -34,7 +34,7 @@ Notes:
 | `triage_answer` | `device_id`, `id`, `incident_ref`, `answer` (`ok` or `help`) | ✅ schema and server |
 | `command_ack` | `device_id`, `id` (the command id) | ✅ schema and server |
 | `fall_confirmed`, `fall_cancelled`, `sos` | `device_id`, `id`, `device_ms` (+ `impact_g` for confirmed) | ✅ schema and server; ⬜ firmware |
-| `heartbeat` | `device_id`, `battery`, `wifi_rssi?` | ✅ schema and server; ⬜ firmware |
+| `heartbeat` | `device_id`, `battery?`, `wifi_rssi?` | ✅ schema and server; ⬜ firmware |
 | `audio_start` / binary frames / `audio_end` | below | ✅ schema, server and tests; ⬜ firmware |
 
 The server answers `{ "type": "ack", "id": ... }` for events that carry an `id`, and `{ "type": "error", ... }` for invalid input without closing the connection.
@@ -83,7 +83,7 @@ Implemented in P6: the server sends `{ "type":"command", "id", "name", "args", "
 | Screen | Endpoint | Status | Owner |
 |---|---|---|---|
 | (all) | `GET /health` | ✅ | |
-| Alert detail: location | `POST` and `GET /api/persons/:id/location` (the `GET` adds `age_s`) | ✅ | Eric |
+| Alert detail: location | `POST`, `GET` and `DELETE /api/persons/:id/location` (the `GET` adds `age_s`; `DELETE` forgets the point, `204`) | ✅ | Eric |
 | Alert detail: audio player | `GET /api/clips/:clipId`, `GET /api/clips/:clipId/audio.wav` | ✅ | Eric |
 | Panel and alerts | `GET /api/persons/:id/incidents`, `GET /api/incidents/:id` (now with the incident `location`), `POST /api/incidents/:id/resolve`, `POST /api/incidents/:id/false-alarm` | ✅ | Eric |
 | Pairing the wristband to a person | `POST /api/devices/pair` | ⬜ | Eric |

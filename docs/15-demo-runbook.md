@@ -12,9 +12,9 @@ The jury has no real wristband (D12). They open the link on their phone and the 
 
 1. Open `/pulseira` in Safari or Chrome (not inside WhatsApp or Instagram) and tap "Começar": motion, microphone and wake lock in one tap. Keep the screen on and the page open.
 2. Speak a message, for example "O remédio da pressão tá acabando": a recado and a tarefa appear on `/agente`. The phone is always listening; there is no button to talk.
-3. Optional: "Compartilhar localização". Without it, and without an address (`SEED_ADDRESS=0`), the alert says "Local não informado".
+3. Optional: "Compartilhar localização". Without it, and without an address (`SEED_ADDRESS=0` on a fresh database: an existing one keeps its address), the alert says "Local não informado".
 4. Drop the phone on something soft, or tap "Simular queda". The screen asks "Você está bem?" with the countdown from the person's policy (20 s when missing).
-5. Answer "Estou bem" (the incident is cancelled), "Preciso de ajuda" (escalation), or do nothing: when the countdown ends the phone confirms the fall and escalation starts. The 30 s clip is recorded from the detection and plays on `/alerta/:id`.
+5. Answer "Estou bem" (the incident is cancelled), "Preciso de ajuda agora" (escalation), or do nothing: when the countdown ends the phone confirms the fall and escalation starts. The 30 s clip is recorded from the detection and plays on `/alerta/:id`.
 6. On a laptop, `/painel` shows the alert with the phone's last location ("Ver no mapa") or "Local não informado".
 
 Rehearsal: a fresh database name in `MONGODB_URI`, `DEMO_TOKEN` set, `DEV_TOOLS=1` only for the rehearsal (the "Limpar relatos" reset on `?dev=1`), the tunnel running. For the final link the API runs with `DEV_TOOLS=0`. Without `VITE_API_URL` the old local demo still works.
