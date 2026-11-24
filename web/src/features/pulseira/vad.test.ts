@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { createSegmenter } from "./vad";
+
+/** Runs readings 100 ms apart from t = 0 and returns every non-"none" action with its time. */
+function run(readings: number[]) {
+  const seg = createSegmenter();
+  const out: { t: number; a: string }[] = [];
+  readings.forEach((r, i) => { const a = seg.step(r, i * 100); if (a !== "none" && a !== "start") out.push({ t: i * 100, a }); });
+  return out;
+}
+const rep = (v: number, n: number) => Array<number>(n).fill(v);
+
+describe("createSegmenter", () => {
+  it("sends 1400 ms after the last loud tick", () => {
+    const out = run([...rep(0.001, 5), ...rep(0.05, 10), ...rep(0.001, 20)]);
+    expect(out).toEqual([{ t: 1400 + 1400, a: "send" }]); // last loud tick at 1400 ms
+  });
+  it("discards speech shorter than 350 ms", () => {
+    const out = run([...rep(0.001, 5), ...rep(0.05, 3), ...rep(0.001, 20)]);
+    expect(out.map((x) => x.a)).toEqual(["discard"]);
+  });
+  it("discards 8000 ms of silence", () => {
+    expect(run(rep(0.001, 82)).map((x) => x.a)).toEqual(["discard"]);
+  });
+  it("cuts at 30000 ms of continuous speech", () => {
+    const out = run([...rep(0.001, 5), ...rep(0.05, 300)]);
+    expect(out).toEqual([{ t: 30000, a: "send" }]);
+  });
+  it("reports start on the first loud tick", () => {
+    const seg = createSegmenter();
+    const acts = [...rep(0.001, 5), 0.05].map((r, i) => seg.step(r, i * 100));
+    expect(acts[5]).toBe("start");
+  });
+});
