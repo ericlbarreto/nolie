@@ -81,7 +81,7 @@ export function ProntaBody({
           transition={{ duration: 3, ease: "easeInOut", repeat: Infinity }}
         >
           <MicIcon />
-          <div className="text-center text-lg leading-[22px] font-semibold text-[#4A2C82]">
+          <div className="text-center text-[18px] leading-[22px] font-semibold text-[#4A2C82]">
             {deaf ? "Microfone" : "Estou"}
             <br />
             {deaf ? "desligado" : "ouvindo"}
@@ -198,7 +198,7 @@ export function QuedaBody({ startedAt, deadline, onOk, who = "a Maria" }: { star
             />
           </svg>
           <div
-            className="font-display text-3xl leading-display font-semibold text-urgent tabular-nums"
+            className="font-display text-2xl leading-display font-semibold text-urgent tabular-nums"
             aria-live="off"
           >
             {left}
@@ -211,7 +211,7 @@ export function QuedaBody({ startedAt, deadline, onOk, who = "a Maria" }: { star
       <button
         type="button"
         onClick={onOk}
-        className="flex h-20 w-full shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-strong font-sans text-xl leading-tight font-bold text-on-primary transition-opacity active:opacity-90"
+        className="flex h-20 w-full shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-strong font-sans text-lg leading-tight font-bold text-on-primary transition-opacity active:opacity-90"
       >
         Estou bem
       </button>
@@ -294,7 +294,7 @@ export function AjudaBody({ at }: { at: number }) {
 
   return (
     <div className="flex flex-1 flex-col gap-3 px-5 pt-5 pb-4">
-      <h2 className="m-0 text-xl leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
+      <h2 className="m-0 text-lg leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
       <ol className="m-0 flex list-none flex-col p-0">
         {steps.map((s, i) => (
           <motion.li
@@ -306,7 +306,7 @@ export function AjudaBody({ at }: { at: number }) {
           >
             <div
               className={`w-14 shrink-0 font-display leading-tight font-bold whitespace-pre ${
-                s.timeSize === "xl" ? "text-lg" : "text-base"
+                s.timeSize === "xl" ? "text-base" : "text-sm"
               } ${s.timeMuted ? "text-ink-muted" : "text-ink"}`}
             >
               {s.time}
@@ -331,7 +331,7 @@ const body = "flex flex-1 flex-col justify-center gap-4 px-5 py-6";
 export function StartBody({ inAppBrowser }: { inAppBrowser: boolean }) {
   return (
     <div className={body}>
-      <p className="m-0 text-xl leading-snug font-semibold text-ink">
+      <p className="m-0 text-[20px] leading-[28px] font-semibold text-ink">
         Este celular vai funcionar como a pulseira do Seu José. Ele vai ouvir o que você fala e perceber se você cair. É uma demonstração: não fale dados pessoais.
       </p>
       {inAppBrowser && <p className="m-0 rounded-md bg-urgent-soft px-3.5 py-2.5 text-sm leading-[20px] font-semibold text-urgent">Abra este link no Safari ou no Chrome.</p>}
@@ -423,7 +423,7 @@ export function AckBody({ ack }: { ack: VoiceAck }) {
 export function LiveAjudaBody({ view, incident, names }: { view: "steps" | "waiting" | "sending"; incident?: IncidentView; names: Record<string, string> }) {
   return (
     <div className="flex flex-1 flex-col gap-3 px-5 pt-5 pb-4">
-      <h2 className="m-0 text-xl leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
+      <h2 className="m-0 text-lg leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
       {view === "steps" && incident && <Escalation rows={escalationRows(incident, names, true)} desktop={false} />}
       {view === "waiting" && <p className="m-0 text-base leading-normal text-ink">Pedimos ajuda. Aguardando resposta da família.</p>}
       {view === "sending" && <p className="m-0 text-base leading-normal text-ink-muted">Avisando a família…</p>}
