@@ -158,7 +158,11 @@ export function agentSummaryFrom(messages: ApiMessage[], tasks: ApiTask[]): Agen
  * `messages`/`tasks` are `undefined` when the voice side is off. `incidentsToday` is the number of incidents in
  * today's timeline: the card never calls the day quiet when one was closed earlier. Counts only, no verdict.
  */
-export function allClearFrom(messages: ApiMessage[] | undefined, tasks: ApiTask[] | undefined, now: Date, incidentsToday: number | null = 0): AllClearSummary {
+export function allClearFrom(messages: ApiMessage[] | undefined, tasks: ApiTask[] | undefined, now: Date, incidentsToday: number | null | "error" = 0): AllClearSummary {
+  // `"error"`: the timeline failed to load. Report that, claim nothing about the day.
+  if (incidentsToday === "error") {
+    return { status: "Nenhum alerta agora.", title: "Sem alerta agora", summary: "Não deu para carregar o resumo do dia.", meta: `Atualizado às ${hhmm(now.toISOString())}`, phone: "" };
+  }
   // `null`: the timeline has not loaded, so the card cannot say anything about the day yet.
   if (incidentsToday === null) {
     return { status: "Nenhum alerta agora.", title: "Sem alerta agora", summary: "Carregando o resumo do dia…", meta: `Atualizado às ${hhmm(now.toISOString())}`, phone: "" };
@@ -208,4 +212,9 @@ export function actionError(status: number): string {
   if (status === 409) return "Esse alerta já foi encerrado.";
   if (status === 0) return "Sem conexão com o servidor. Nada foi salvo.";
   return "Não deu para salvar. Tente de novo.";
+}
+
+/** Copy for the timeline area when the day could not be loaded; `null` when there is nothing to say. */
+export function timelineErrorCopy(isError: boolean): string | null {
+  return isError ? "Não deu para carregar o dia." : null;
 }

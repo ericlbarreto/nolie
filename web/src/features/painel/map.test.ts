@@ -19,7 +19,7 @@ describe("applyIncidentUpdate", () => {
   });
 });
 
-import { agentSummaryFrom, alertFrom, allClearFrom, dayEventsFrom, greetingFrom, weeklyInsightsFrom, type ApiMessage, type ApiTask } from "./map";
+import { agentSummaryFrom, alertFrom, allClearFrom, timelineErrorCopy, dayEventsFrom, greetingFrom, weeklyInsightsFrom, type ApiMessage, type ApiTask } from "./map";
 import type { ApiInsights } from "../agente/live";
 
 // 2026-11-15 is a Sunday; 17:45Z is 14h45 in São Paulo.
@@ -156,6 +156,14 @@ describe("agent and all-clear summaries", () => {
     const a = allClearFrom([], [], AFTERNOON, null);
     expect(a.status).toBe("Nenhum alerta agora.");
     expect(a.summary).toBe("Carregando o resumo do dia…");
+  });
+
+  it("allClearFrom says the day could not be loaded when the timeline failed", () => {
+    const a = allClearFrom([], [], AFTERNOON, "error");
+    expect(a.status).toBe("Nenhum alerta agora.");
+    expect(a.summary).toBe("Não deu para carregar o resumo do dia.");
+    expect(timelineErrorCopy(true)).toBe("Não deu para carregar o dia.");
+    expect(timelineErrorCopy(false)).toBeNull();
   });
 
   it("allClearFrom with recados and tasks", () => {

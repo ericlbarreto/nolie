@@ -26,7 +26,7 @@ import {
   type WeeklyInsights,
 } from "../features/painel/data";
 import { useOverview, usePainelLive, useTimeline, useVoiceDay } from "../features/painel/live";
-import { actionError, agentSummaryFrom, alertFrom, allClearFrom, dayEventsFrom, greetingFrom, weeklyInsightsFrom } from "../features/painel/map";
+import { actionError, agentSummaryFrom, alertFrom, allClearFrom, dayEventsFrom, greetingFrom, timelineErrorCopy, weeklyInsightsFrom } from "../features/painel/map";
 
 /** `?estado=alerta` / `?estado=tudo-bem` force a state (for screenshots). */
 function useAlertActive() {
@@ -52,6 +52,7 @@ interface PainelViewProps {
   events: DayEvent[];
   /** False while the timeline loads, so "Nada registrado hoje." never flashes. */
   timelineReady?: boolean;
+  timelineError?: boolean;
   /** `null` hides the card (the voice side is off or has nothing yet). */
   agent: AgentSummary | null;
   insights: WeeklyInsights | null;
@@ -60,7 +61,7 @@ interface PainelViewProps {
   actionError?: string | null;
 }
 
-function PainelView({ greeting, active, alert: activeAlertData, startedAt, allClear, events, timelineReady = true, agent, insights, onFalseAlarm, actionError: failure }: PainelViewProps) {
+function PainelView({ greeting, active, alert: activeAlertData, startedAt, allClear, events, timelineReady = true, timelineError = false, agent, insights, onFalseAlarm, actionError: failure }: PainelViewProps) {
   const reduce = useReducedMotion();
 
   const swap = {
@@ -106,6 +107,7 @@ function PainelView({ greeting, active, alert: activeAlertData, startedAt, allCl
       <div className="flex flex-col pb-6 md:flex-row md:flex-wrap md:items-start md:gap-10 md:px-16 md:pt-10 md:pb-12 lg:flex-nowrap">
         <StaggerItem className="px-5 pt-8 pb-2 md:basis-full md:p-0 lg:grow-[1.2] lg:basis-0">
           {timelineReady && <DayTimeline events={events} alertActive={active} />}
+          {timelineErrorCopy(timelineError) && <p className="text-sm text-muted-foreground">{timelineErrorCopy(timelineError)}</p>}
         </StaggerItem>
         {agent && (
           <StaggerItem className="mx-4 mt-4 md:m-0 md:grow md:basis-0">
@@ -187,9 +189,10 @@ function LivePainel() {
       active={active}
       alert={incident ? alertFrom(incident, names, now) : activeAlert}
       startedAt={incident?.opened_at ?? now.toISOString()}
-      allClear={allClearFrom(voice?.messages, voice?.tasks, now, timeline.data ? timeline.data.items.length : null)}
+      allClear={allClearFrom(voice?.messages, voice?.tasks, now, timeline.data ? timeline.data.items.length : timeline.isError ? "error" : null)}
       events={timeline.data ? dayEventsFrom(timeline.data, voice?.messages) : []}
       timelineReady={!!timeline.data}
+      timelineError={timeline.isError && !timeline.data}
       agent={voice ? agentSummaryFrom(voice.messages, voice.tasks) : null}
       insights={voice ? weeklyInsightsFrom(voice.insights, voice.tasks) : null}
       onFalseAlarm={() => void onFalseAlarm()}
