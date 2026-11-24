@@ -415,13 +415,7 @@ export function LocationCard({ state, dismissed, onShare, onDismiss, onStop }: {
           <PillButton onClick={onDismiss}>Agora não</PillButton>
         </div>
       )}
-      {(state === "on" || state === "temporary" || state === "asking") && (
-        <>
-          <PillButton onClick={onStop}>Parar de compartilhar</PillButton>
-          {/* Stopping does not delete the point on the server (no route for it yet): say so. */}
-          <p className="m-0 text-base leading-normal text-ink-muted">A última localização enviada fica guardada por até 6 horas.</p>
-        </>
-      )}
+      {(state === "on" || state === "temporary" || state === "asking") && <PillButton onClick={onStop}>Parar de compartilhar</PillButton>}
     </section>
   );
 }
