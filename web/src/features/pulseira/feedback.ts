@@ -53,11 +53,4 @@ export function useAlertFeedback() {
   };
 }
 
-/**
- * TODO(fall-sensor): read DeviceMotion on the phone and call `onFall` when the
- * v2 detector thresholds are crossed (see docs/03-fall-detection.md). Not
- * implemented yet: "Simular queda" is the only trigger for now.
- */
-export function useFallSensor(_onFall: () => void): void {
-  // Intentionally empty.
-}
+export { useFallSensor } from "./motion";
