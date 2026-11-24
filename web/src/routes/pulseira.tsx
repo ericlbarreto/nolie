@@ -27,11 +27,9 @@ import {
 } from "../features/pulseira/machine";
 import { ClockHeader, Footer, Notice, PillButton, QuietLink, StatusRow, TitleHeader } from "../features/pulseira/chrome";
 import {
-  AckBody,
   AjudaBody,
-  AnalysingBody,
   AnotadoBody,
-  CorrectingBody,
+  LiveNote,
   GravandoBody,
   LiveAjudaBody,
   LocationCard,
@@ -613,15 +611,9 @@ function LivePulseira() {
 
       {started && state.kind === "pronta" && (
         <>
-          {voice.state === "window" && voice.ack ? (
-            <AckBody ack={voice.ack} />
-          ) : voice.state === "analysing" ? (
-            <AnalysingBody />
-          ) : voice.state === "correcting" ? (
-            <CorrectingBody />
-          ) : (
-            <ProntaBody hint={micError && sensor.state === "on" ? "A detecção de queda continua ligada." : undefined} />
-          )}
+          {/* Always the listening circle: understanding a phrase never replaces it (the mic keeps cutting phrases). */}
+          <ProntaBody hint={micError && sensor.state === "on" ? "A detecção de queda continua ligada." : undefined} />
+          <LiveNote analysing={voice.queued > 0} ack={voice.state === "window" ? voice.ack : undefined} />
           {voice.notice && <Notice>{voice.notice}</Notice>}
           {micDenied && <Notice tone="urgent">{micDeniedText(ua)}</Notice>}
           {micError === "unavailable" && <Notice tone="urgent">O microfone não está disponível neste celular.</Notice>}
@@ -638,21 +630,10 @@ function LivePulseira() {
             onStop={location.stop}
           />
           <Footer>
-            {voice.state === "window" ? (
-              <div className="flex gap-3">
-                <PillButton className="flex-1" onClick={voice.pressB}>
-                  Corrigir
-                </PillButton>
-                <PillButton tone="solid" className="flex-1" onClick={voice.pressA}>
-                  Certo
-                </PillButton>
-              </div>
-            ) : (
-              <PillButton onClick={simulate}>
-                <PhoneIcon />
-                Simular queda
-              </PillButton>
-            )}
+            <PillButton onClick={simulate}>
+              <PhoneIcon />
+              Simular queda
+            </PillButton>
           </Footer>
         </>
       )}

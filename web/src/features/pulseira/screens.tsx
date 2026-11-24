@@ -357,6 +357,35 @@ export function CorrectingBody() {
   );
 }
 
+/**
+ * One quiet line under the listening circle, so the wristband never stops listening to show a screen:
+ * "Entendendo…" while a phrase is with the server, then what was noted. No buttons: it commits by itself.
+ */
+export function LiveNote({ analysing, ack }: { analysing: boolean; ack?: VoiceAck }) {
+  const reduce = useReducedMotion();
+  if (!ack && !analysing) return null;
+  return (
+    <motion.div
+      key={ack ? `ack-${ack.title}` : "analysing"}
+      role="status"
+      className={`mx-6 flex flex-col gap-1 rounded-lg p-4 ${ack?.urgent ? "bg-urgent-soft" : "bg-paper"}`}
+      initial={reduce ? false : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, ease: easeOutSoft }}
+    >
+      {ack ? (
+        <>
+          <div className="text-base leading-snug font-semibold text-ink-muted">Anotei:</div>
+          <div className="text-lg leading-snug font-bold text-ink">{ack.title}</div>
+          {ack.subtitle && <div className="text-base leading-snug text-ink">{ack.subtitle}</div>}
+        </>
+      ) : (
+        <div className="text-base leading-snug font-semibold text-ink-muted">Entendendo o que você disse…</div>
+      )}
+    </motion.div>
+  );
+}
+
 /** "Anotado" with the server's real understanding of the phrase. */
 export function AckBody({ ack }: { ack: VoiceAck }) {
   const reduce = useReducedMotion();
