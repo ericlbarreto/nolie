@@ -3,6 +3,40 @@ import { ApiCodeError, DEVICE_ID, PERSON_ID, apiPostCoded } from "../../lib/api"
 import type { ConnStatus } from "./machine";
 import type { LocationState } from "./location";
 import { PillButton, QuietLink } from "./chrome";
+import { heardLog, type HeardLine } from "./voice";
+
+const heardStatus: Record<HeardLine["status"], string> = { sending: "transcrevendo…", heard: "", empty: "não entendi nada", failed: "não consegui enviar" };
+const hhmmss = (t: number) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+/** Every phrase sent and the transcript the server made of it, newest first (`?dev=1` only). */
+function HeardList() {
+  const [lines, setLines] = useState<HeardLine[]>([]);
+  useEffect(() => {
+    const read = () => setLines(heardLog.map((l) => ({ ...l })));
+    read();
+    const id = window.setInterval(read, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="m-0 text-sm leading-[18px] font-bold">O que a pulseira ouviu</h3>
+      {lines.length === 0 ? (
+        <p className="m-0 text-sm text-ink-muted">Nada ainda. Fale uma frase e pare um instante.</p>
+      ) : (
+        <ol aria-live="polite" className="m-0 flex max-h-64 list-none flex-col gap-2 overflow-y-auto p-0">
+          {lines.map((l) => (
+            <li key={l.id} className="flex gap-2 text-sm leading-5">
+              <span className="shrink-0 font-mono text-xs leading-5 text-ink-muted">{hhmmss(l.at)}</span>
+              <span className={l.status === "heard" ? "text-ink" : "text-ink-muted"}>
+                {l.status === "heard" ? `"${l.text}"` : `${l.text} · ${heardStatus[l.status]}`}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
 
 const connText: Record<ConnStatus, string> = { connecting: "Conectando", online: "Conectada", offline: "Sem conexão" };
 const locationText: Record<LocationState, string> = {
@@ -94,6 +128,8 @@ export function DevPanel({
         </div>
       </dl>
       {diagText && <p className="m-0 font-mono text-xs leading-4 break-all text-ink-muted">{diagText}</p>}
+
+      <HeardList />
 
       <form onSubmit={submit} className="flex gap-2">
         <input
