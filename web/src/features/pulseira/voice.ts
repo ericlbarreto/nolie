@@ -10,7 +10,7 @@ const NOTICE_MS = 6000;
 const MIMES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 
 /** Counters for the `?dev=1` diagnostics line; not used by the listening logic. */
-export const voiceDebug = { mime: "", recorder: "none", sent: 0, discarded: 0, uploadError: "", peak: 0, max: 0 };
+export const voiceDebug = { mime: "", recorder: "none", sent: 0, discarded: 0, uploadError: "", peak: 0, max: 0, thr: 0 };
 
 /** One phrase as the `?dev=1` panel shows it: what the server heard, newest first. */
 export type HeardLine = { id: number; at: number; text: string; status: "sending" | "heard" | "empty" | "failed" };
@@ -209,6 +209,7 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
       if (paused.current) return;
       if (!rec && !useChrome) startRecorder();
       const a = seg.step(rms, performance.now() - t0);
+      voiceDebug.thr = seg.threshold();
       if (useChrome) return;
       if (a === "send") { voiceDebug.sent++; stopRecorder(true); startRecorder(); }
       else if (a === "discard") { voiceDebug.discarded++; stopRecorder(false); startRecorder(); }

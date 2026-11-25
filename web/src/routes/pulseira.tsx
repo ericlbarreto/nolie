@@ -557,7 +557,7 @@ function LivePulseira() {
       `mic:${m ? "ok" : (live.current.micError ?? "—")}`,
       `audio:${m?.ctx.state ?? "—"}`,
       `track:${m?.stream.getAudioTracks()[0]?.readyState ?? "—"}${m?.stream.getAudioTracks()[0]?.muted ? "/mudo" : ""}`,
-      `nível:${v.peak.toFixed(3)} máx:${v.max.toFixed(3)}`,
+      `nível:${v.peak.toFixed(3)} máx:${v.max.toFixed(3)} limiar:${v.thr.toFixed(3)}`,
       `voz:${live.current.voice.state}`,
       `grav:${v.recorder} ${v.mime}`,
       `frases:${v.sent} desc:${v.discarded}`,

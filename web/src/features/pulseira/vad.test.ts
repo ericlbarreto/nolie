@@ -67,3 +67,35 @@ describe("createSegmenter on a quiet phone mic", () => {
     expect(out).toContain("send");
   });
 });
+
+describe("createSegmenter when the mic level changes", () => {
+  const feeder = () => {
+    const seg = createSegmenter();
+    const out: string[] = [];
+    let t = 0;
+    const feed = (rms: number, ms: number) => { for (let end = t + ms; t < end; t += 100) out.push(seg.step(rms, t)); };
+    return { seg, out, feed };
+  };
+
+  it("still cuts phrases after the gain drops (the browser's gain control turned the mic down)", () => {
+    const { out, feed } = feeder();
+    feed(0.004, 600); // loud room at the start: floor 0.004, speech must pass 0.012
+    feed(0.03, 1000);
+    feed(0.004, 1600);
+    expect(out.filter((a) => a === "send")).toHaveLength(1);
+    feed(0.0008, 6000); // the gain went down: the background now reads 0.0008
+    feed(0.006, 1000); // the same voice, quieter now: below the old 0.012
+    feed(0.0008, 1600);
+    expect(out.filter((a) => a === "send")).toHaveLength(2);
+  });
+
+  it("measures again after 30 s of nonstop 'speech' (a fan turned on), then cuts phrases over it", () => {
+    const { out, feed } = feeder();
+    feed(0.001, 600);
+    feed(0.01, 30000); // the fan
+    feed(0.01, 1000); // new floor: the fan
+    feed(0.05, 1000); // speech over the fan
+    feed(0.01, 1600);
+    expect(out.filter((a) => a === "send")).toHaveLength(2); // the 30 s of fan, then the phrase
+  });
+});
