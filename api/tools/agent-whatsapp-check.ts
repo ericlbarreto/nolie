@@ -9,7 +9,8 @@
 //   TEST_TO                                            the one number that may receive the test (E.164, for example +5511999999999); needed for --send
 //
 // The send goes through the same gateway as the server, with an allow-list of TEST_TO alone, a cap of one message and
-// the prefix "[TESTE]". Exit codes: 0 ok (or a dry run without credentials), 1 a check failed, 2 --send without TEST_TO.
+// the prefix "[TESTE]". Exit codes: 0 ok (or a dry run without credentials), 1 a check failed, 2 --send without credentials or without TEST_TO.
+// With credentials set, even the dry run makes one read-only request to the Graph API.
 
 import { pathToFileURL } from "node:url";
 import { metaGateway } from "../src/agent/channels/whatsapp/gateway.js";
@@ -25,6 +26,10 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
   const to = env.TEST_TO?.trim();
 
   if (!token || !phoneNumberId) {
+    if (send) {
+      console.error("--send needs WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID. Nothing was sent.");
+      return 2;
+    }
     console.log("Dry run only: set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID to check the sender number. Nothing was sent.");
     return 0;
   }
@@ -34,6 +39,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
   }
 
   // Read only: which number is behind the id.
+  console.log("Making one read-only Graph API request (GET phone number).");
   try {
     const res = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(phoneNumberId)}?fields=display_phone_number,verified_name`, {
       headers: { Authorization: `Bearer ${token}` },

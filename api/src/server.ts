@@ -29,6 +29,7 @@ const voiceDb = config.voiceEnabled && kind === "mongodb" ? mongoose.connection.
 // The agent on WhatsApp: only with the token, the number id and an allow-list (the Meta test number sends to a few people).
 let whatsappGateway: ReturnType<typeof metaGateway> | undefined;
 let whatsappWarning: string | undefined;
+const whatsappNotes: string[] = [];
 let whatsappAllowed = 0;
 if (config.AGENT_WHATSAPP === "1") {
   const allowTo = config.AGENT_WHATSAPP_ALLOW_TO.split(",").map((n) => n.trim()).filter(Boolean);
@@ -40,6 +41,9 @@ if (config.AGENT_WHATSAPP === "1") {
       apiVersion: config.WHATSAPP_API_VERSION, allowTo, log: (m) => console.log(m),
     });
     whatsappAllowed = allowTo.length;
+    const noInbound = !config.WHATSAPP_APP_SECRET ? "WHATSAPP_APP_SECRET" : !config.WHATSAPP_VERIFY_TOKEN ? "WHATSAPP_VERIFY_TOKEN" : undefined;
+    if (noInbound) whatsappNotes.push(`agent whatsapp: ${noInbound} is not set, so the WhatsApp webhook is not registered and no inbound WhatsApp message can arrive (outbound sends still work)`);
+    if (!voiceDb) whatsappNotes.push("agent whatsapp: the active-listening module is not running (needs MONGODB_URI and VOICE_ENABLED not 0), so the agent channel is inert");
   }
 }
 
@@ -66,6 +70,7 @@ app.log.info(`storage: ${kind}`);
 app.log.info(voiceDb ? "active listening: on (needs the keys of the speech and language providers; see docs/27)" : "active listening: off (set MONGODB_URI to turn it on)");
 if (whatsappGateway) app.log.info(`agent whatsapp: on (${whatsappAllowed} allowed numbers)`);
 else if (whatsappWarning) app.log.warn(whatsappWarning);
+for (const note of whatsappNotes) app.log.warn(note);
 app.log.info(`real channels: ${providers.real.length ? providers.real.join(", ") : "none (all simulated)"}`);
 if (providers.real.length && !config.DEMO_PHONE_MARIA && !config.DEMO_PHONE_PEDRO) {
   app.log.warn("real channels are on but the demo caregivers still have fake phone numbers (DEMO_PHONE_*)");

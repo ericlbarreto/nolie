@@ -50,7 +50,7 @@ Read only in `src/config.ts`. An empty value counts as not set.
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | unset | Real phone call. All three plus `PUBLIC_BASE_URL`, or the call stays simulated |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | unset | Real WhatsApp message. Both, or the message stays simulated |
 | `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | unset | Needed for the delivered and read receipts webhook (the token has at least 8 characters) |
-| `AGENT_WHATSAPP` | `0` | `1` turns on the family agent on WhatsApp (needs `MONGODB_URI`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, the webhook settings and the allow-list below; else the server logs why it is off) |
+| `AGENT_WHATSAPP` | `0` | `1` turns on the family agent on WhatsApp. The gateway starts only with `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and `AGENT_WHATSAPP_ALLOW_TO` (else the server logs "agent whatsapp: off"). To receive messages it also needs `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` (webhook) and the active-listening module (`MONGODB_URI`); without them the server logs a warning naming what is missing |
 | `AGENT_WHATSAPP_ALLOW_TO` | empty | Comma list of E.164 numbers the agent may write to. Anything else is refused |
 | `WHATSAPP_API_VERSION` | `v21.0` | Graph API version |
 | `WHATSAPP_TEMPLATE_FALL`, `WHATSAPP_TEMPLATE_SYMPTOM`, `WHATSAPP_TEMPLATE_WEEKLY` | `queda_detectada`, `sintoma_detectado`, `resumo_semanal` | Names of the approved templates |
