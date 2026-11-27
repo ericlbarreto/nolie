@@ -11,7 +11,7 @@ const tool = (name: string, e = env()) => toolsFor(e).find((t) => t.name === nam
 
 describe("toolsFor", () => {
   it("adds the propose tools only when a proposal sink exists", () => {
-    expect(toolsFor({ data: fakeData(), now: NOW }).map((t) => t.name)).toHaveLength(6);
+    expect(toolsFor({ data: fakeData(), now: NOW }).map((t) => t.name)).toHaveLength(7);
     expect(toolsFor(env()).map((t) => t.name)).toEqual(expect.arrayContaining(["propose_create_task", "propose_claim_task", "propose_task_done"]));
   });
 });

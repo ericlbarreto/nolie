@@ -106,3 +106,28 @@ describe("clarifications", () => {
 suite("agent store clarifications", () => {
   it("in Mongo", async () => { await clarificationContract(await createAgentStore(client!.db("t_clarify"))); });
 });
+
+/** The same contract for the Mongo store and the in-memory fake. */
+async function consultationContract(store: AgentStore) {
+  const a = await store.saveConsultation({ personId: "p1", caregiverId: "cg_maria", transcript: "Primeira", at: new Date("2026-11-20T12:00:00Z") });
+  const b = await store.saveConsultation({ personId: "p1", caregiverId: "cg_maria", transcript: "Segunda", at: new Date("2026-11-22T12:00:00Z") });
+  await store.saveConsultation({ personId: "p2", caregiverId: "cg_x", transcript: "De outra pessoa", at: new Date("2026-11-22T12:00:00Z") });
+  expect(a.id).toMatch(/^cons_/);
+  expect(await store.consultationsSince("p1", "2026-11-01T00:00:00Z")).toEqual([
+    { id: a.id, at: "2026-11-20T12:00:00.000Z", appointmentTitle: null, transcript: "Primeira" },
+    { id: b.id, at: "2026-11-22T12:00:00.000Z", appointmentTitle: null, transcript: "Segunda" },
+  ]);
+  expect((await store.consultationsSince("p1", "2026-11-21T00:00:00Z")).map((n) => n.id)).toEqual([b.id]);
+  expect(await store.deleteConsultation("p2", a.id)).toBe(false); // not theirs
+  expect(await store.deleteConsultation("p1", a.id)).toBe(true);
+  expect(await store.deleteConsultation("p1", a.id)).toBe(false);
+  expect((await store.consultationsSince("p1", "2026-11-01T00:00:00Z")).map((n) => n.id)).toEqual([b.id]);
+}
+
+describe("consultations", () => {
+  it("in memory", async () => { await consultationContract(createMemoryAgentStore()); });
+});
+
+suite("agent store consultations", () => {
+  it("in Mongo", async () => { await consultationContract(await createAgentStore(client!.db("t_consult"))); });
+});

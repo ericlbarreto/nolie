@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type mongoose from "mongoose";
 import type { Option } from "./clarify/choice.js";
 import type { ProposalKind } from "./tools.js";
+import type { ConsultationNote } from "./data.js";
 
 // The MongoDB driver comes through mongoose (already a dependency of the API), like the voice store.
 type Db = mongoose.mongo.Db;
@@ -51,8 +52,12 @@ export interface AgentStore {
   /** The caregiver's mode, whether or not it has expired (the caller compares `expiresAt` with its clock). */
   getMode(caregiverId: string): Promise<{ mode: string; expiresAt: Date } | undefined>;
   clearMode(caregiverId: string): Promise<void>;
-  /** Keeps the transcript of a consultation (never the audio). Returns its id. */
-  saveConsultation(c: { personId: string; caregiverId: string; transcript: string; at: Date }): Promise<string>;
+  /** Keeps the transcript of a consultation (never the audio). `appointmentId` is for a later link; the tool matches by time. */
+  saveConsultation(c: { personId: string; caregiverId: string; appointmentId?: string | null; transcript: string; at: Date }): Promise<{ id: string }>;
+  /** The person's consultation notes from `fromIso` on, oldest first. `appointmentTitle` is always null here: the caller links titles. */
+  consultationsSince(personId: string, fromIso: string): Promise<ConsultationNote[]>;
+  /** True when a note of this person was removed; false when there was none (so a second delete is false). */
+  deleteConsultation(personId: string, id: string): Promise<boolean>;
 }
 
 const PREFIX = "agent_";
@@ -185,8 +190,15 @@ export async function createAgentStore(db: Db): Promise<AgentStore> {
     },
     async saveConsultation(c) {
       const id = `cons_${randomBytes(5).toString("hex")}`;
-      await consultations.insertOne({ _id: id, person_id: c.personId, caregiver_id: c.caregiverId, appointment_id: null, transcript: c.transcript, created_at: c.at });
-      return id;
+      await consultations.insertOne({ _id: id, person_id: c.personId, caregiver_id: c.caregiverId, appointment_id: c.appointmentId ?? null, transcript: c.transcript, created_at: c.at });
+      return { id };
+    },
+    async consultationsSince(personId, fromIso) {
+      const docs = await consultations.find({ person_id: personId, created_at: { $gte: new Date(fromIso) } }).sort({ created_at: 1 }).toArray();
+      return docs.map((d) => ({ id: d._id, at: d.created_at.toISOString(), appointmentTitle: null, transcript: d.transcript }));
+    },
+    async deleteConsultation(personId, id) {
+      return (await consultations.deleteOne({ _id: id, person_id: personId })).deletedCount === 1;
     },
   };
 }

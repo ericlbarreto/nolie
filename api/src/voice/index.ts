@@ -20,6 +20,7 @@ import { executeProposal, type WritePort } from "../agent/proposals.js";
 import { createClarifyPort } from "../agent/clarify/port.js";
 import { runClarifications, type ClarifyDeps } from "../agent/clarify/engine.js";
 import { registerAgentRoutes } from "../agent/routes.js";
+import { LINK_WINDOW_MS, linkAppointments, registerConsultationRoutes } from "../agent/consultations.js";
 import { registerConversationRoutes } from "./conversation-routes.js";
 import { repositoryDirectory } from "./directory.js";
 import type { Deps } from "./engine.js";
@@ -119,10 +120,17 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
       return ok;
     },
   };
+  const appointmentsFrom = (personId: string, fromIso: string) => store.appointmentsFrom(personId, fromIso);
+  const consultationsOf = async (personId: string, fromIso: string) => {
+    const notes = await agentStore.consultationsSince(personId, fromIso);
+    return notes.length ? linkAppointments(notes, await appointmentsFrom(personId, new Date(Date.parse(fromIso) - LINK_WINDOW_MS).toISOString())) : notes;
+  };
+  const transcriber = transcriberFromConfig(o.config);
+  const transcribe = o.overrides?.transcribe ?? (async (audio: Buffer, mime: string) => transcriber.transcribe(audio, { hints: [], mime }));
   const agent = createFamilyAgent({
     propose: (personId, caregiverId, p) => { const at = deps.now(); return agentStore.createProposal({ personId, caregiverId, ...p, createdAt: at, expiresAt: new Date(at.getTime() + PROPOSAL_TTL_MS) }); },
     complete: model,
-    data: (personId) => storeAgentData({ store, directory, personId, now: deps.now }),
+    data: (personId) => storeAgentData({ store, directory, personId, now: deps.now, consultations: consultationsOf }),
     fallback: answerer ?? rulesAnswerer,
     fallbackContext: (personId) => buildAgentContext(deps, directory, personId),
     now: deps.now,
@@ -130,16 +138,16 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
   });
   registerConversationRoutes(app, { deps, directory, demoToken: o.demoToken, agent });
   registerAgentRoutes(app, { store: agentStore, directory, demoToken: o.demoToken, port, now: deps.now });
+  registerConsultationRoutes(app, { store: agentStore, directory, transcribe, appointmentsFrom, demoToken: o.demoToken, now: deps.now });
   let inbound: VoiceHandle["inbound"];
   const gateway = o.overrides?.gateway ?? o.whatsapp?.gateway;
   const clarify = createClarifyPort(deps);
   if (gateway) {
-    const transcriber = transcriberFromConfig(o.config);
     const router = createChannelRouter({
       agent, gateway, store: agentStore, directory,
       conversations: storeConversations(store),
       personIds: () => (o.demoPersonId ? [o.demoPersonId] : []),
-      transcribe: o.overrides?.transcribe ?? (async (audio, mime) => transcriber.transcribe(audio, { hints: [], mime })),
+      transcribe,
       clarify,
       proposals: { execute: (id, caregiverId, decision) => executeProposal(agentStore, port, id, caregiverId, deps.now(), decision) },
       consultations: { save: (c) => agentStore.saveConsultation(c) },
@@ -159,7 +167,7 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
     const { everyS: _everyS, ...policy } = proactive;
     engine = {
       personIds: () => (o.demoPersonId ? [o.demoPersonId] : []),
-      data: (personId) => storeAgentData({ store, directory, personId, now: deps.now }),
+      data: (personId) => storeAgentData({ store, directory, personId, now: deps.now, consultations: consultationsOf }),
       directory, store: agentStore, feed: storeFeed(store, notify), gateway, policy, now: deps.now, log: o.log,
     };
   }

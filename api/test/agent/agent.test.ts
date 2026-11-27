@@ -66,7 +66,7 @@ describe("family agent", () => {
     ]);
     expect(requests[0]!.system).toContain("segunda-feira, 23/11/2026");
     expect(requests[0]!.system).toContain("Seu José");
-    expect(requests[0]!.tools).toHaveLength(6);
+    expect(requests[0]!.tools).toHaveLength(7);
   });
 
   it.each([

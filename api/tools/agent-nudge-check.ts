@@ -44,6 +44,7 @@ export function syntheticData(now: Date): AgentData {
     appointments: async () => [],
     week: async () => "3 relatos de dor na barriga.",
     medications: async () => [],
+    consultations: async () => [],
     caregiverNames: async () => new Map(),
   };
 }

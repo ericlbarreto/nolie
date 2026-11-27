@@ -102,7 +102,19 @@ export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Rec
     async saveConsultation(c) {
       const id = `cons_${(++seq).toString(16).padStart(10, "0")}`;
       consultations.push({ id, personId: c.personId, caregiverId: c.caregiverId, appointmentId: null, transcript: c.transcript, createdAt: c.at });
-      return id;
+      return { id };
+    },
+    async consultationsSince(personId, fromIso) {
+      return consultations
+        .filter((c) => c.personId === personId && c.createdAt.getTime() >= Date.parse(fromIso))
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .map((c) => ({ id: c.id, at: c.createdAt.toISOString(), appointmentTitle: null, transcript: c.transcript }));
+    },
+    async deleteConsultation(personId, id) {
+      const i = consultations.findIndex((c) => c.id === id && c.personId === personId);
+      if (i < 0) return false;
+      consultations.splice(i, 1);
+      return true;
     },
   };
 }

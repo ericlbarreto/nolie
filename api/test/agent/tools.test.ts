@@ -6,8 +6,8 @@ const tool = (name: string): Tool => TOOLS.find((t) => t.name === name)!;
 const env = (data = fakeData()) => ({ data, now: NOW });
 
 describe("tool catalog", () => {
-  it("has the six read tools with a description and an object schema", () => {
-    expect(TOOLS.map((t) => t.name)).toEqual(["recent_messages", "open_tasks", "upcoming_appointments", "week_summary", "medications", "show_chart"]);
+  it("has the seven read tools with a description and an object schema", () => {
+    expect(TOOLS.map((t) => t.name)).toEqual(["recent_messages", "open_tasks", "upcoming_appointments", "week_summary", "medications", "show_chart", "consultation_notes"]);
     for (const t of TOOLS) {
       expect(t.description.length).toBeGreaterThan(20);
       expect(t.input_schema).toMatchObject({ type: "object" });

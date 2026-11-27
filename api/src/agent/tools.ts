@@ -171,7 +171,32 @@ const show_chart: Tool = {
   },
 };
 
-export const TOOLS: Tool[] = [recent_messages, open_tasks, upcoming_appointments, week_summary, medications, show_chart];
+/** The most transcript text one answer carries, whatever the number of notes. */
+const CONSULTATION_CHARS = 1500;
+
+const consultation_notes: Tool = {
+  name: "consultation_notes",
+  description:
+    "O que foi dito em consultas que a família gravou (só o texto, com data e a consulta). Use para 'o que o médico disse?'. Só cite o que está ali; nunca interprete nem diagnostique.",
+  input_schema: { type: "object", properties: { days: { type: "integer", minimum: 1, maximum: 90, description: "Quantos dias para trás (padrão 30)." } }, additionalProperties: false },
+  async run(input, env) {
+    const { days } = z.object({ days: z.number().int().min(1).max(90).default(30) }).parse(input ?? {});
+    const notes = [...(await env.data.consultations(sinceIso(env.now, days)))].sort((a, b) => b.at.localeCompare(a.at)); // the newest first, so the cut drops the oldest
+    if (!notes.length) return { text: `Nenhuma consulta gravada nos últimos ${days} dias.` };
+    let left = CONSULTATION_CHARS;
+    const lines: string[] = [];
+    for (const n of notes) {
+      if (left <= 0) break;
+      const cut = n.transcript.length > left;
+      const said = cut ? `${n.transcript.slice(0, left)}…` : n.transcript;
+      left -= n.transcript.length;
+      lines.push(`- ${ddmm(spYmd(n.at))}${n.appointmentTitle ? ` [${esc(n.appointmentTitle)}]` : ""} “${esc(said)}”`);
+    }
+    return { text: lines.join("\n") };
+  },
+};
+
+export const TOOLS: Tool[] = [recent_messages, open_tasks, upcoming_appointments, week_summary, medications, show_chart, consultation_notes];
 
 const NOT_DONE_YET = "Proposta criada: o familiar precisa confirmar. Ainda não foi feito.";
 

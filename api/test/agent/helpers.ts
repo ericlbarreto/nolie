@@ -22,6 +22,7 @@ export const fakeData = (o: Partial<AgentData> = {}): AgentData => ({
   appointments: async () => [],
   week: async () => "Resumo da semana: 3 relatos de dor.",
   medications: async () => [],
+  consultations: async () => [],
   caregiverNames: async () => new Map([["cg_maria", "Maria"]]),
   ...o,
 });
