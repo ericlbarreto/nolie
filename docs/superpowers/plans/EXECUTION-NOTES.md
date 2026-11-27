@@ -57,7 +57,7 @@ Decision (Eric): the system must not name a room, because nothing in the product
 
 Branch `feat/agent-core`, built from plans A to D under `docs/superpowers/plans/2026-11-27-*`. The plan texts were corrected where they were wrong (C task 2 `toMessages` merge; D tasks 2 to 4).
 
-- **Known failing test:** `test/voice/wiring.test.ts` "sobe junto" (the elder's city is null). It fails without our changes too.
+- **Fixed:** `test/voice/wiring.test.ts` "sobe junto" (the elder's city was null) was NOT pre-existing upstream. An earlier PR (#7) added an address to the Person seed, which made `seedVoiceDemo` skip the city. Fixed in commit 253f3fd (`api/src/voice/seed.ts`); the whole API suite passes.
 - **Prerequisite:** `feat/agente-live-insights` conflicts with `main` in `api/src/voice/person-routes.ts` and `web/src/features/agente/pages.tsx`; resolve that before this branch can be merged.
 - **Browser checks not done:** the chart block, the confirm buttons and the manual acceptance (held medicine question answered with "1", "sim" on a proposal, "consulta" plus a voice note) have not been run in a browser or on a real phone.
 - **Meta constraints:** the test number only reaches an allow-list (`AGENT_WHATSAPP_ALLOW_TO`); the templates `agente_novidade` and `agente_pergunta` must be created (`agent-templates --create`) and approved; the app is shared with the other WhatsApp features. Unrelated to `TWILIO`.
