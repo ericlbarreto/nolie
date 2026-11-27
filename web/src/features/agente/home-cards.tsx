@@ -4,6 +4,7 @@ import { HOME_LIMIT, priceValue, rankRecados, rankTasks, recadoWeight } from "./
 import { recadoStatus, toneClass } from "./recados";
 import { taskStatus, useAgente } from "./state";
 import { AskMenu, OwnerLabel } from "./tasks";
+import { CategoryChip, categoryStyle } from "./category";
 import { SeeMore } from "./see-more";
 import { DarkButton, LineButton } from "./ui";
 
@@ -38,7 +39,7 @@ export function TaskRow({ task }: { task: Task }) {
     <article className={`flex flex-col gap-3 rounded-lg p-5 ${status === "done" ? "bg-resolved-soft" : "bg-paper"}`}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="text-xs leading-[18px] text-ink-muted">{task.category} · pedido às {task.requestedAt}</p>
+          <p className="flex flex-wrap items-center gap-2 text-xs leading-[18px] text-ink-muted"><CategoryChip category={task.category} /> pedido às {task.requestedAt}</p>
           <h3 className="text-[18px] leading-[26px] font-semibold text-ink">
             <Link to={taskPath(task.id)} className={`rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${status === "done" ? "text-ink-muted line-through" : ""}`}>{task.title}</Link>
           </h3>
@@ -97,14 +98,15 @@ export function RecadoRow({ recado, tasks }: { recado: Recado; tasks: Task[] }) 
   const weight = recadoWeight(recado);
   return (
     <li className="border-t border-rule first:border-t-0">
-      <Link to={recadoPath(recado.id)} className="flex flex-wrap gap-x-5 gap-y-1.5 rounded-sm py-4 hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink md:flex-nowrap">
+      <Link to={recadoPath(recado.id)} className="relative flex flex-wrap gap-x-5 gap-y-1.5 rounded-sm py-4 pl-4 hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink md:flex-nowrap">
+        <span aria-hidden className={`absolute top-4 bottom-4 left-0 w-[3px] rounded-full ${categoryStyle(recado.category).bar}`} />
         <p className="w-[52px] shrink-0 text-sm leading-[22px] font-semibold text-ink">{recado.time}</p>
         <div className="flex min-w-0 grow basis-0 flex-col gap-0.5">
           <p className="text-[16px] leading-[22px] font-medium text-ink">{recado.quote}</p>
           <p className="line-clamp-2 text-sm leading-[22px] text-ink-muted">{recado.action}</p>
         </div>
         <div className="flex shrink-0 basis-full items-baseline gap-2 pl-[72px] md:w-[150px] md:basis-auto md:flex-col md:items-end md:gap-0.5 md:pl-0">
-          <p className="text-xs leading-[18px] text-ink-muted">{recado.category}</p>
+          <CategoryChip category={recado.category} />
           <p className={`text-[14px] leading-5 font-medium md:text-right ${weight >= 2 ? "text-pending" : toneClass[s.tone]}`}>{s.text}</p>
           {weight >= 2 && <span className="text-[13px] leading-[18px] font-semibold text-ink underline underline-offset-4">Conferir →</span>}
         </div>

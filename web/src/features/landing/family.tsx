@@ -2,7 +2,10 @@ import { motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import { WhatsAppGlyph } from "./cards";
 
-/** WhatsApp on an iPhone, as the family sees it: light header, beige wallpaper, tails on bubbles, blue ticks. */
+/**
+ * WhatsApp on an iPhone, as Maria sees it: a one-to-one chat with the Nolie agent (a business number, not a group),
+ * light header, beige wallpaper, tails on bubbles, blue ticks.
+ */
 
 const SF = '-apple-system, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif';
 const BLUE = "#007AFF";
@@ -44,7 +47,6 @@ function Bubble({ me = false, children, time }: { me?: boolean; children: React.
   );
 }
 
-const name = "block text-[13px] leading-[18px] font-semibold";
 const body = "text-[15px] leading-[20px] text-[#111B21]";
 
 const WAVE = [4, 8, 14, 6, 18, 10, 4, 12, 20, 8, 14, 6, 4, 10, 16, 8, 12, 4, 6, 14, 10, 4, 8, 6, 4];
@@ -116,10 +118,16 @@ function Header() {
         </svg>
         <span className="ml-1 text-[17px] leading-5">12</span>
       </span>
-      <span className="flex size-9 items-center justify-center rounded-full bg-gradient-to-br from-[#C9B6F2] to-[#8E6CD9] text-[14px] font-semibold text-white">SJ</span>
+      <span className="flex size-9 items-center justify-center rounded-full bg-gradient-to-br from-[#C9B6F2] to-[#8E6CD9] text-[14px] font-semibold text-white">N</span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[16px] leading-5 font-semibold text-black">Família do Seu José</span>
-        <span className="truncate text-[12px] leading-4 text-[#8A8A8E]">Maria, Pedro, Nolie</span>
+        <span className="flex items-center gap-1 truncate text-[16px] leading-5 font-semibold text-black">
+          Nolie
+          <svg width="14" height="14" viewBox="0 0 24 24" aria-label="conta comercial verificada">
+            <path d="M12 1.5l2.6 2 3.3-.2.9 3.2 2.8 1.8-1.2 3.1 1.2 3.1-2.8 1.8-.9 3.2-3.3-.2-2.6 2-2.6-2-3.3.2-.9-3.2-2.8-1.8 1.2-3.1-1.2-3.1 2.8-1.8.9-3.2 3.3.2z" fill="#25D366" />
+            <path d="M8 12.3l2.6 2.6L16.2 9" stroke="#fff" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+        <span className="truncate text-[12px] leading-4 text-[#8A8A8E]">agente do Seu José · conta comercial</span>
       </span>
       <span className="flex items-center gap-5 pr-2" style={{ color: BLUE }}>
         <svg width="24" height="16" viewBox="0 0 24 16" aria-hidden>
@@ -186,10 +194,9 @@ function Phone() {
           </motion.div>
           <motion.div variants={item}>
             <Bubble time="09:12">
-              <span className={`${name} text-[#7B4FD6]`}>Nolie</span>
               <VoiceNote />
               <span className={body}>
-                Seu José: “o remédio da pressão tá acabando”. <b>Quem compra?</b>
+                Maria, o Seu José disse: “o remédio da pressão tá acabando”. <b>Você consegue comprar?</b>
               </span>
             </Bubble>
           </motion.div>
@@ -200,8 +207,7 @@ function Phone() {
           </motion.div>
           <motion.div variants={item}>
             <Bubble time="10:41">
-              <span className={`${name} text-[#7B4FD6]`}>Nolie</span>
-              <span className={body}>Combinado, Maria. E a consulta mudou: já coloquei no Google Calendar de vocês.</span>
+              <span className={body}>Combinado! Avisei o Pedro e a Ana que você compra. E a consulta mudou: já coloquei no Google Calendar da família.</span>
               <span className="mt-1.5 flex gap-2 rounded-md bg-[#F0F2F5] p-2">
                 <span className="w-[3px] shrink-0 rounded bg-[#1A73E8]" />
                 <span className="flex flex-col">
@@ -213,7 +219,6 @@ function Phone() {
           </motion.div>
           <motion.div variants={item}>
             <Bubble time="14:33">
-              <span className={`${name} text-[#C4281C]`}>Nolie</span>
               <span className={body}>
                 🔴 <b>Possível queda na sala.</b> Seu José não respondeu à pulseira. Estou ligando para o Pedro agora.
               </span>

@@ -30,12 +30,12 @@ const CASES: Case[] = [
     tag: "Remédio",
     dot: "var(--color-pending)",
     title: "“O remédio da pressão tá acabando.”",
-    body: "Chega no WhatsApp da família e vira tarefa, com quem vai comprar.",
+    body: "A Nolie manda no WhatsApp de cada um da família e vira tarefa, com quem vai comprar.",
     image: "/images/landing/caso-remedio.jpg",
     alt: "Seu José olha a caixa de remédio quase vazia na cozinha.",
     card: (play) => (
-      <WhatsAppNotification sender="Família do Seu José" time="9:12" play={play}>
-        Nolie: Seu José avisou que o remédio da pressão está acabando. Quem compra?
+      <WhatsAppNotification sender="Nolie" time="9:12" play={play}>
+        Seu José avisou que o remédio da pressão está acabando. Você consegue comprar?
       </WhatsAppNotification>
     ),
   },
@@ -66,12 +66,12 @@ const CASES: Case[] = [
     tag: "Alarme falso",
     dot: "var(--color-resolved)",
     title: "“Tô bem, foi só o sofá.”",
-    body: "Se ele responder, a Nolie para na hora e avisa no grupo da família que está tudo bem.",
+    body: "Se ele responder, a Nolie para na hora e avisa a família no WhatsApp que está tudo bem.",
     image: "/images/landing/caso-alarme.jpg",
     alt: "Seu José ri no sofá e faz sinal de positivo.",
     card: (play) => (
-      <WhatsAppNotification sender="Família do Seu José" time="16:20" play={play}>
-        Nolie: Alarme cancelado. Seu José disse “tô bem, foi só o sofá”. Ninguém precisa fazer nada.
+      <WhatsAppNotification sender="Nolie" time="16:20" play={play}>
+        Alarme cancelado. Seu José disse “tô bem, foi só o sofá”. Ninguém precisa fazer nada.
       </WhatsAppNotification>
     ),
   },
