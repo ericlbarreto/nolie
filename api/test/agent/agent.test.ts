@@ -47,6 +47,17 @@ describe("family agent", () => {
     expect(propose).toHaveBeenCalledWith("p1", "cg_maria", { kind: "create_task", payload: { text: "Ligar para a farmácia" }, label: "criar a tarefa “Ligar para a farmácia”" });
   });
 
+  it("falls back to the rules answer when a block label carries a dose, though the paragraphs are clean", async () => {
+    const todos = async () => [{ id: "t1", elder_id: "p1", text: "Dar 2 comprimidos de losartana às 8h", kind: "other", done: false, source_event_id: null, created_at: "2026-11-23T12:00:00Z", owner_kind: null }];
+    const { complete } = script(use("propose_claim_task", { task_id: "t1" }), text("Aguardando a sua confirmação."));
+    const propose = vi.fn(async () => ({ id: "prop_9" }));
+    const log = vi.fn();
+    const agent = createFamilyAgent({ complete, propose, log, data: () => fakeData({ todos }), fallback: async () => ["Resposta pelas regras."], fallbackContext: async () => ctx, now: () => NOW });
+    const r = await agent.reply({ personId: "p1", caregiverId: "cg_maria", text: "Fico com essa tarefa", history: [] });
+    expect(r).toEqual({ paragraphs: ["Resposta pelas regras."], blocks: [], source: "rules" });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("agent_unsafe"));
+  });
+
   it("offers no propose tool without a caregiver, so no proposal can exist", async () => {
     const { complete, requests } = script(text("Certo."));
     const propose = vi.fn(async () => ({ id: "prop_9" }));

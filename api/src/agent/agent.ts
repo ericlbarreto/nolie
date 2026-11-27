@@ -93,6 +93,9 @@ export function createFamilyAgent(o: FamilyAgentOptions): FamilyAgent {
           const paragraphs = paragraphsOf(result.text);
           if (!paragraphs.length) throw new Error("agent_empty");
           if (paragraphs.some(violatesSafety)) throw new Error("agent_unsafe");
+          // Titles and labels are model text too (a proposal label becomes a task on confirm).
+          const blockText = result.blocks.flatMap((b) => (b.type === "chart" ? [b.title, b.unit] : [b.label]));
+          if (blockText.some(violatesSafety)) throw new Error("agent_unsafe");
           return { paragraphs, blocks: result.blocks, source: "agent" };
         } catch (error) {
           o.log?.(`agent: falling back to rules (${error instanceof Error ? error.message : String(error)})`);

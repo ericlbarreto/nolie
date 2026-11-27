@@ -5,7 +5,7 @@ import { CATEGORY } from "../voice/person-routes.js";
 import type { EventRow } from "../voice/store.js";
 import { chartBlock, type Block } from "./blocks.js";
 import type { AgentData } from "./data.js";
-import { esc } from "./guardrails.js";
+import { esc, violatesSafety } from "./guardrails.js";
 import { ddmm, lastDays, sinceIso, spYmd } from "./time.js";
 
 export interface ToolSpec {
@@ -222,6 +222,7 @@ const propose_create_task: Tool = {
   async run(input, env) {
     // The payload keeps the raw trimmed text (it becomes the task title); only the label shown around the model's text is defused.
     const text = z.object({ text: z.string().trim().min(1).max(120) }).parse(input ?? {}).text;
+    if (violatesSafety(text)) throw new Error("unsafe_task"); // a dose or a diagnosis never becomes a task authored by the agent
     return proposed(env, { kind: "create_task", payload: { text }, label: `criar a tarefa “${esc(text)}”` });
   },
 };

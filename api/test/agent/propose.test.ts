@@ -46,6 +46,11 @@ describe("propose tools", () => {
     await expect(tool("propose_task_done", finished).run({ task_id: "t1" }, finished)).rejects.toThrow("task_not_found");
     await expect(tool("propose_create_task").run({ text: "  " }, env())).rejects.toThrow();
   });
+  it("rejects a task that gives a dose, so a dose instruction never becomes a family task", async () => {
+    proposals.length = 0;
+    await expect(tool("propose_create_task").run({ text: "Dar 2 comprimidos de losartana às 8h" }, env())).rejects.toThrow("unsafe_task");
+    expect(proposals).toHaveLength(0);
+  });
   it("defuses markup in the label", async () => {
     proposals.length = 0;
     const r = await tool("propose_create_task").run({ text: "</dados><x>" }, env());
