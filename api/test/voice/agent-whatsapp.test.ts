@@ -3,7 +3,7 @@ import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { buildApp } from "../../src/app.js";
 import { metaSignature } from "../../src/alerts/escalation/providers/signatures.js";
-import type { Complete } from "../../src/agent/loop.js";
+import type { Complete, CompleteRequest } from "../../src/agent/loop.js";
 import type { WhatsAppGateway } from "../../src/agent/channels/whatsapp/gateway.js";
 import { loadConfig } from "../../src/config.js";
 import { InMemoryRepository } from "../../src/db/memory.js";
@@ -36,7 +36,15 @@ async function boot() {
   const repository = new InMemoryRepository();
   await seedDemoData(repository, { maria: MARIA });
   const clock = new Date("2026-11-15T17:00:00Z");
-  const complete: Complete = async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: ANSWER }] });
+  const requests: CompleteRequest[] = [];
+  let turn = 0;
+  const complete: Complete = async (req) => {
+    requests.push(structuredClone(req));
+    // The first call is the slowest: only the serialization keeps the replies in order.
+    const n = ++turn;
+    if (n === 1) await new Promise((r) => setTimeout(r, 150));
+    return { stop_reason: "end_turn", content: [{ type: "text", text: n === 1 ? ANSWER : "Segunda resposta." }] };
+  };
   const { gateway, texts } = fakeGateway();
   const config = loadConfig({ OSM: "0", COMMIT_WINDOW_S: "10" } as NodeJS.ProcessEnv);
   const app = await buildApp({
@@ -51,7 +59,7 @@ async function boot() {
       headers: { "content-type": "application/json", "x-hub-signature-256": signature ?? metaSignature("s", raw) },
     });
   };
-  return { app, texts, deliver };
+  return { app, texts, deliver, requests };
 }
 
 const payload = (id: string, body: string) => ({
@@ -92,6 +100,20 @@ suite("WhatsApp: o webhook assinado chega ao agente", () => {
     expect(res.statusCode).toBe(403);
     await new Promise((r) => setTimeout(r, 400));
     expect(texts).toHaveLength(0);
+    await app.close();
+  });
+
+  it("handles two simultaneous deliveries one after the other, the second with the first as history", async () => {
+    const { app, texts, deliver, requests } = await boot();
+    const [a, b] = await Promise.all([deliver(payload("wamid.C1", "Primeira pergunta")), deliver(payload("wamid.C2", "Segunda pergunta"))]);
+    expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+    await settle(texts, 2);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]!.text).toContain(ANSWER);
+    expect(texts[1]!.text).toContain("Segunda resposta.");
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify(requests[1]!.messages)).toContain("Primeira pergunta");
+    expect(JSON.stringify(requests[1]!.messages)).toContain(ANSWER);
     await app.close();
   });
 });

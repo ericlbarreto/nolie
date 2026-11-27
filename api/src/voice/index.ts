@@ -103,7 +103,9 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
       transcribe: o.overrides?.transcribe ?? (async (audio, mime) => transcriber.transcribe(audio, { hints: [], mime })),
       webUrl: o.webOrigin, now: deps.now, log: o.log,
     });
-    inbound = (messages) => router.handle(messages);
+    // One delivery at a time: two overlapping webhooks must not race on the same conversation.
+    let chain: Promise<void> = Promise.resolve();
+    inbound = (messages) => (chain = chain.then(() => router.handle(messages).catch(() => undefined)));
   }
   if (o.config.devTools) registerLab(app, { personId: o.demoPersonId ?? "person_seu_jose", webUrl: o.webOrigin });
 
