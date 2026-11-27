@@ -99,3 +99,10 @@ export function usePainelLive(): void {
     [qc],
   );
 }
+
+/** Recados of one day: today shares the cache with `useVoiceDay`, other days ask `?date=`. */
+export const useDayMessages = (date: string, today: string) =>
+  useQuery(voiceQuery<{ items: ApiMessage[] }>(date === today ? "messages" : `messages-${date}`, date === today ? "/messages?range=day" : `/messages?date=${date}`));
+
+/** The last 7 days of recados: the calendar's dots and the "waiting for a check" count. */
+export const useWeekMessages = () => useQuery(voiceQuery<{ items: ApiMessage[] }>("messages-week", "/messages?range=week"));

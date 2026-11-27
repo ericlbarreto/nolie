@@ -180,12 +180,16 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       return events.map((e) => describeEvent(e, byEvent.get(e.id) ?? [], taskByEvent.get(e.id) ?? null));
     };
 
-    app.get<{ Params: { personId: string }; Querystring: { range?: string; sort?: string; limit?: string } }>("/api/persons/:personId/messages", async (req, reply) => {
+    /** `?date=YYYY-MM-DD` (Brasília) lists that whole day instead of `range`; the Painel's calendar uses it. */
+    app.get<{ Params: { personId: string }; Querystring: { range?: string; date?: string; sort?: string; limit?: string } }>("/api/persons/:personId/messages", async (req, reply) => {
       if (!(await known(req.params.personId))) return reply.code(404).send({ error: "person_not_found" });
       const range = z.enum(["day", "week"]).default("day").parse(req.query.range ?? "day");
+      const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().parse(req.query.date);
       const q = ListQuery.parse({ sort: req.query.sort, limit: req.query.limit });
-      const to = deps.now();
-      const from = range === "day" ? startOfToday() : new Date(startOfToday().getTime() - 6 * 86400_000);
+      const dayStart = date ? new Date(`${date}T03:00:00.000Z`) : null;
+      if (dayStart && Number.isNaN(dayStart.getTime())) return reply.code(400).send({ error: "invalid_date" });
+      const to = dayStart ? new Date(Math.min(dayStart.getTime() + 86400_000, deps.now().getTime())) : deps.now();
+      const from = dayStart ?? (range === "day" ? startOfToday() : new Date(startOfToday().getTime() - 6 * 86400_000));
       const all = await messageItems(req.params.personId, from, to);
       const sorted = [...all].sort(q.sort === "importance" ? (a, b) => b.importance.level - a.importance.level || byRecent(a, b) : byRecent);
       const counts = { needs_caregiver: all.filter((m) => m.needs_caregiver).length, urgent: all.filter((m) => m.urgent).length };

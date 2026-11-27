@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyIncidentUpdate } from "./map";
+import { applyIncidentUpdate, timelineItemsFrom, weekNumbersFrom } from "./map";
 import { makeIncident, makeOverview } from "./fixtures.test-helpers";
 
 describe("applyIncidentUpdate", () => {
@@ -216,5 +216,33 @@ describe("weeklyInsightsFrom", () => {
 
   it("is null when there is nothing to say", () => {
     expect(weeklyInsightsFrom({ highlights: [], total: 0 } as unknown as ApiInsights, [])).toBeNull();
+  });
+});
+
+describe("Home v2 mappers", () => {
+  const msg = (id: string, at: string, quote: string, status = "done") => ({ id, at, quote, category: "Saúde", status });
+
+  it("turns incidents and recados into timeline badges", () => {
+    const items = timelineItemsFrom(
+      { date: "2026-11-21", items: [{ at: "2026-11-21T17:32:07.000Z", kind: "incident", incident_id: "inc_1", type: "fall", status: "escalating", title: "Possível queda: avisando a família" }] },
+      [msg("m1", "2026-11-21T14:05:00.000Z", "Tô meio tonto hoje e não sei se vou conseguir sair pra caminhar")],
+    );
+    expect(items[0]).toMatchObject({ kind: "alerta", time: "14h32", open: true, href: "/alerta/inc_1" });
+    expect(items[1]).toMatchObject({ kind: "recado", time: "11h05", href: "/agente/recados/m1" });
+    expect(items[1]!.text.length).toBeLessThanOrEqual(34);
+    expect(items[1]!.text.endsWith("…")).toBe(true);
+  });
+
+  it("counts the week without judging it", () => {
+    const insights = { from: "", to: "", text: "", total: 5, next_appointment: null, highlights: [{ kind: "symptom" as const, label: "tontura", count: 3 }], counts: { by_type: { symptom: 3, pain: 1 }, symptoms: { tontura: 3 }, pain_by_body_part: { peito: 1 }, by_day: {} } };
+    const week = [msg("a", "2026-11-20T12:00:00Z", "x", "waiting"), msg("b", "2026-11-21T12:00:00Z", "y", "waiting"), msg("c", "2026-11-21T13:00:00Z", "z")];
+    const n = Object.fromEntries(weekNumbersFrom(makeOverview({ last_7_days: { falls: 1, sos: 0, false_alarms: 0, total: 1 } }), insights, week).map((x) => [x.id, x]));
+    expect(n.sintomas!.value).toBe(4);
+    expect(n.quedas).toMatchObject({ value: 1, label: "alerta de queda", tone: "urgent" });
+    expect(n.insights!.value).toBe(1);
+    expect(n.conferir).toMatchObject({ value: 2, tone: "pending", to: "/agente/recados" });
+    expect(n.sintomas!.details.map((d) => [d.text, d.count])).toEqual([["tontura", 3], ["dor (peito)", 1]]);
+    expect(n.insights!.details[0]).toMatchObject({ text: "tontura", count: 3 });
+    expect(n.conferir!.details.map((d) => d.to)).toEqual(["/agente/recados/b", "/agente/recados/a"]);
   });
 });
