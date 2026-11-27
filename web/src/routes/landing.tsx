@@ -1,0 +1,104 @@
+import { useState } from "react";
+import { useNavigate } from "react-router";
+import { motion, useMotionValueEvent, useReducedMotion, useScroll } from "motion/react";
+import { Logo } from "../components/brand";
+import { easeOutSoft } from "../components/motion";
+import { QrModal } from "../features/entrada/qr-modal";
+import { BraceletScroll } from "../features/landing/bracelet-scroll";
+import { Faq } from "../features/landing/faq";
+import { Family } from "../features/landing/family";
+import { Hero } from "../features/landing/hero";
+import { UseCases } from "../features/landing/use-cases";
+import { onAnchorClick } from "../features/landing/scroll-to";
+
+const LINKS = [
+  { href: "#como-funciona", label: "Como funciona" },
+  { href: "#casos", label: "Casos de uso" },
+  { href: "#familia", label: "Para a família" },
+  { href: "#duvidas", label: "Dúvidas" },
+];
+
+/** Floating pill nav: sits in place at the top, then sticks and gets a shadow once the page scrolls. */
+function Nav() {
+  const reduce = useReducedMotion();
+  const { scrollY } = useScroll();
+  const [scrolled, setScrolled] = useState(false);
+  useMotionValueEvent(scrollY, "change", (v) => setScrolled(v > 24));
+  return (
+    <div className="pointer-events-none sticky top-0 z-40 flex justify-center px-4 pt-4 md:pt-6">
+      <motion.nav
+        initial={reduce ? false : { opacity: 0, y: -16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, ease: easeOutSoft }}
+        className={`pointer-events-auto flex items-center gap-6 rounded-full border border-rule bg-white/90 py-3 pr-6 pl-5 backdrop-blur-md transition-shadow duration-300 md:gap-10 md:pl-6 ${
+          scrolled ? "shadow-[0_12px_40px_rgba(29,23,41,0.12)]" : "shadow-[0_8px_30px_rgba(29,23,41,0.06)]"
+        }`}
+      >
+        <a href="#topo" onClick={onAnchorClick} aria-label="Nolie, início">
+          <Logo size={24} textSize={19} />
+        </a>
+        <div className="hidden items-center gap-7 md:flex">
+          {LINKS.map((l) => (
+            <a key={l.href} href={l.href} onClick={onAnchorClick} className="text-[15px] leading-5 text-ink-muted transition-colors hover:text-ink">
+              {l.label}
+            </a>
+          ))}
+        </div>
+      </motion.nav>
+    </div>
+  );
+}
+
+function FinalCta({ onOpenQr }: { onOpenQr: () => void }) {
+  const reduce = useReducedMotion();
+  return (
+    <section className="bg-paper px-4 pt-[120px] pb-24 md:px-10">
+      <motion.div
+        className="mx-auto flex max-w-[1000px] flex-col items-center gap-6 text-center"
+        initial={reduce ? false : { opacity: 0, y: 30 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, margin: "-80px" }}
+        transition={{ duration: 0.8, ease: easeOutSoft }}
+      >
+        <h2 className="text-[48px] leading-[50px] font-bold tracking-[-0.045em] text-ink md:text-[80px] md:leading-[80px]">
+          Teste agora, <span className="font-serif font-normal text-primary-strong italic">no seu celular.</span>
+        </h2>
+        <p className="max-w-[620px] text-[19px] leading-7 text-ink-muted">
+          Aponte a câmera. O celular vira a pulseira do Seu José: jogue no sofá e veja o alerta chegar no painel.
+        </p>
+        <button
+          type="button"
+          onClick={onOpenQr}
+          className="rounded-full bg-ink px-7 py-4 text-[17px] leading-[22px] font-medium text-white transition-transform duration-200 ease-out-soft hover:-translate-y-0.5 active:scale-[0.98]"
+        >
+          Testar no celular
+        </button>
+      </motion.div>
+    </section>
+  );
+}
+
+export default function Landing() {
+  const [qrOpen, setQrOpen] = useState(false);
+  const navigate = useNavigate();
+  const openQr = () => setQrOpen(true);
+  return (
+    <div id="topo" className="min-h-screen overflow-x-clip bg-paper text-ink">
+      <Nav />
+      <main className="-mt-[76px] md:-mt-[84px]">
+        <div className="pt-[76px] md:pt-[84px]">
+          <Hero onOpenQr={openQr} />
+        </div>
+        <UseCases />
+        <BraceletScroll />
+        <Family onOpenPanel={() => navigate("/painel")} />
+        <Faq />
+        <FinalCta onOpenQr={openQr} />
+      </main>
+      <footer className="border-t border-rule bg-paper px-4 py-5 md:px-16">
+        <p className="text-[13px] leading-[18px] text-ink-muted">Dados sintéticos. Imagens geradas por IA. Não substitui o 192.</p>
+      </footer>
+      <QrModal open={qrOpen} onClose={() => setQrOpen(false)} />
+    </div>
+  );
+}
