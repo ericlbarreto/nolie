@@ -108,7 +108,7 @@ const open_tasks: Tool = {
     if (!open.length) return { text: "Nenhuma tarefa em aberto." };
     const owner = (t: (typeof open)[number]) =>
       t.owner_kind === "person" && t.owner_id ? `com ${esc(names.get(t.owner_id) ?? t.owner_id)}` : t.owner_kind === "group" ? "perguntado no grupo" : "sem responsável";
-    return { text: open.slice(0, 20).map((t) => `- ${esc(t.text)} (${owner(t)})`).join("\n") };
+    return { text: open.slice(0, 20).map((t) => `- ${esc(t.text)} (${owner(t)}) [id: ${esc(t.id)}]`).join("\n") };
   },
 };
 

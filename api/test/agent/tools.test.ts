@@ -56,8 +56,8 @@ describe("open_tasks", () => {
       ],
     });
     const r = await tool("open_tasks").run({}, env(data));
-    expect(r.text).toContain("- Comprar o remédio da pressão (com Maria)");
-    expect(r.text).toContain("- Marcar exame (sem responsável)");
+    expect(r.text).toContain("- Comprar o remédio da pressão (com Maria) [id: t1]");
+    expect(r.text).toContain("- Marcar exame (sem responsável) [id: t2]");
     expect(r.text).not.toContain("Já feita");
   });
   it("defuses markup in a caregiver name", async () => {

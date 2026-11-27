@@ -30,6 +30,16 @@ describe("propose tools", () => {
     expect(proposals[0]).toMatchObject({ kind: "claim_task", payload: { task_id: "t1" }, label: "ficar com a tarefa “Comprar o remédio da pressão”" });
     expect(r.blocks).toHaveLength(1);
   });
+  it("takes the id for a proposal from the open_tasks output", async () => {
+    proposals.length = 0;
+    const e = env({ data: fakeData({ todos: async () => [{ ...open, id: "t_9z" }] }) });
+    const listed = (await tool("open_tasks", e).run({}, e)).text;
+    const id = /\[id: ([^\]]+)\]/.exec(listed)?.[1];
+    expect(id).toBe("t_9z");
+    const r = await tool("propose_claim_task", e).run({ task_id: id }, e);
+    expect(r.blocks).toHaveLength(1);
+    expect(proposals[0]).toMatchObject({ kind: "claim_task", payload: { task_id: "t_9z" } });
+  });
   it("refuses an unknown or finished task and an empty text", async () => {
     await expect(tool("propose_claim_task").run({ task_id: "nope" }, env())).rejects.toThrow("task_not_found");
     const finished = env({ data: fakeData({ todos: async () => [{ ...open, done: true }] }) });
