@@ -10,6 +10,7 @@ const agentePages = () => import("./features/agente/pages");
 
 export const router = createBrowserRouter([
   { path: "/", lazy: page(() => import("./routes/entrada")) },
+  { path: "/landing", lazy: page(() => import("./routes/landing")) },
   { path: "/pulseira", lazy: page(() => import("./routes/pulseira")) },
   {
     element: <FamilyLayout />,
