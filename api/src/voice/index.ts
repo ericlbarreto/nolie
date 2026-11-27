@@ -7,6 +7,12 @@ import { createFamilyAgent } from "../agent/agent.js";
 import { claudeComplete } from "../agent/claude.js";
 import { storeAgentData } from "../agent/data.js";
 import type { Complete } from "../agent/loop.js";
+import { createChannelRouter } from "../agent/channels/whatsapp/router.js";
+import { storeConversations } from "../agent/channels/whatsapp/conversation-port.js";
+import { transcriberFromConfig } from "../agent/channels/whatsapp/stt.js";
+import type { WhatsAppGateway } from "../agent/channels/whatsapp/gateway.js";
+import type { InboundMessage } from "../agent/channels/whatsapp/inbound.js";
+import { createAgentStore } from "../agent/store.js";
 import { registerConversationRoutes } from "./conversation-routes.js";
 import { repositoryDirectory } from "./directory.js";
 import type { Deps } from "./engine.js";
@@ -20,6 +26,8 @@ import { startWorker, type WorkerHandle } from "./worker.js";
 export interface VoiceHandle {
   deps: Deps;
   store: Store;
+  /** Hands WhatsApp messages to the agent (only when the channel is on). */
+  inbound?: (messages: InboundMessage[]) => Promise<void>;
   /** Stops the embedded worker (the API calls it on close). */
   stop(): Promise<void>;
 }
@@ -38,9 +46,11 @@ export interface VoiceOptions {
   clock?: () => Date;
   /** Start the embedded worker. The server turns it on; tests drive the worker themselves. */
   startWorker?: boolean;
+  /** The WhatsApp channel of the agent: with a gateway, messages that arrive are answered. */
+  whatsapp?: { gateway?: WhatsAppGateway };
   log?: (message: string) => void;
   /** Test doubles for the providers (speech, prices, pharmacies, planner, Google...). */
-  overrides?: Partial<Pick<VoiceRoutesOptions, "notifier" | "prices" | "pharmacies" | "transcriber" | "speaker" | "extractFn" | "planner" | "google" | "googleFactory" | "googleOAuth">> & { /** The family agent's answers (conversations). Default: Claude when a key is set, else the rules. */ answerer?: Answerer; /** The model of the family agent (tools). Default: Claude when a key is set. */ complete?: Complete };
+  overrides?: Partial<Pick<VoiceRoutesOptions, "notifier" | "prices" | "pharmacies" | "transcriber" | "speaker" | "extractFn" | "planner" | "google" | "googleFactory" | "googleOAuth">> & { /** The family agent's answers (conversations). Default: Claude when a key is set, else the rules. */ answerer?: Answerer; /** The model of the family agent (tools). Default: Claude when a key is set. */ complete?: Complete; /** Test double for the WhatsApp gateway. */ gateway?: WhatsAppGateway; /** Test double for the speech-to-text of a WhatsApp voice note. */ transcribe?: (audio: Buffer, mime: string) => Promise<string> };
 }
 
 /** Live updates reach the dashboards at most every 250 ms per person, however many things changed. */
@@ -65,7 +75,7 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
     }, LIVE_DEBOUNCE_MS));
   };
 
-  const { answerer, complete: _complete, ...providers } = o.overrides ?? {};
+  const { answerer, complete: _complete, gateway: _gateway, transcribe: _transcribe, ...providers } = o.overrides ?? {};
   const { deps } = registerVoiceRoutes(app, {
     cfg: o.config, store, now: o.clock, demoToken: o.demoToken, notify,
     returnOrigins: o.webOrigin ? [o.webOrigin] : [], ...providers,
@@ -81,12 +91,26 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
     log: o.log,
   });
   registerConversationRoutes(app, { deps, directory, demoToken: o.demoToken, agent });
+  let inbound: VoiceHandle["inbound"];
+  const gateway = o.overrides?.gateway ?? o.whatsapp?.gateway;
+  if (gateway) {
+    const agentStore = await createAgentStore(o.db);
+    const transcriber = transcriberFromConfig(o.config);
+    const router = createChannelRouter({
+      agent, gateway, store: agentStore, directory,
+      conversations: storeConversations(store),
+      personIds: () => (o.demoPersonId ? [o.demoPersonId] : []),
+      transcribe: o.overrides?.transcribe ?? (async (audio, mime) => transcriber.transcribe(audio, { hints: [], mime })),
+      webUrl: o.webOrigin, now: deps.now, log: o.log,
+    });
+    inbound = (messages) => router.handle(messages);
+  }
   if (o.config.devTools) registerLab(app, { personId: o.demoPersonId ?? "person_seu_jose", webUrl: o.webOrigin });
 
   let worker: WorkerHandle | undefined;
   if (o.startWorker && o.config.workerMode === "embedded") worker = await startWorker(deps, { log: o.log });
   return {
-    deps, store,
+    deps, store, inbound,
     async stop() {
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();

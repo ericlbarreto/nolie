@@ -37,6 +37,9 @@ const envSchema = z.object({
   WHATSAPP_APP_SECRET: emptyAsUnset(z.string().min(1).optional()),
   WHATSAPP_VERIFY_TOKEN: emptyAsUnset(z.string().min(8).optional()),
   WHATSAPP_API_VERSION: z.string().default("v21.0"),
+  /** The family agent on WhatsApp ("1" turns it on) and the numbers it may write to (comma list, E.164). */
+  AGENT_WHATSAPP: z.enum(["0", "1"]).default("0"),
+  AGENT_WHATSAPP_ALLOW_TO: z.string().default(""),
   WHATSAPP_TEMPLATE_FALL: z.string().default("queda_detectada"),
   WHATSAPP_TEMPLATE_SYMPTOM: z.string().default("sintoma_detectado"),
   WHATSAPP_TEMPLATE_WEEKLY: z.string().default("resumo_semanal"),

@@ -3,6 +3,7 @@ import type { EscalationConductor } from "../alerts/escalation/conductor.js";
 import { verifyMeta, verifyTwilio } from "../alerts/escalation/providers/signatures.js";
 import { buildCallTwiml } from "../alerts/escalation/providers/twilio-call.js";
 import type { IncidentService } from "../alerts/incident/service.js";
+import { parseInbound, type InboundMessage } from "../agent/channels/whatsapp/inbound.js";
 
 export interface WebhookOptions {
   twilio?: {
@@ -11,7 +12,12 @@ export interface WebhookOptions {
     /** Accept requests that carry NO signature (the trial proxy sends none). A wrong signature is still refused. */
     allowUnsigned?: boolean;
   };
-  whatsapp?: { appSecret: string; verifyToken: string };
+  whatsapp?: {
+    appSecret: string;
+    verifyToken: string;
+    /** Messages a person sent to the number. Called after Meta got its answer. */
+    onMessages?: (messages: InboundMessage[]) => Promise<void>;
+  };
 }
 
 interface WhatsAppStatus {
@@ -156,6 +162,11 @@ export function registerWebhookRoutes(
               }
             }
           }
+        }
+        const inbound = parseInbound(payload);
+        if (inbound.length && whatsapp.onMessages) {
+          // answer Meta at once; the agent can take seconds
+          void whatsapp.onMessages(inbound).catch((error) => app.log.error({ err: error }, "whatsapp inbound failed"));
         }
         return reply.code(200).send({ ok: true });
       });

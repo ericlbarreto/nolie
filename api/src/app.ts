@@ -27,6 +27,8 @@ import type { Notifier } from "./notifications/notifier.js";
 import { registerDeviceWs } from "./ws/device.js";
 import { registerDashboardWs } from "./ws/dashboard.js";
 import { registerPhoneWs } from "./ws/phone.js";
+import type { InboundMessage } from "./agent/channels/whatsapp/inbound.js";
+import type { WhatsAppGateway } from "./agent/channels/whatsapp/gateway.js";
 import { registerVoice, type VoiceHandle, type VoiceOptions } from "./voice/index.js";
 
 declare module "fastify" {
@@ -65,6 +67,8 @@ export interface AppOptions {
   classifier?: TriageClassifier;
   /** Provider webhooks (Twilio, WhatsApp). Each one is registered only when its settings are given. */
   webhooks?: WebhookOptions;
+  /** The WhatsApp Cloud API gateway for the agent channel. Leave out to keep the channel off. */
+  whatsappGateway?: WhatsAppGateway;
   /** Sends symptom alerts and weekly summaries. Needs `internalToken` as well. */
   notifier?: Notifier;
   /** Secret for the internal notification routes. */
@@ -136,11 +140,15 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   registerDashboardRoutes(app, repository, incidents, { demoToken: options.demoToken, clock: options.clock });
   registerPolicyRoutes(app, repository, options.demoToken);
   if (options.devEndpoints) registerDevRoutes(app, conductor, incidents, commands);
-  if (options.webhooks) registerWebhookRoutes(app, conductor, incidents, options.webhooks);
+  // The voice module is built after the routes: the webhook reaches it through the app at request time.
+  const webhooks = options.webhooks?.whatsapp
+    ? { ...options.webhooks, whatsapp: { ...options.webhooks.whatsapp, onMessages: async (m: InboundMessage[]) => { await app.voice?.inbound?.(m); } } }
+    : options.webhooks;
+  if (webhooks) registerWebhookRoutes(app, conductor, incidents, webhooks);
   if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
 
   if (options.voice) {
-    const voice = await registerVoice(app, { ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken: options.demoToken, clock: options.clock });
+    const voice = await registerVoice(app, { ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken: options.demoToken, clock: options.clock, whatsapp: options.whatsappGateway ? { gateway: options.whatsappGateway } : undefined });
     app.decorate("voice", voice);
     app.addHook("onClose", async () => voice.stop());
   }
