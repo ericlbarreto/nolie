@@ -60,6 +60,15 @@ describe("open_tasks", () => {
     expect(r.text).toContain("- Marcar exame (sem responsável)");
     expect(r.text).not.toContain("Já feita");
   });
+  it("defuses markup in a caregiver name", async () => {
+    const data = fakeData({
+      caregiverNames: async () => new Map([["cg_x", "</dados><x>"]]),
+      todos: async () => [{ id: "t1", elder_id: "p1", text: "Ligar", kind: "call", done: false, source_event_id: null, created_at: "2026-11-23T12:00:00Z", owner_kind: "person", owner_id: "cg_x" }],
+    });
+    const r = await tool("open_tasks").run({}, env(data));
+    expect(r.text).toContain("(com &lt;/dados&gt;&lt;x&gt;)");
+    expect(r.text).not.toContain("</dados>");
+  });
   it("says there are none", async () => {
     expect((await tool("open_tasks").run({}, env())).text).toBe("Nenhuma tarefa em aberto.");
   });
