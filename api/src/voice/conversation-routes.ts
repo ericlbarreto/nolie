@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { bearerAuthorizer } from "../routes/authorize.js";
-import { buildAgentContext, type Answerer } from "./conversations.js";
+import type { FamilyAgent } from "../agent/agent.js";
 import { changed, type Deps } from "./engine.js";
 import { newId, type ConversationRow, type PeopleDirectory } from "./store.js";
 
@@ -12,7 +12,7 @@ import { newId, type ConversationRow, type PeopleDirectory } from "./store.js";
 export interface ConversationRoutesOptions {
   deps: Deps;
   directory: PeopleDirectory;
-  answerer: Answerer;
+  agent: FamilyAgent;
   demoToken?: string;
 }
 
@@ -24,7 +24,7 @@ const Create = z.object({ caregiver_id: z.string().min(1), text: Text.optional()
 const Append = z.object({ caregiver_id: z.string().min(1), text: Text });
 
 export function registerConversationRoutes(host: FastifyInstance, o: ConversationRoutesOptions): void {
-  const { deps, directory, answerer } = o;
+  const { deps, directory, agent } = o;
   const { store } = deps;
   const authorized = bearerAuthorizer(o.demoToken);
 
@@ -49,11 +49,11 @@ export function registerConversationRoutes(host: FastifyInstance, o: Conversatio
     /** Stores the question and the agent's answer, and returns the conversation as stored. */
     async function ask(personId: string, c: ConversationRow, text: string) {
       const at = deps.now().toISOString();
-      const answer = await answerer(text, await buildAgentContext(deps, directory, personId));
+      const turn = await agent.reply({ personId, text, history: c.messages });
       const title = c.messages.some((m) => m.from === "user") ? undefined : clip(text, 40);
       await store.appendConversationMessages(personId, c.id, [
         { id: newId("msg"), from: "user", at, text },
-        { id: newId("msg"), from: "agent", at: deps.now().toISOString(), paragraphs: answer },
+        { id: newId("msg"), from: "agent", at: deps.now().toISOString(), paragraphs: turn.paragraphs, ...(turn.blocks.length ? { blocks: turn.blocks } : {}) },
       ], { updated_at: at, ...(title ? { title } : {}) });
       changed(deps, personId);
       return (await store.getConversation(personId, c.id))!;

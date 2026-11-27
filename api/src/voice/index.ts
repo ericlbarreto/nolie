@@ -2,7 +2,11 @@ import type { FastifyInstance } from "fastify";
 import type { Repository } from "../db/repository.js";
 import type { EventBus } from "../services/bus.js";
 import type { VoiceConfig } from "./config.js";
-import { claudeAnswerer, rulesAnswerer, type Answerer } from "./conversations.js";
+import { buildAgentContext, rulesAnswerer, type Answerer } from "./conversations.js";
+import { createFamilyAgent } from "../agent/agent.js";
+import { claudeComplete } from "../agent/claude.js";
+import { storeAgentData } from "../agent/data.js";
+import type { Complete } from "../agent/loop.js";
 import { registerConversationRoutes } from "./conversation-routes.js";
 import { repositoryDirectory } from "./directory.js";
 import type { Deps } from "./engine.js";
@@ -36,7 +40,7 @@ export interface VoiceOptions {
   startWorker?: boolean;
   log?: (message: string) => void;
   /** Test doubles for the providers (speech, prices, pharmacies, planner, Google...). */
-  overrides?: Partial<Pick<VoiceRoutesOptions, "notifier" | "prices" | "pharmacies" | "transcriber" | "speaker" | "extractFn" | "planner" | "google" | "googleFactory" | "googleOAuth">> & { /** The family agent's answers (conversations). Default: Claude when a key is set, else the rules. */ answerer?: Answerer };
+  overrides?: Partial<Pick<VoiceRoutesOptions, "notifier" | "prices" | "pharmacies" | "transcriber" | "speaker" | "extractFn" | "planner" | "google" | "googleFactory" | "googleOAuth">> & { /** The family agent's answers (conversations). Default: Claude when a key is set, else the rules. */ answerer?: Answerer; /** The model of the family agent (tools). Default: Claude when a key is set. */ complete?: Complete };
 }
 
 /** Live updates reach the dashboards at most every 250 ms per person, however many things changed. */
@@ -61,13 +65,22 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
     }, LIVE_DEBOUNCE_MS));
   };
 
-  const { answerer, ...providers } = o.overrides ?? {};
+  const { answerer, complete: _complete, ...providers } = o.overrides ?? {};
   const { deps } = registerVoiceRoutes(app, {
     cfg: o.config, store, now: o.clock, demoToken: o.demoToken, notify,
     returnOrigins: o.webOrigin ? [o.webOrigin] : [], ...providers,
   });
   registerPersonRoutes(app, { deps, directory, demoToken: o.demoToken });
-  registerConversationRoutes(app, { deps, directory, demoToken: o.demoToken, answerer: answerer ?? (o.config.anthropicKey ? claudeAnswerer({ apiKey: o.config.anthropicKey, model: o.config.llmModel }) : rulesAnswerer) });
+  const model: Complete | undefined = o.overrides?.complete ?? (answerer ? undefined : o.config.anthropicKey ? claudeComplete({ apiKey: o.config.anthropicKey, model: o.config.agentModel }) : undefined);
+  const agent = createFamilyAgent({
+    complete: model,
+    data: (personId) => storeAgentData({ store, directory, personId, now: deps.now }),
+    fallback: answerer ?? rulesAnswerer,
+    fallbackContext: (personId) => buildAgentContext(deps, directory, personId),
+    now: deps.now,
+    log: o.log,
+  });
+  registerConversationRoutes(app, { deps, directory, demoToken: o.demoToken, agent });
   if (o.config.devTools) registerLab(app, { personId: o.demoPersonId ?? "person_seu_jose", webUrl: o.webOrigin });
 
   let worker: WorkerHandle | undefined;
