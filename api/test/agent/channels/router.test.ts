@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createChannelRouter, type ConversationPort } from "../../../src/agent/channels/whatsapp/router.js";
 import type { FamilyAgent, Reply, Turn } from "../../../src/agent/agent.js";
 import type { AgentStore } from "../../../src/agent/store.js";
+import { createMemoryAgentStore } from "../memory-store.js";
 import type { InboundMessage } from "../../../src/agent/channels/whatsapp/inbound.js";
 import type { MediaResult, SendResult, WhatsAppGateway } from "../../../src/agent/channels/whatsapp/gateway.js";
 import type { ContactRow, ConversationMessage, ConversationRow, PeopleDirectory } from "../../../src/voice/store.js";
@@ -34,6 +35,7 @@ function setup(o: { caregivers?: ContactRow[]; agent?: (t: Turn) => Promise<Repl
   const seen = new Set<string>();
   const unknownAt = new Map<string, number>();
   const store: AgentStore = {
+    ...createMemoryAgentStore(),
     async claimInbound(id) { if (seen.has(id)) return false; seen.add(id); return true; },
     async claimUnknownReply(waId, now, windowMs) {
       const last = unknownAt.get(waId);
