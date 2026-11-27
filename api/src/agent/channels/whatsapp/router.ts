@@ -42,7 +42,8 @@ const UNSUPPORTED_REPLY = "Por enquanto eu só entendo texto e áudio.";
 const CONFIRM = /^\s*(sim|s|confirmo|ok)\s*[.!]?\s*$/i;
 const CANCEL = /^\s*(n[aã]o|cancela|cancelar)\s*[.!]?\s*$/i;
 const DONT_KNOW = /^\s*n[aã]o sei\s*[.!]?\s*$/i;
-const CONSULTATION = /^\s*consulta\b/i;
+/** Consultation mode needs an explicit marker: the bare word, or "consulta:" / "consulta -". "Consulta de amanhã é que horas?" is a question. */
+const CONSULTATION = /^\s*consulta\s*$|^\s*consulta\s*[:\-–—]/i;
 const CONSULTATION_MODE = "consultation";
 const CONSULTATION_MS = 30 * 60_000;
 const CONSENT_REPLY = "Pode mandar o áudio da consulta. Antes: você tem o consentimento do idoso e do médico para gravar? Se sim, mande o áudio agora. Eu guardo só o texto do que foi dito, nunca o áudio.";

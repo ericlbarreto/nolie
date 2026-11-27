@@ -111,7 +111,7 @@ suite("WhatsApp: respostas, confirmações e consultas", () => {
 
   it("saves the transcript of a consultation voice note and nothing else", async () => {
     const { app, sent, say, voiceNote, calls } = await boot();
-    await say("consulta com a Dra. Ana");
+    await say("consulta: com a Dra. Ana");
     await until(() => sent.length === 1, "the consent question");
     expect(sent[0]!.text).toContain("consentimento");
     await voiceNote();

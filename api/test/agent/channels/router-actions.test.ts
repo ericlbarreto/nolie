@@ -159,7 +159,7 @@ describe("router: proposals", () => {
 describe("router: consultation mode", () => {
   it("asks for consent, saves the next voice note as text and clears the mode", async () => {
     const s = await setup({ clarification: false });
-    await s.say("consulta com a Dra. Ana");
+    await s.say("consulta: com a Dra. Ana");
     expect(s.sent[0]).toBe("Pode mandar o áudio da consulta. Antes: você tem o consentimento do idoso e do médico para gravar? Se sim, mande o áudio agora. Eu guardo só o texto do que foi dito, nunca o áudio.");
     expect((await s.store.getMode("c1"))!.mode).toBe("consultation");
     await s.voice();
@@ -168,6 +168,22 @@ describe("router: consultation mode", () => {
     expect(await s.store.getMode("c1")).toBeUndefined();
     expect(s.turns).toHaveLength(0);
     expect(s.log.mock.calls.flat().join(" ")).not.toContain("Losartana");
+  });
+
+  it("does not enter the mode for an ordinary question that starts with the word", async () => {
+    const s = await setup({ clarification: false });
+    await s.say("Consulta de amanhã é que horas?");
+    expect(await s.store.getMode("c1")).toBeUndefined();
+    expect(s.turns).toHaveLength(1);
+    expect(s.sent).toEqual(["Resposta."]);
+  });
+
+  it("enters the mode for 'consulta - ...' and for the bare word", async () => {
+    for (const t of ["consulta - Dra. Ana", "Consulta", "consulta—cardio"]) {
+      const s = await setup({ clarification: false });
+      await s.say(t);
+      expect((await s.store.getMode("c1"))?.mode).toBe("consultation");
+    }
   });
 
   it("treats a voice note after 31 minutes as a question", async () => {
