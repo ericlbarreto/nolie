@@ -1,19 +1,17 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
-import { mapsUrl, people, type PersonId, type PriceInfo, type Task } from "./data";
-import { personById, summaryCounts, taskStatus, useAgente, workload } from "./state";
-import { ChevronDown, DarkButton, DrawnCheck, Initial, LineButton, PlusIcon } from "./ui";
+import { people, type PersonId, type PriceInfo, type Task } from "./data";
+import { personById, useAgente, workload } from "./state";
+import { ChevronDown, Initial, LineButton, PlusIcon } from "./ui";
 import { liveEnabled, useLiveMembers } from "./live";
 import { viewer } from "./people";
-
-const layoutTransition = { duration: 0.4, ease: easeOutSoft };
 
 /** The offers the agent found, with where they came from, so the family can check them. */
 export function PriceOffers({ prices }: { prices: PriceInfo }) {
   const real = prices.source === "web";
   return (
-    <div className="flex flex-col gap-2 rounded-[10px] bg-white px-4 py-[14px]" data-testid="price-offers">
+    <div className="flex flex-col gap-2 rounded-md bg-white px-4 py-[14px]" data-testid="price-offers">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="text-sm leading-5 font-medium text-ink">{real ? "Preços encontrados na web" : "Preços de EXEMPLO (não são reais)"}</p>
         <p className="text-xs leading-[18px] text-ink-muted">{real ? `buscado hoje às ${prices.foundAt}` : `exemplo gravado · ${prices.foundAt}`}</p>
@@ -36,148 +34,6 @@ export function PriceOffers({ prices }: { prices: PriceInfo }) {
       </p>
     </div>
   );
-}
-
-export function NeedsSomeone() {
-  const { state } = useAgente();
-  return (
-    <section
-      aria-labelledby="precisa-title"
-      className="flex flex-col gap-3 rounded-[16px] border border-[#E4E1E8] bg-white p-5 md:p-[28px]"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pb-1">
-        <h2 id="precisa-title" className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-ink">
-          Precisa de alguém
-        </h2>
-        <motion.p
-          key={summaryCounts(state.tasks)}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.3 }}
-          className="text-[14px] leading-5 text-ink-muted"
-          aria-live="polite"
-        >
-          {summaryCounts(state.tasks)}
-        </motion.p>
-      </div>
-      <LayoutGroup id="tasks">
-        {state.tasks.map((t) => (
-          <TaskCard key={t.id} task={t} />
-        ))}
-      </LayoutGroup>
-    </section>
-  );
-}
-
-export function TaskCard({ task }: { task: Task }) {
-  const { dispatch } = useAgente();
-  const status = taskStatus(task);
-  const done = status === "done";
-
-  return (
-    <motion.article
-      layout
-      transition={{ layout: layoutTransition }}
-      className={`flex flex-col rounded-lg transition-colors duration-500 ease-out ${
-        done ? "gap-0 bg-resolved-soft px-5 py-4" : "gap-[14px] bg-[#F6F5F8] p-5"
-      }`}
-    >
-      <AnimatePresence mode="popLayout" initial={false}>
-        {done ? (
-          <motion.div
-            key="done"
-            layout="position"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3, ease: easeOutSoft }}
-            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
-          >
-            <div className="flex flex-col gap-[2px]">
-              <h3 className="text-[16px] leading-[22px] font-medium text-ink-muted line-through decoration-1">
-                {task.title}
-              </h3>
-              <p className="text-xs leading-[18px] text-ink-muted">
-                {task.quote} · {task.done!.quoteWhen}
-              </p>
-            </div>
-            <p className="inline-flex items-center gap-1.5 text-[14px] leading-5 font-medium text-resolved">
-              <DrawnCheck />
-              Feito por {personById(task.done!.by).name} · {task.done!.when}
-            </p>
-          </motion.div>
-        ) : (
-          <motion.div
-            key="active"
-            layout="position"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.25, ease: easeOutSoft }}
-            className="flex flex-col gap-[14px]"
-          >
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-              <div className="flex min-w-0 flex-col gap-[2px]">
-                <p className="text-xs leading-[18px] text-ink-muted">
-                  {task.category} · pedido às {task.requestedAt}
-                </p>
-                <h3 className="text-[19px] leading-[26px] font-semibold text-ink">{task.title}</h3>
-                <p className="text-sm leading-[22px] text-ink-muted">{secondaryLine(task)}</p>
-              </div>
-              <OwnerLabel task={task} />
-            </div>
-
-            {task.place && (
-              <div className="flex items-center justify-between gap-4 rounded-[10px] bg-white px-4 py-[14px]">
-                <div className="flex min-w-0 flex-col gap-[2px]">
-                  <p className="text-sm leading-5 font-medium text-ink">
-                    {task.place.name} · {task.place.distance}
-                  </p>
-                  <p className="text-xs leading-[18px] text-ink-muted">{task.place.detail}</p>
-                </div>
-                <a
-                  href={mapsUrl(task.place.mapsQuery)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 rounded-sm text-[14px] leading-5 font-medium whitespace-nowrap text-ink underline-offset-4 hover:underline"
-                >
-                  Ver rota →
-                </a>
-              </div>
-            )}
-
-            {task.prices && <PriceOffers prices={task.prices} />}
-
-            <div className="flex flex-wrap gap-2">
-              {status === "open" ? (
-                <>
-                  <DarkButton onClick={() => dispatch({ type: "take", taskId: task.id })}>Eu cuido disso</DarkButton>
-                  <AskMenu taskId={task.id} label="Pedir para alguém" withChevron />
-                </>
-              ) : (
-                <>
-                  <AskMenu taskId={task.id} label="Passar para outra pessoa" />
-                  <LineButton onClick={() => dispatch({ type: "done", taskId: task.id })}>Marcar como feito</LineButton>
-                </>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.article>
-  );
-}
-
-function secondaryLine(task: Task) {
-  if (task.detail) {
-    if (task.owner.kind === "person") {
-      const p = personById(task.owner.person);
-      const when = task.owner.since === "agora" ? "agora" : task.owner.since;
-      return `${task.detail} · ${p.name} assumiu ${when}${task.owner.via ? ` ${task.owner.via}` : ""}`;
-    }
-    return task.detail;
-  }
-  return task.quote;
 }
 
 export function OwnerLabel({ task }: { task: Task }) {
@@ -286,7 +142,7 @@ export function AskMenu({ taskId, label, withChevron = false }: { taskId: string
             setOpen(true);
           }
         }}
-        className={open ? "border-ink-muted bg-[#F6F5F8]" : ""}
+        className={open ? "border-ink-muted bg-paper" : ""}
       >
         {label}
         {withChevron && <ChevronDown open={open} />}

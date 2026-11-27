@@ -295,9 +295,9 @@ export function weekNumbersFrom(o: Overview, insights: ApiInsights | undefined, 
   const highlights = (insights?.highlights ?? []).map((h, i) => ({ id: `h-${i}`, text: h.kind === "pain" ? painText(h.label) : h.label, count: h.count }));
   const waiting = (week ?? []).filter((m) => m.status === "waiting").sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return [
-    { id: "sintomas", value: (byType.symptom ?? 0) + (byType.pain ?? 0), label: "sintomas relatados", tone: "ink", cta: "Ver mais", to: "/agente", details: symptoms },
-    { id: "quedas", value: w.falls, label: w.falls === 1 ? "alerta de queda" : "alertas de queda", tone: w.falls ? "urgent" : "ink", cta: "Ver mais", to: "/agente", details: alerts },
-    { id: "insights", value: highlights.length, label: "insights do agente", tone: "ink", cta: "Ver mais", to: "/agente", details: highlights },
+    { id: "sintomas", value: (byType.symptom ?? 0) + (byType.pain ?? 0), label: "sintomas relatados", tone: "ink", cta: "Ver mais", to: "/agente#insights", details: symptoms },
+    { id: "quedas", value: w.falls, label: w.falls === 1 ? "alerta de queda" : "alertas de queda", tone: w.falls ? "urgent" : "ink", details: alerts },
+    { id: "insights", value: highlights.length, label: "insights do agente", tone: "ink", cta: "Ver mais", to: "/agente#insights", details: highlights },
     {
       id: "conferir",
       value: waiting.length,

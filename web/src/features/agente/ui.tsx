@@ -16,14 +16,14 @@ export const DarkButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTM
   },
 );
 
-/** Outline button (Paper: 1px #DEDBE3). */
+/** Outline button. */
 export const LineButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement>>(
   function LineButton({ className = "", ...rest }, ref) {
     return (
       <button
         ref={ref}
         type="button"
-        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#DEDBE3] bg-white px-[18px] py-[11px] text-sm leading-5 font-medium whitespace-nowrap text-ink transition-colors duration-200 hover:border-ink-muted hover:bg-[#F6F5F8] ${className}`}
+        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-rule bg-white px-[18px] py-[11px] text-sm leading-5 font-medium whitespace-nowrap text-ink transition-colors duration-200 hover:border-ink-muted hover:bg-paper ${className}`}
         {...rest}
       />
     );
@@ -127,7 +127,7 @@ export function Initial({
   tone?: "primary" | "neutral" | "soft";
   className?: string;
 }) {
-  const bg = tone === "primary" ? "bg-primary" : tone === "soft" ? "bg-primary-soft" : "bg-[#E4E1E8]";
+  const bg = tone === "primary" ? "bg-primary" : tone === "soft" ? "bg-primary-soft" : "bg-rule";
   return (
     <span
       className={`flex shrink-0 items-center justify-center rounded-full font-semibold text-ink transition-colors duration-200 ${bg} ${className}`}

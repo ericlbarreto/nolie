@@ -22,7 +22,7 @@ export function Insights({ onSeeRecados }: { onSeeRecados: () => void }) {
   if (liveEnabled && !live.isError)
     return (
       <InsightsFrame range="">
-        <p className="rounded-[14px] bg-white p-5 text-sm leading-[23px] text-ink-muted md:p-6">Carregando os insights da semana…</p>
+        <p className="rounded-lg bg-paper p-5 text-sm leading-[23px] text-ink-muted md:p-6">Carregando os insights da semana…</p>
       </InsightsFrame>
     );
   return <DemoInsights onSeeRecados={onSeeRecados} />;
@@ -77,7 +77,7 @@ function LiveInsights({ data, onSeeRecados }: { data: ApiInsights; onSeeRecados:
 
   return (
     <InsightsFrame range={weekRange(data.from, data.to)}>
-      <div className="flex flex-col gap-8 rounded-[14px] bg-white p-5 md:flex-row md:p-6">
+      <div className="flex flex-col gap-8 rounded-lg bg-paper p-5 md:flex-row md:p-6">
         {main ? (
           <>
             <div className="flex grow basis-0 flex-col gap-[10px]">
@@ -105,7 +105,7 @@ function LiveInsights({ data, onSeeRecados }: { data: ApiInsights; onSeeRecados:
       {(remedio || others.length > 0) && (
         <div className="flex flex-col gap-4 md:flex-row">
           {remedio && (
-            <div className="flex grow basis-0 flex-col gap-[6px] rounded-[14px] bg-white p-[20px]">
+            <div className="flex grow basis-0 flex-col gap-[6px] rounded-lg bg-paper p-[20px]">
               <p className="text-xs leading-[18px] text-ink-muted">Remédio</p>
               <h3 className="text-base leading-6 font-semibold text-ink">{remedio.title}</h3>
               <p className="text-[14px] leading-[21px] text-ink-muted">
@@ -127,7 +127,7 @@ function LiveInsights({ data, onSeeRecados }: { data: ApiInsights; onSeeRecados:
             </div>
           )}
           {others.map((h) => (
-            <div key={`${h.kind}-${h.label}`} className="flex grow basis-0 flex-col gap-[6px] rounded-[14px] bg-white p-[20px]">
+            <div key={`${h.kind}-${h.label}`} className="flex grow basis-0 flex-col gap-[6px] rounded-lg bg-paper p-[20px]">
               <p className="text-xs leading-[18px] text-ink-muted">Também apareceu</p>
               <h3 className="text-base leading-6 font-semibold text-ink">{highlightTitle(h)}</h3>
               <p className="text-[14px] leading-[21px] text-ink-muted">{daysSentence(data.counts.by_day, h.kind, data.to)}</p>
@@ -175,7 +175,7 @@ function WeekChart({ byDay, kind, today, legend }: { byDay: ApiInsights["counts"
   const spoken = days.filter((d) => d.count).map((d) => `${d.today ? "hoje" : WEEKDAYS[day(d.date).getUTCDay()]} ${d.count}`).join(", ");
   return (
     <figure className="flex w-full shrink-0 flex-col gap-2 md:w-[240px]" aria-label={`${legend} por dia: ${spoken || "nenhum"}`}>
-      <div className="flex h-[110px] shrink-0 items-end gap-2 border-b border-[#DEDBE3]">
+      <div className="flex h-[110px] shrink-0 items-end gap-2 border-b border-rule">
         {days.map((d, i) =>
           d.count ? (
             <motion.div
@@ -209,21 +209,21 @@ function WeekChart({ byDay, kind, today, legend }: { byDay: ApiInsights["counts"
   );
 }
 
-/** The dark card around both versions: title, the week, and the "not a diagnosis" line. */
+/** The section around both versions: title, the week, and the "not a diagnosis" line. */
 function InsightsFrame({ range, children }: { range: string; children: ReactNode }) {
   return (
-    <section id="insights" aria-labelledby="insights-title" className="flex scroll-mt-6 flex-col gap-[18px] rounded-[16px] bg-ink p-5 md:p-[28px]">
+    <section id="insights" aria-labelledby="insights-title" className="flex scroll-mt-6 flex-col gap-[18px] border-t border-rule pt-7">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="flex flex-col gap-[2px]">
-          <h2 id="insights-title" className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-white">
+          <h2 id="insights-title" className="text-[20px] leading-[26px] font-semibold text-ink md:text-lg md:leading-7 md:tracking-[-0.015em]">
             Insights da semana
           </h2>
-          <p className="text-[14px] leading-5 text-[#BDB8C7]">O que o agente percebeu juntando os recados da semana.</p>
+          <p className="text-[14px] leading-5 text-ink-muted">O que o agente percebeu juntando os recados da semana.</p>
         </div>
-        <p className="text-[14px] leading-5 text-[#BDB8C7]">{range}</p>
+        <p className="text-[14px] leading-5 text-ink-muted">{range}</p>
       </div>
       {children}
-      <p className="text-xs leading-[19px] text-[#BDB8C7]">
+      <p className="text-xs leading-[19px] text-ink-muted">
         O agente organiza o que o Seu José contou. Não é diagnóstico: leve as dúvidas ao médico.
       </p>
     </section>
@@ -239,20 +239,20 @@ function DemoInsights({ onSeeRecados }: { onSeeRecados: () => void }) {
   const remedioOwner = remedio?.owner.kind === "person" ? personById(remedio.owner.person).name : null;
 
   return (
-    <section id="insights" aria-labelledby="insights-title" className="flex scroll-mt-6 flex-col gap-[18px] rounded-[16px] bg-ink p-5 md:p-[28px]">
+    <section id="insights" aria-labelledby="insights-title" className="flex scroll-mt-6 flex-col gap-[18px] border-t border-rule pt-7">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="flex flex-col gap-[2px]">
-          <h2 id="insights-title" className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-white">
+          <h2 id="insights-title" className="text-[20px] leading-[26px] font-semibold text-ink md:text-lg md:leading-7 md:tracking-[-0.015em]">
             Insights da semana
           </h2>
-          <p className="text-[14px] leading-5 text-[#BDB8C7]">
+          <p className="text-[14px] leading-5 text-ink-muted">
             O que o agente percebeu juntando os recados com o que a pulseira mediu.
           </p>
         </div>
-        <p className="text-[14px] leading-5 text-[#BDB8C7]">9 a 15 de nov</p>
+        <p className="text-[14px] leading-5 text-ink-muted">9 a 15 de nov</p>
       </div>
 
-      <div className="flex flex-col gap-8 rounded-[14px] bg-white p-5 md:flex-row md:p-6">
+      <div className="flex flex-col gap-8 rounded-lg bg-paper p-5 md:flex-row md:p-6">
         <div className="flex grow basis-0 flex-col gap-[10px]">
           <p className="flex items-center gap-2 text-[14px] leading-5 font-medium text-pending">
             <span className="size-2 shrink-0 rounded-full bg-pending" />
@@ -289,7 +289,7 @@ function DemoInsights({ onSeeRecados }: { onSeeRecados: () => void }) {
       </div>
 
       <div className="flex flex-col gap-4 md:flex-row">
-        {remedio && <div className="flex grow basis-0 flex-col gap-[6px] rounded-[14px] bg-white p-[20px]">
+        {remedio && <div className="flex grow basis-0 flex-col gap-[6px] rounded-lg bg-paper p-[20px]">
           <p className="text-xs leading-[18px] text-ink-muted">Remédio</p>
           <h3 className="text-base leading-6 font-semibold text-ink">Remédio da pressão deve acabar até quarta</h3>
           <p className="text-[14px] leading-[21px] text-ink-muted">
@@ -309,7 +309,7 @@ function DemoInsights({ onSeeRecados }: { onSeeRecados: () => void }) {
             )}
           </div>
         </div>}
-        <div className="flex grow basis-0 flex-col gap-[6px] rounded-[14px] bg-white p-[20px]">
+        <div className="flex grow basis-0 flex-col gap-[6px] rounded-lg bg-paper p-[20px]">
           <p className="text-xs leading-[18px] text-ink-muted">Rotina</p>
           <h3 className="text-base leading-6 font-semibold text-ink">Acordou no horário de sempre 6 de 7 dias</h3>
           <p className="text-[14px] leading-[21px] text-ink-muted">
@@ -319,7 +319,7 @@ function DemoInsights({ onSeeRecados }: { onSeeRecados: () => void }) {
         </div>
       </div>
 
-      <p className="text-xs leading-[19px] text-[#BDB8C7]">
+      <p className="text-xs leading-[19px] text-ink-muted">
         O agente organiza o que o Seu José contou e o que a pulseira mediu. Não é diagnóstico: leve as dúvidas ao médico.
       </p>
     </section>
@@ -330,7 +330,7 @@ function DizzinessChart() {
   const reduce = useReducedMotion();
   return (
     <figure className="flex w-full shrink-0 flex-col gap-2 md:w-[240px]" aria-label="Relatos de tontura por dia: quarta, sexta e domingo">
-      <div className="flex h-[110px] shrink-0 items-end gap-2 border-b border-[#DEDBE3]">
+      <div className="flex h-[110px] shrink-0 items-end gap-2 border-b border-rule">
         {dizzinessByDay.map((d, i) =>
           d.count ? (
             <motion.div

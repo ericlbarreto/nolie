@@ -49,7 +49,7 @@ export function CheckCard({ eventId, quote }: { eventId: string; quote: string }
 
   const c = q.data?.confirmation;
   if (API_URL === undefined) return null;
-  if (done) return <section className="rounded-[16px] border border-rule bg-white p-5 md:p-7"><p role="status" className="text-[15px] leading-6 font-medium text-resolved">{doneCopy(done)}</p></section>;
+  if (done) return <section className="rounded-lg border border-rule bg-white p-5 md:p-7"><p role="status" className="text-[15px] leading-6 font-medium text-resolved">{doneCopy(done)}</p></section>;
   if (!c) return null;
 
   const text = typed ?? c.suggested ?? "";
@@ -69,14 +69,14 @@ export function CheckCard({ eventId, quote }: { eventId: string; quote: string }
   }
 
   return (
-    <section aria-labelledby="check-title" className="flex flex-col gap-4 rounded-[16px] border border-ink bg-white p-5 md:p-7" data-testid="check-card">
+    <section aria-labelledby="check-title" className="flex flex-col gap-4 rounded-lg border border-ink bg-white p-5 md:p-7" data-testid="check-card">
       <h2 id="check-title" className="text-[18px] leading-6 font-semibold tracking-[-0.01em] text-ink">Conferir o que ele disse</h2>
       <p className="text-[20px] leading-[30px] font-medium text-ink">{quote}</p>
       {c.kind === "medication" && (
         <fieldset className="flex flex-col gap-2">
           <legend className="pb-1 text-sm leading-5 text-ink-muted">Qual remédio é?</legend>
           {c.medication_options.map((o) => (
-            <label key={o.id} className="flex cursor-pointer items-center gap-3 rounded-lg bg-[#F6F5F8] px-4 py-3 text-[15px] leading-6 text-ink">
+            <label key={o.id} className="flex cursor-pointer items-center gap-3 rounded-lg bg-paper px-4 py-3 text-[15px] leading-6 text-ink">
               <input type="radio" name="medication" checked={choice === o.id} onChange={() => setChoice(o.id)} />
               {o.name}{o.dose ? ` ${o.dose}` : ""}
             </label>
