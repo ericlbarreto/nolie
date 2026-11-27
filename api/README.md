@@ -50,6 +50,8 @@ Read only in `src/config.ts`. An empty value counts as not set.
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | unset | Real phone call. All three plus `PUBLIC_BASE_URL`, or the call stays simulated |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | unset | Real WhatsApp message. Both, or the message stays simulated |
 | `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | unset | Needed for the delivered and read receipts webhook (the token has at least 8 characters) |
+| `AGENT_WHATSAPP` | `0` | `1` turns on the family agent on WhatsApp (needs `MONGODB_URI`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, the webhook settings and the allow-list below; else the server logs why it is off) |
+| `AGENT_WHATSAPP_ALLOW_TO` | empty | Comma list of E.164 numbers the agent may write to. Anything else is refused |
 | `WHATSAPP_API_VERSION` | `v21.0` | Graph API version |
 | `WHATSAPP_TEMPLATE_FALL`, `WHATSAPP_TEMPLATE_SYMPTOM`, `WHATSAPP_TEMPLATE_WEEKLY` | `queda_detectada`, `sintoma_detectado`, `resumo_semanal` | Names of the approved templates |
 | `INTERNAL_TOKEN` | unset | Secret (at least 8 characters) for the internal notification routes. Unset = those routes do not exist |
@@ -97,6 +99,25 @@ By default every channel is simulated. A real channel turns on only when its set
 - **Symptom alert and weekly summary**: `POST /api/internal/notifications/symptom` and `POST /api/internal/notifications/weekly-summary`, with `Authorization: Bearer <INTERNAL_TOKEN>`. They go to caregivers who list WhatsApp as a channel.
 - Twilio and Meta call back to `PUBLIC_BASE_URL`, so the server needs a public https address (for a demo, a tunnel such as ngrok). Every webhook checks the provider's signature.
 - Put the settings in `api/.env.real` (git-ignored by `.env.*`) and load them with `set -a; source api/.env.real; set +a`. Never commit tokens.
+
+- **Family agent on WhatsApp** (`AGENT_WHATSAPP=1`): a caregiver's text or voice note gets an answer from the same agent as the web chat, in the same conversation. Details: [`../docs/27-active-listening-api.md`](../docs/27-active-listening-api.md), section 13.
+
+### Check the WhatsApp channel by hand
+
+Dry run (reads the sender number from Meta, sends nothing; without credentials it says so and exits 0):
+
+```bash
+set -a; source api/.env.real; set +a
+pnpm --filter @nolie/api agent-whatsapp-check
+```
+
+To send ONE test message (prefix `[TESTE]`, allow-list of `TEST_TO` alone, cap of one), put the number in `TEST_TO` and add `--send`. This messages a real phone:
+
+```bash
+TEST_TO=+5511999999999 pnpm --filter @nolie/api agent-whatsapp-check --send
+```
+
+Exit codes: 0 ok, 1 a check or the send failed, 2 `--send` without `TEST_TO`. Then start the API with `AGENT_WHATSAPP=1` and `AGENT_WHATSAPP_ALLOW_TO=<the same number>` behind the tunnel and answer from that phone.
 
 Step by step: [`../docs/superpowers/plans/2026-11-21-p7-real-channels.md`](../docs/superpowers/plans/2026-11-21-p7-real-channels.md), Task 8.
 

@@ -270,4 +270,19 @@ The family chat (`/agent/conversations`) answers through the **agent core**, a m
 - **Tests:** the agent takes a `complete` override (`overrides.complete`), so tests script the model and never touch the network.
 - **Settings:** `AGENT_MODEL` picks the model (falls back to `LLM_MODEL`, then the default in `api/src/voice/config.ts`).
 - **Web:** the chat bubble draws a `chart` block as a plain SVG bar chart (`web/src/features/agente/chart-block.tsx`); unknown block types are ignored.
-- **Next:** the WhatsApp channel and proactivity (the agent starting a message) follow in Plans B and C.
+- **Next:** proactivity (the agent starting a message) follows in Plan C.
+
+### The WhatsApp channel (`api/src/agent/channels/whatsapp`)
+
+A caregiver can talk to the same agent on WhatsApp. It reaches the same core and the answer is stored in the same conversation the web chat lists.
+
+- **Inbound.** Meta calls `POST /api/webhooks/whatsapp` (signature checked, as for receipts). The webhook answers at once and handles the messages in the background. `inbound.ts` reads `entry[].changes[].value.messages[]` and never throws: text, voice notes (`audio`), buttons (`button` and `interactive` button replies) and everything else as `unsupported` (the answer is "Por enquanto eu só entendo texto e áudio."). A voice note is downloaded through the gateway and transcribed with the same speech-to-text choice as the voice routes; the answer starts with "Entendi: “…”".
+- **Identity by phone.** The sender is matched to a caregiver of a person this deployment serves. The match uses `phoneKey`: digits only, and for a Brazilian mobile (55, area code, 9, eight digits) the extra ninth digit is dropped, because WhatsApp often delivers the number without it. The reply goes to the number on file. An unknown sender learns nothing except one fixed line ("Não reconheço este número..."), at most once per hour per sender. A caregiver who did not consent to WhatsApp (`consents_whatsapp === false`) gets no answer.
+- **Conversation continuity.** The caregiver's conversation updated in the last 24 h is reused (same collection as the web chat, so it shows in the list); older than that, a new one starts. The title of a new one is the first 40 characters of the first message. The agent sees the last 8 messages as history.
+- **Rendering.** Paragraphs as text; a chart block becomes a short series ("rótulo valor, ...") plus a link to the web chart when a web URL is known.
+- **Allow-list and caps (`gateway.ts`).** The gateway sends only to numbers in `AGENT_WHATSAPP_ALLOW_TO` (compared by `phoneKey`; mandatory while the Meta test number is used), at most 50 messages per process, text cut to 1500 characters, phones masked in every log line and error, never a body in a log. A refused or failed send never throws.
+- **Settings.** `AGENT_WHATSAPP=1` turns the channel on and `AGENT_WHATSAPP_ALLOW_TO` is a comma list of E.164 numbers. It also needs `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`, and the receipts settings `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` for the webhook itself; `WHATSAPP_API_VERSION` picks the Graph version. If one is missing the server logs "agent whatsapp: off (... is missing)" and the channel stays off. It runs only with the voice module (so with `MONGODB_URI`).
+- **Receipts are unchanged.** Delivered and read receipts still go to the incident timeline as before; the same webhook now also hands inbound messages to the agent.
+- **Serialization.** Inbound batches are handled one after the other in this process (a promise chain), so two messages from one caregiver never race on the same conversation. The queue is in memory: a restart drops what was waiting.
+- **Caveat: one claim before processing.** Each message id is claimed once (`agent_inbound`, kept 7 days) before it is processed, so Meta's repeated deliveries answer once. The cost: if the process dies after the claim and before the answer, Meta's retry is ignored and that message is never answered.
+- **Manual check.** `pnpm --filter @nolie/api agent-whatsapp-check` (see `api/README.md`).

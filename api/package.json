@@ -9,6 +9,7 @@
     "seed": "tsx src/scripts/seed.ts",
     "fake": "tsx tools/fake-wristband.ts",
     "fake-listener": "tsx tools/fake-listener.ts",
+    "agent-whatsapp-check": "tsx tools/agent-whatsapp-check.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
