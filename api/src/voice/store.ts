@@ -94,7 +94,9 @@ export interface GoogleIntegrationRow {
   reconnect_since?: string | null;
 }
 export interface OAuthStateRow { id: string; elder_id: string; verifier: string; mode: "app_calendar" | "primary"; return_to: string; created_at: string }
-export interface AppointmentRow { id: string; elder_id: string; title: string; starts_at: string; starts_at_utc: string; source_event_id: string | null; created_at: string; eve_sent: boolean }
+/** A weekly insight a caregiver brought to an appointment ("to tell the doctor"). One per label. */
+export interface AppointmentNote { label: string; text: string; caregiver_id: string; at: string }
+export interface AppointmentRow { id: string; elder_id: string; title: string; starts_at: string; starts_at_utc: string; source_event_id: string | null; created_at: string; eve_sent: boolean; caregiver_notes?: AppointmentNote[] }
 export interface ReminderRow { id: string; elder_id: string; text: string; remind_at: string; sent: boolean; source_event_id: string | null }
 export interface TodoRow {
   id: string; elder_id: string; text: string; kind: string; done: boolean; source_event_id: string | null; created_at: string;
@@ -107,6 +109,9 @@ export interface TodoRow {
   done_by?: string | null;
   done_at?: string | null;
 }
+/** One message of a conversation with the family agent: the caregiver's `text`, or the agent's `paragraphs`. */
+export interface ConversationMessage { id: string; from: "user" | "agent"; at: string; text?: string; paragraphs?: string[] }
+export interface ConversationRow { id: string; elder_id: string; caregiver_id: string; title: string; created_at: string; updated_at: string; messages: ConversationMessage[] }
 export interface OutboxRow { id: string; elder_id: string; action_id: string | null; to_name: string; to_phone: string; text: string; status: string; provider_id: string | null; created_at: string }
 
 const row = <T>(d: Document | null | undefined): T | undefined => {
@@ -121,7 +126,7 @@ const doc = (r: { id: string } & Record<string, unknown>): Document => {
 };
 
 export class Store {
-  private c: Record<"elders" | "contacts" | "medications" | "utterances" | "events" | "actions" | "appointments" | "reminders" | "todo_items" | "outbox" | "geo_cache" | "integrations" | "oauth_states" | "profiles", Collection<Document>>;
+  private c: Record<"elders" | "contacts" | "medications" | "utterances" | "events" | "actions" | "appointments" | "reminders" | "todo_items" | "outbox" | "geo_cache" | "integrations" | "oauth_states" | "profiles" | "conversations", Collection<Document>>;
 
   private directory?: PeopleDirectory;
 
@@ -131,7 +136,7 @@ export class Store {
     this.c = {
       elders: n("elders"), contacts: n("contacts"), medications: n("medications"), utterances: n("utterances"), events: n("events"),
       actions: n("actions"), appointments: n("appointments"), reminders: n("reminders"), todo_items: n("todo_items"),
-      outbox: n("outbox"), geo_cache: n("geo_cache"), integrations: n("integrations"), oauth_states: n("oauth_states"), profiles: n("profiles"),
+      outbox: n("outbox"), geo_cache: n("geo_cache"), integrations: n("integrations"), oauth_states: n("oauth_states"), profiles: n("profiles"), conversations: n("conversations"),
     };
   }
 
@@ -171,6 +176,7 @@ export class Store {
       c.reminders.createIndex({ sent: 1, remind_at: 1 }),
       c.todo_items.createIndex({ elder_id: 1, created_at: -1 }),
       c.outbox.createIndex({ elder_id: 1, created_at: -1 }),
+      c.conversations.createIndex({ elder_id: 1, updated_at: -1 }),
     ]);
   }
 
@@ -234,6 +240,17 @@ export class Store {
     await this.c.events.updateOne({ _id: id as never }, { $set });
   }
   async eventsOfUtterance(utteranceId: string) { return rows<EventRow>(await this.c.events.find({ utterance_id: utteranceId }).toArray()); }
+  /** Single winner: moves a still-pending event to `status` (and writes `details` in the same update). False when someone else got there first. */
+  async claimPendingEvent(id: string, status: string, details: Record<string, unknown> = {}): Promise<boolean> {
+    const $set: Record<string, unknown> = { status };
+    for (const [k, v] of Object.entries(details)) $set[`details.${k}`] = v;
+    return (await this.c.events.updateOne({ _id: id as never, status: "pending" }, { $set })).modifiedCount === 1;
+  }
+  /** Undo of a claim whose follow-up failed: back to pending, only if still confirmed and its actions are still held. */
+  async revertClaimedToPending(id: string): Promise<boolean> {
+    if (!(await this.c.actions.countDocuments({ event_id: id, status: "needs_confirmation" }))) return false;
+    return (await this.c.events.updateOne({ _id: id as never, status: "confirmed" }, { $set: { status: "pending" } })).modifiedCount === 1;
+  }
   async setEventStatus(id: string, status: string, exceptRejected = false): Promise<boolean> {
     const r = await this.c.events.updateOne(exceptRejected ? { _id: id as never, status: { $ne: "rejected" } } : { _id: id as never }, { $set: { status } });
     return r.matchedCount > 0;
@@ -341,6 +358,15 @@ export class Store {
   }
   async appointmentsFrom(elderId: string, fromUtcIso: string) { return rows<AppointmentRow>(await this.c.appointments.find({ elder_id: elderId, starts_at_utc: { $gte: fromUtcIso } }).sort({ starts_at_utc: 1 }).toArray()); }
   async getAppointment(id: string) { return row<AppointmentRow>(await this.c.appointments.findOne({ _id: id as never })); }
+  /** Adds the note unless one with the same label is already there. Returns whether it was added. */
+  async addAppointmentNote(id: string, note: AppointmentNote): Promise<boolean> {
+    return (await this.c.appointments.updateOne({ _id: id as never, "caregiver_notes.label": { $ne: note.label } }, { $push: { caregiver_notes: note } } as never)).modifiedCount === 1;
+  }
+  /** Names of every caregiver of the person (also those who get no WhatsApp message), by id. */
+  async caregiverNames(elderId: string): Promise<Map<string, string>> {
+    const people = this.directory ? await this.directory.caregivers(elderId) : await this.contactsOf(elderId);
+    return new Map(people.map((c) => [c.id, c.name]));
+  }
   async appointmentsOf(elderId: string) { return rows<AppointmentRow>(await this.c.appointments.find({ elder_id: elderId }).sort({ starts_at_utc: 1 }).toArray()); }
   async previousAppointment(elderId: string, beforeUtcIso: string) { return row<AppointmentRow>(await this.c.appointments.find({ elder_id: elderId, starts_at_utc: { $lt: beforeUtcIso } }).sort({ starts_at_utc: -1 }).limit(1).next()); }
   /** Consultas nas proximas horas cujo aviso de vespera ainda nao saiu. */
@@ -365,6 +391,15 @@ export class Store {
   async patchTodo(id: string, patch: Partial<Omit<TodoRow, "id">>): Promise<boolean> { return (await this.c.todo_items.updateOne({ _id: id as never }, { $set: patch })).matchedCount === 1; }
   async insertTodo(r: Omit<TodoRow, "done">) { await this.c.todo_items.insertOne(doc({ ...r, done: false } as never)); }
   async todosOf(elderId: string, limit = 100) { return rows<TodoRow>(await this.c.todo_items.find({ elder_id: elderId }).sort({ created_at: -1, _id: -1 }).limit(limit).toArray()); }
+
+  // ---------- conversations with the family agent ----------
+  async insertConversation(r: ConversationRow) { await this.c.conversations.insertOne(doc(r as never)); }
+  async getConversation(elderId: string, id: string) { return row<ConversationRow>(await this.c.conversations.findOne({ _id: id as never, elder_id: elderId })); }
+  async conversationsOf(elderId: string) { return rows<ConversationRow>(await this.c.conversations.find({ elder_id: elderId }).sort({ updated_at: -1, _id: -1 }).toArray()); }
+  async appendConversationMessages(elderId: string, id: string, messages: ConversationMessage[], set: { updated_at: string; title?: string }): Promise<boolean> {
+    return (await this.c.conversations.updateOne({ _id: id as never, elder_id: elderId }, { $push: { messages: { $each: messages } }, $set: set } as never)).matchedCount === 1;
+  }
+  async deleteConversation(elderId: string, id: string): Promise<boolean> { return (await this.c.conversations.deleteOne({ _id: id as never, elder_id: elderId })).deletedCount === 1; }
 
   async insertOutbox(r: Omit<OutboxRow, "provider_id">) { await this.c.outbox.insertOne(doc({ ...r, provider_id: null } as never)); }
   async updateOutbox(id: string, status: string, providerId: string | null) { await this.c.outbox.updateOne({ _id: id as never }, { $set: { status, provider_id: providerId } }); }

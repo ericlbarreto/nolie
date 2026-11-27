@@ -113,7 +113,8 @@ function medLabel(d: Record<string, unknown>): string {
   const name = d.medication_name ? String(d.medication_name) : null;
   const dose = d.medication_dose ? ` ${d.medication_dose}` : "";
   if (alias && name) return `${alias} (${name}${dose})`;
-  return name ? `${name}${dose}` : "remédio";
+  if (name) return `${name}${dose}`;
+  return d.medication_spoken ? String(d.medication_spoken) : "remédio";
 }
 
 function fmtDateTime(isoStr: string): string {
@@ -166,7 +167,7 @@ export function buildFamilyMessage(elder: ElderRow, ev: EventRow, details: Recor
   if (ev.type === "medication_missed") {
     return blocks(
       `💊 ${bold("Nolie · remédio")}`,
-      `${who} esqueceu de tomar o remédio${details.alias ? ` ${bold(plain(details.alias))}` : ""}${details.when_text ? ` (${plain(details.when_text)})` : ""}.`,
+      `${who} esqueceu de tomar o remédio${details.alias || details.medication_spoken ? ` ${bold(plain(details.alias ?? details.medication_spoken))}` : ""}${details.when_text ? ` (${plain(details.when_text)})` : ""}.`,
       italic("Nolie não orienta dose. Se tiver dúvida, falem com o médico."),
     );
   }
@@ -247,7 +248,7 @@ export function buildCheckerText(elderName: string, ev: EventRow, details: Recor
   const isMed = ev.type === "medication_out" || ev.type === "medication_missed";
   const who = bold(elderName);
   const says = `Ele disse: ${quote(ev.raw_quote)}`;
-  if (isMed && !details.medication_name) {
+  if (isMed && !details.medication_name && !details.medication_spoken) {
     const what = ev.type === "medication_out" ? "o remédio acabou (ou precisa comprar)" : "esqueceu de tomar o remédio";
     const sug = details.medication_suggested ? plain(details.medication_suggested) : null;
     return blocks(
@@ -317,6 +318,9 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
       const toSchedule = ev.type === "appointment_to_schedule";
       const text = ev.type === "medication_out" ? `Comprar ${medLabel(details)}` : toSchedule ? "Marcar consulta médica" : `Marcar ${String(details.exam_text ?? "exame")}`;
       const kind = ev.type === "medication_out" ? "buy_medication" : toSchedule ? "schedule_appointment" : "schedule_exam";
+      // "Acabou o da pressão" said twice is one purchase: an open task for the same thing is reused, not doubled.
+      const open = (await store.todosOf(elder.id, 200)).find((t) => !t.done && t.kind === kind && t.text === text);
+      if (open) return { todo_id: open.id, text, reused: true };
       const id = newId("todo");
       await store.insertTodo({ id, elder_id: elder.id, text, kind, source_event_id: ev.id, created_at: iso(now()) });
       return { todo_id: id, text };
@@ -456,7 +460,7 @@ export async function confirmEvent(deps: Deps, eventId: string, opts: { fromChec
   const { store } = deps;
   const ev = await store.getEvent(eventId);
   if (!ev || ev.status === "rejected") return false;
-  if ((ev.type === "medication_out" || ev.type === "medication_missed") && !ev.details.medication_name) {
+  if ((ev.type === "medication_out" || ev.type === "medication_missed") && !ev.details.medication_name && !ev.details.medication_spoken) {
     const sug = ev.details.medication_suggested;
     if (!opts.fromChecker || !sug) return true; // aguardando o cuidador dizer qual e o remedio
     await store.setEventDetails(eventId, { medication_name: String(sug), medication_source: "suggested" });

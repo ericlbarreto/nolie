@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { LogoMark } from "../../components/brand";
 import { easeOutSoft } from "../../components/motion";
+import { canSend } from "./chat-live";
 import { suggestions, type ChatMessage, type Conversation, type DayGroup } from "./data";
 import { personById, useAgente } from "./state";
 import { useFocusTrap } from "./use-focus-trap";
@@ -17,7 +18,7 @@ export function ConversationModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onSend: (conversationId: string | null, text: string) => void;
+  onSend: (conversationId: string | null, text: string) => void | Promise<boolean>;
 }) {
   const reduce = useReducedMotion();
 
@@ -65,7 +66,7 @@ function Panel({
   onSend,
 }: {
   onClose: () => void;
-  onSend: (conversationId: string | null, text: string) => void;
+  onSend: (conversationId: string | null, text: string) => void | Promise<boolean>;
 }) {
   const { state, dispatch } = useAgente();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -261,7 +262,7 @@ function Chat({
   inputRef: React.RefObject<HTMLInputElement | null>;
   onBack: () => void;
   onClose: () => void;
-  onSend: (text: string) => void;
+  onSend: (text: string) => void | Promise<boolean>;
 }) {
   const { state } = useAgente();
   const [draft, setDraft] = useState("");
@@ -274,12 +275,17 @@ function Chat({
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: count ? "smooth" : "auto" });
   }, [count, typing, conversation?.id]);
 
+  // Suggestions and the agent's "ask" buttons obey the same rule: one question at a time.
+  const ask = (text: string) => { if (!typing) void onSend(text); };
+
   function submit(e: FormEvent) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text) return;
-    onSend(text);
+    if (!canSend(text, typing)) return;
+    const result = onSend(text);
     setDraft("");
+    // Not saved (live mode): put the text back unless the person already started something else.
+    if (result) void result.then((ok) => { if (!ok) setDraft((d) => d || text); });
   }
 
   return (
@@ -325,7 +331,7 @@ function Chat({
         )}
         <AnimatePresence initial={false}>
           {conversation?.messages.map((m) => (
-            <Bubble key={`${conversation.id}-${m.id}`} message={m} onAsk={onSend} />
+            <Bubble key={`${conversation.id}-${m.id}`} message={m} onAsk={ask} />
           ))}
           {typing && <TypingBubble key="typing" />}
         </AnimatePresence>
@@ -337,7 +343,7 @@ function Chat({
             <button
               key={s}
               type="button"
-              onClick={() => onSend(s)}
+              onClick={() => ask(s)}
               className="flex h-[34px] cursor-pointer items-center rounded-full bg-paper px-3 text-sm leading-[18px] font-semibold text-ink transition-colors duration-200 hover:bg-primary-soft"
             >
               {s}
@@ -363,7 +369,7 @@ function Chat({
           <button
             type="submit"
             aria-label="Enviar"
-            disabled={!draft.trim()}
+            disabled={!canSend(draft, typing)}
             className="flex size-[40px] shrink-0 cursor-pointer items-center justify-center rounded-md bg-primary-strong transition-opacity duration-200 disabled:cursor-default disabled:opacity-60"
           >
             <ArrowRightIcon />

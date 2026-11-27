@@ -1,4 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Link } from "react-router";
 import { easeOutSoft } from "../../components/motion";
 import type { Recado, Task } from "./data";
 import { personById, taskStatus, useAgente } from "./state";
@@ -136,7 +137,9 @@ function TodayList() {
                   transition={{ duration: 0.25 }}
                   className={`text-[14px] leading-5 font-medium md:text-right ${toneClass[s.tone]} transition-colors`}
                 >
-                  {s.text}
+                  {r.status === "Aguardando conferência" && !r.taskId ? (
+                    <Link to={`/agente/recados/${encodeURIComponent(r.id)}`} className="underline underline-offset-4">{s.text}: conferir</Link>
+                  ) : s.text}
                 </motion.p>
               </AnimatePresence>
             </div>

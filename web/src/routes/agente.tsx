@@ -1,4 +1,5 @@
-import { useNavigate } from "react-router";
+import { useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { Stagger, StaggerItem } from "../components/motion";
 import { Insights } from "../features/agente/insights";
 import { ConversationsCard, WhoDoesWhat } from "../features/agente/lateral";
@@ -16,6 +17,22 @@ export default function Agente() {
   const { state } = useAgente();
   const { openChat, live } = useAgenteUi();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // "Ver todos" on the Painel's insights card links to /agente#insights. The router does not scroll to a hash,
+  // and the cards above change height when the server's data arrives, so scroll once the screen has its data.
+  const ready = !live.enabled || live.loaded || live.error;
+  const scrolledFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (location.hash !== "#insights" || !ready || scrolledFor.current === location.key) return;
+    // Marked inside the timer: StrictMode runs this effect twice and the first cleanup cancels the first timer.
+    const t = window.setTimeout(() => {
+      scrolledFor.current = location.key;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      document.getElementById("insights")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    }, 150);
+    return () => window.clearTimeout(t);
+  }, [location.hash, location.key, ready]);
 
   // With the server's data the sentence is counted from it; the demo fixtures keep their own text.
   const open = state.tasks.filter((t) => taskStatus(t) === "open").length;
@@ -25,7 +42,9 @@ export default function Agente() {
     ? n === 0 && state.tasks.length === 0
       ? "Nada por enquanto. Quando o Seu José falar na pulseira, o recado aparece aqui."
       : `Hoje o Seu José mandou ${n} ${n === 1 ? "recado" : "recados"}. ${open === 0 && waiting === 0 ? "Nada está esperando ninguém." : [open > 0 ? `${open} ${open === 1 ? "tarefa está" : "tarefas estão"} sem responsável` : "", waiting > 0 ? `${waiting} ${waiting === 1 ? "recado espera" : "recados esperam"} a conferência de uma pessoa` : ""].filter(Boolean).join(" e ") + "."}`
-    : "Esta semana o Seu José mandou 7 recados. Disse 3 vezes que estava tonto, remarcou a consulta e avisou que o remédio da pressão está acabando.";
+    : live.enabled && !live.error
+      ? "Carregando os recados do Seu José…"
+      : "Esta semana o Seu José mandou 7 recados. Disse 3 vezes que estava tonto, remarcou a consulta e avisou que o remédio da pressão está acabando.";
 
   return (
     <Stagger gap={0.08}>

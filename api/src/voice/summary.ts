@@ -80,10 +80,12 @@ export async function appointmentChecklist(store: Store, appointmentId: string) 
     const extra = d.body_part ?? d.symptom ?? d.alias ?? d.exam_text ?? "";
     return { type: r.type, date: spDate(r.occurred_at), text: `${label[r.type]}${extra ? ` (${extra})` : ""} - ${ddmm(spDate(r.occurred_at))}: "${r.raw_quote}"` };
   });
+  const names = ap.caregiver_notes?.length ? await store.caregiverNames(ap.elder_id) : new Map<string, string>();
+  const noted = (ap.caregiver_notes ?? []).map((n) => ({ type: "caregiver_note", date: spDate(n.at), text: `Anotação de ${names.get(n.caregiver_id) ?? n.caregiver_id}: ${n.text}` }));
   const todos = (await store.todosOf(ap.elder_id)).filter((t) => !t.done);
   return {
     appointment: ap,
-    items,
+    items: [...items, ...noted],
     pending_todos: todos.map((t) => t.text),
     note: "Lista do que ele contou, com as frases dele. Não é orientação médica.",
   };

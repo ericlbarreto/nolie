@@ -6,8 +6,8 @@ import { rankTasks, recadoWeight } from "./priority";
 import { PriceOffers, AskMenu, OwnerLabel } from "./tasks";
 import { Proof, ViewToggle, WeekView, recadoStatus, toneClass, type RecadosView } from "./recados";
 import { personById, taskStatus, useAgente } from "./state";
-import { ConfirmCard } from "./confirm-card";
 import { AgentSteps } from "./agent-steps";
+import { CheckCard } from "./check-card";
 import { DarkButton, LineButton } from "./ui";
 
 /**
@@ -209,7 +209,12 @@ export function RecadoDetailPage() {
   return (
     <Shell back={back} title={recado.quote} subtitle={`${recado.time} · ${recado.category}`}>
       <div className="grid max-w-[900px] gap-6">
-        <ConfirmCard eventId={recado.id} />
+        <CheckCard eventId={recado.id} quote={recado.quote} />
+
+        <section className={card} aria-labelledby="r-estado">
+          <h2 id="r-estado" className={h2}>Como está</h2>
+          <p className={`text-[16px] leading-6 font-medium ${weight >= 2 ? "text-pending" : toneClass[s.tone]}`}>{s.text || "Registrado"}</p>
+        </section>
 
         {!waiting && (
           <>

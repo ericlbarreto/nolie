@@ -21,4 +21,9 @@ export class LocationStore {
   get(personId: string): StoredLocation | undefined {
     return this.byPerson.get(personId);
   }
+
+  /** Forgets the person's last location (the phone stopped sharing). */
+  delete(personId: string): void {
+    this.byPerson.delete(personId);
+  }
 }

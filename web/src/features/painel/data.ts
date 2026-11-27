@@ -34,13 +34,15 @@ export interface ActiveAlert {
   clock: string;
   title: string;
   description: string;
+  /** Phone location or registered address; omitted when unknown. */
+  place?: { text: string; link?: string };
   steps: EscalationStep[];
 }
 
 export const activeAlert: ActiveAlert = {
   id: "inc-1432",
   clock: "14h32",
-  title: "Possível queda na sala",
+  title: "Possível queda",
   description: "Seu José não respondeu à pulseira.",
   steps: [
     { id: "s1", title: "14h33 · WhatsApp para Maria", detail: "Enviado, sem resposta", state: "done" },
@@ -80,8 +82,8 @@ export interface DayEvent {
 }
 
 export const dayEvents: DayEvent[] = [
-  { id: "e-1432", time: "14h32", text: "Possível queda na sala, sem resposta", tone: "urgent", alertOnly: true },
-  { id: "e-1250", time: "12h50", text: "Almoçou e descansou na sala", tone: "default" },
+  { id: "e-1432", time: "14h32", text: "Possível queda, sem resposta", tone: "urgent", alertOnly: true },
+  { id: "e-1250", time: "12h50", text: "Almoçou e descansou", tone: "default" },
   { id: "e-1105", time: "11h05", text: 'Recado: "Tô meio tonto hoje"', tone: "default" },
   { id: "e-1040", time: "10h40", text: "Recado: consulta remarcada para quinta", tone: "default" },
   { id: "e-0912", time: "9h12", text: "Recado: remédio da pressão acabando", tone: "default" },
@@ -98,7 +100,7 @@ export interface AgentTask {
 export interface AgentSummary {
   title: string;
   summary: string;
-  lastMessage: { time: string; text: string };
+  lastMessage: { time: string; text: string } | null;
   tasks: AgentTask[];
 }
 

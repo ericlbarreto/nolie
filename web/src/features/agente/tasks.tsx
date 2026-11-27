@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
-import { mapsUrl, people, viewerId, type PersonId, type PriceInfo, type Task } from "./data";
+import { mapsUrl, people, type PersonId, type PriceInfo, type Task } from "./data";
 import { personById, summaryCounts, taskStatus, useAgente, workload } from "./state";
 import { ChevronDown, DarkButton, DrawnCheck, Initial, LineButton, PlusIcon } from "./ui";
+import { liveEnabled, useLiveMembers } from "./live";
+import { viewer } from "./people";
 
 const layoutTransition = { duration: 0.4, ease: easeOutSoft };
 
@@ -214,6 +216,7 @@ export function OwnerLabel({ task }: { task: Task }) {
 /* ---------------------------------------------------------- "Pedir para quem?" */
 
 type MenuChoice = { kind: "person"; id: PersonId } | { kind: "group" };
+type MenuPerson = { id: PersonId; name: string; role: string; initial: string; openCount: number; hint?: string };
 
 export function AskMenu({ taskId, label, withChevron = false }: { taskId: string; label: string; withChevron?: boolean }) {
   const { state, dispatch } = useAgente();
@@ -226,7 +229,12 @@ export function AskMenu({ taskId, label, withChevron = false }: { taskId: string
   const task = state.tasks.find((t) => t.id === taskId)!;
   const currentOwner = task.owner.kind === "person" ? task.owner.person : null;
   // While open, Maria takes it with "Eu cuido disso"; once owned, the menu offers everyone but the owner.
-  const options = people.filter((p) => p.id !== currentOwner && (task.owner.kind !== "none" || p.id !== viewerId));
+  // With the server on, the menu lists its caregivers (name, relation, what each took); otherwise the demo people.
+  const live = useLiveMembers();
+  const roster: MenuPerson[] = liveEnabled && live.members
+    ? live.members.map((m) => ({ id: m.caregiverId, name: m.name, role: m.role, initial: m.name.charAt(0).toUpperCase(), openCount: m.openTasks.length }))
+    : people.map((p) => ({ id: p.id, name: p.name, role: p.role, initial: p.initial, openCount: workload(state.tasks, p.id).open.length, hint: p.menuHint }));
+  const options = roster.filter((p) => p.id !== currentOwner && (task.owner.kind !== "none" || p.id !== viewer()));
   const choices: MenuChoice[] = [...options.map((p) => ({ kind: "person" as const, id: p.id })), { kind: "group" }];
 
   useEffect(() => {
@@ -301,10 +309,9 @@ export function AskMenu({ taskId, label, withChevron = false }: { taskId: string
             <p className="px-3 pt-[10px] pb-2 text-xs leading-[18px] font-medium text-ink-muted">Pedir para quem?</p>
             {choices.map((c, i) => {
               const isGroup = c.kind === "group";
-              const p = !isGroup ? personById(c.id) : null;
-              const openCount = p ? workload(state.tasks, p.id).open.length : 0;
+              const p = !isGroup ? (roster.find((r) => r.id === c.id) ?? null) : null;
               const sub = p
-                ? [openCount ? `${openCount} em aberto` : "Nada em aberto", p.menuHint].filter(Boolean).join(" · ")
+                ? [p.openCount ? `${p.openCount} em aberto` : "Nada em aberto", p.hint].filter(Boolean).join(" · ")
                 : "Quem responder primeiro fica responsável";
               return (
                 <button
@@ -330,7 +337,7 @@ export function AskMenu({ taskId, label, withChevron = false }: { taskId: string
                   )}
                   <span className="flex grow flex-col">
                     <span className="text-base leading-[22px] font-bold text-ink">
-                      {p ? `${p.name} · ${p.role}` : "Perguntar no grupo da família"}
+                      {p ? (p.role ? `${p.name} · ${p.role}` : p.name) : "Perguntar no grupo da família"}
                     </span>
                     <span className="text-xs leading-4 text-ink-muted">{sub}</span>
                   </span>

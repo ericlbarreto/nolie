@@ -9,6 +9,15 @@
         "cd web && exec ./node_modules/.bin/vite --port 5173 --strictPort"
       ],
       "port": 5173
+    },
+    {
+      "name": "api",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd api && set -a && . ./.env.voice && set +a && exec ./node_modules/.bin/tsx src/server.ts"
+      ],
+      "port": 4000
     }
   ]
 }

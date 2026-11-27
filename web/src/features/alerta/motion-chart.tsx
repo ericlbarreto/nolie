@@ -72,10 +72,49 @@ function Trace({ strokeWidth, r, reduce }: { strokeWidth: number; r: number; red
   );
 }
 
+/** The measured values of a server incident; a missing value is left out. */
+export function liveStats(impactG: number | undefined, live: { freeFallMs?: number; calm?: boolean }): Array<{ label: string; value: string }> {
+  const out: Array<{ label: string; value: string }> = [];
+  if (impactG !== undefined) out.push({ label: "Impacto", value: formatG(impactG) });
+  if (live.freeFallMs !== undefined) out.push({ label: "Queda livre", value: `${live.freeFallMs} ms` });
+  if (live.calm !== undefined) out.push({ label: "Depois do impacto", value: live.calm ? "Imóvel" : "Com movimento" });
+  return out;
+}
+
 /** "O que a pulseira sentiu": acceleration trace around the possible fall. */
-export function MotionChart({ desktop, impactG }: { desktop: boolean; impactG: number }) {
+export function MotionChart({
+  desktop,
+  impactG,
+  live,
+}: {
+  desktop: boolean;
+  impactG: number | undefined;
+  /** With the server's data: the real numbers, no invented times (the API sends the peak, not the samples). */
+  live?: { freeFallMs?: number; calm?: boolean };
+}) {
   const reduce = !!useReducedMotion();
-  const impact = `Impacto ${formatG(impactG)}`;
+  if (live) {
+    // Only what the wristband measured: the API sends the peak, not the samples, so nothing is drawn.
+    const stats = liveStats(impactG, live);
+    if (stats.length === 0) return null;
+    return (
+      <section className={`flex flex-col gap-3 rounded-lg border-2 border-primary-soft ${desktop ? "p-7" : "p-5"}`}>
+        <h2 className={desktop ? "font-display text-2xl leading-[40px] font-bold text-ink" : "font-display text-[20px] leading-[26px] font-semibold text-ink"}>
+          O que a pulseira sentiu
+        </h2>
+        <dl className="m-0 flex flex-wrap gap-x-8 gap-y-3">
+          {stats.map((st) => (
+            <div key={st.label} className="flex flex-col gap-[2px]">
+              <dt className="text-sm leading-[18px] text-ink-muted">{st.label}</dt>
+              <dd className="m-0 text-lg/normal font-semibold text-ink">{st.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    );
+  }
+
+  const impact = `Impacto ${formatG(impactG ?? 0)}`;
 
   if (!desktop) {
     return (
@@ -148,8 +187,7 @@ export function MotionChart({ desktop, impactG }: { desktop: boolean; impactG: n
         ))}
       </svg>
       <p className="text-base/normal text-ink">
-        Meio segundo de queda livre, um impacto forte e nenhum movimento depois. É o padrão que a Nolie chama de possível
-        queda.
+        Meio segundo de queda livre, um impacto forte e nenhum movimento depois. É o padrão que a Nolie chama de possível queda.
       </p>
     </section>
   );

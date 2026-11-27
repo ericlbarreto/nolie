@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import type { DayEvent } from "./data";
@@ -13,10 +14,16 @@ const textTone: Record<DayEvent["tone"], string> = {
   muted: "text-ink-muted",
 };
 
+/** How many events show at first, and how many more each "Ver mais" adds. */
+const PAGE = 6;
+
 /** "O dia do Seu José": today's events, newest first. */
 export function DayTimeline({ events, alertActive }: { events: DayEvent[]; alertActive: boolean }) {
   const reduce = useReducedMotion();
-  const visible = events.filter((e) => alertActive || !e.alertOnly);
+  const all = events.filter((e) => alertActive || !e.alertOnly);
+  const [shown, setShown] = useState(PAGE);
+  const visible = all.slice(0, shown);
+  const hidden = all.length - visible.length;
 
   return (
     <section aria-labelledby="dia-titulo" className="flex flex-col">
@@ -28,6 +35,7 @@ export function DayTimeline({ events, alertActive }: { events: DayEvent[]; alert
           O dia do Seu José
         </h2>
       </div>
+      {all.length === 0 && <p className="border-t border-rule py-3 text-sm leading-[22px] text-ink-muted">Nada registrado hoje.</p>}
       <ul className="m-0 list-none p-0">
         <AnimatePresence initial={false}>
           {visible.map((e) => (
@@ -45,6 +53,17 @@ export function DayTimeline({ events, alertActive }: { events: DayEvent[]; alert
           ))}
         </AnimatePresence>
       </ul>
+      {(hidden > 0 || shown > PAGE) && (
+        <div className="flex border-t border-rule pt-3">
+          <button
+            type="button"
+            onClick={() => setShown((n) => (hidden > 0 ? n + PAGE : PAGE))}
+            className="cursor-pointer rounded-md px-2 py-1 -ml-2 text-sm leading-[22px] font-semibold text-primary-strong transition-colors duration-200 hover:bg-paper"
+          >
+            {hidden > 0 ? `Ver mais (${hidden})` : "Mostrar menos"}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

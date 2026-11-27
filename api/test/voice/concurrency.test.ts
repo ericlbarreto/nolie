@@ -25,7 +25,7 @@ suite("concorrencia do motor de acoes", () => {
     let release!: (r: PriceResult) => void;
     const slow = new Promise<PriceResult>((res) => { release = res; });
     const { deps, sent, say, adv } = await setup({ search: () => slow });
-    await say("O remédio da pressão tá acabando."); // price_quote (lento) -> whatsapp -> todo
+    await say("A Losartana tá acabando."); // price_quote (lento) -> whatsapp -> todo
     await say("Esqueci de tomar o remédio da pressão."); // so whatsapp
     adv(11);
     const running = runDueActions(deps);
@@ -43,7 +43,7 @@ suite("concorrencia do motor de acoes", () => {
 
   it("dois ticks ao mesmo tempo nao executam a mesma acao duas vezes", async () => {
     const { deps, sent, say, adv } = await setup();
-    await say("O remédio da pressão tá acabando.");
+    await say("A Losartana tá acabando.");
     adv(11);
     await Promise.all([runDueActions(deps), runDueActions(deps), runDueActions(deps)]);
     expect(sent).toHaveLength(3); // 3 contatos, uma unica vez
@@ -51,7 +51,7 @@ suite("concorrencia do motor de acoes", () => {
 
   it("acoes presas em 'running' por uma queda do processo voltam para a fila", async () => {
     const { db, deps, sent, say, adv } = await setup();
-    await say("O remédio da pressão tá acabando.");
+    await say("A Losartana tá acabando.");
     adv(11);
     // simula o processo caindo no meio: acoes "running" desde as 16:00 (ha mais de 1 h)
     await db.db.collection("voice_actions").updateMany({}, { $set: { status: "running", running_since: "2026-11-15T16:00:00.000Z" } });
@@ -63,7 +63,7 @@ suite("concorrencia do motor de acoes", () => {
 
   it("um worker novo NAO rouba acao que outro worker vivo acabou de comecar", async () => {
     const { db, deps, say, adv } = await setup();
-    await say("O remédio da pressão tá acabando.");
+    await say("A Losartana tá acabando.");
     adv(11);
     const recent = new Date(deps.now().getTime() - 10_000).toISOString(); // comecou ha 10 s
     await db.db.collection("voice_actions").updateMany({}, { $set: { status: "running", running_since: recent } });

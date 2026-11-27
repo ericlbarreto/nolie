@@ -83,6 +83,30 @@ describe("location from the phone over HTTP", () => {
     expect(ok.statusCode).toBe(200);
   });
 
+  it("DELETE forgets the last location (204), also when there is none", async () => {
+    app = await buildApp();
+    await app.inject({ method: "POST", url: "/api/persons/seu-jose/location", payload: place });
+    const del = await app.inject({ method: "DELETE", url: "/api/persons/seu-jose/location" });
+    expect(del.statusCode).toBe(204);
+    expect(del.body).toBe("");
+    const get = await app.inject({ method: "GET", url: "/api/persons/seu-jose/location" });
+    expect(get.statusCode).toBe(404);
+    const again = await app.inject({ method: "DELETE", url: "/api/persons/seu-jose/location" });
+    expect(again.statusCode).toBe(204);
+  });
+
+  it("DELETE requires the token when one is configured", async () => {
+    app = await buildApp({ locationToken: "demo-secret-123" });
+    const auth = { authorization: "Bearer demo-secret-123" };
+    await app.inject({ method: "POST", url: "/api/persons/seu-jose/location", headers: auth, payload: place });
+    const without = await app.inject({ method: "DELETE", url: "/api/persons/seu-jose/location" });
+    expect(without.statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/api/persons/seu-jose/location", headers: auth })).statusCode).toBe(200);
+    const ok = await app.inject({ method: "DELETE", url: "/api/persons/seu-jose/location", headers: auth });
+    expect(ok.statusCode).toBe(204);
+    expect((await app.inject({ method: "GET", url: "/api/persons/seu-jose/location", headers: auth })).statusCode).toBe(404);
+  });
+
   it("pushes the location to the dashboard", async () => {
     app = await buildApp();
     await app.listen({ port: 0, host: "127.0.0.1" });

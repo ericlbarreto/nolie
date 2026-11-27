@@ -1,7 +1,9 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { Status } from "../../components/brand";
 import { easeOutSoft } from "../../components/motion";
+import type { Place } from "../painel/map";
 
 const fade = {
   initial: { opacity: 0 },
@@ -22,13 +24,46 @@ export interface HeaderProps {
   desktop: boolean;
   resolved: boolean;
   title: string;
-  room: string;
+  /** Phone location or registered address (`null`: unknown, nothing shown). */
+  place: Place | null;
   /** "há 3 minutos" / "há 3 min" */
   ago: { long: string; short: string };
   resolvedAt: string;
   resolvedSummary: string;
+  /** "Seu José não respondeu": what the triage found. `undefined` keeps the demo wording, `null` omits it. */
+  lead?: string | null;
+  /** Shown under the buttons when an action fails. */
+  error?: string | null;
+  /** True while an action is being sent. */
+  busy?: boolean;
   onFalseAlarm: () => void;
   onResolve: () => void;
+}
+
+const DEMO_LEAD = "Seu José não respondeu";
+/** Parts separated by " · "; empty parts are dropped. */
+const join = (parts: Array<ReactNode>): ReactNode[] =>
+  parts.filter(Boolean).flatMap((part, i) => (i === 0 ? [part] : [" · ", part]));
+
+/** The place text, followed by "Ver no mapa" when the phone gave coordinates. */
+function placeParts(place: Place | null): ReactNode[] {
+  if (!place) return [];
+  return [
+    place.text,
+    place.link ? (
+      <a key="map" href={place.link} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4">
+        Ver no mapa
+      </a>
+    ) : null,
+  ];
+}
+
+function ActionError({ error }: { error?: string | null }) {
+  return error ? (
+    <p role="alert" className="text-sm leading-[18px] text-urgent">
+      {error}
+    </p>
+  ) : null;
 }
 
 function AlertStatus({ resolved, resolvedAt, desktop }: { resolved: boolean; resolvedAt: string; desktop: boolean }) {
@@ -69,19 +104,22 @@ export function AlertHeader(p: HeaderProps) {
           </div>
           <AnimatePresence mode="wait" initial={false}>
             <motion.p key={p.resolved ? "r" : "a"} {...fade} className="text-lg leading-[28px] text-ink">
-              {p.resolved ? `${p.room} · ${p.resolvedSummary}` : `${p.room} · Seu José não respondeu · ${p.ago.long}`}
+              {p.resolved ? join([...placeParts(p.place), p.resolvedSummary]) : join([...placeParts(p.place), p.lead === undefined ? DEMO_LEAD : p.lead, p.ago.long])}
             </motion.p>
           </AnimatePresence>
         </div>
         <AnimatePresence initial={false}>
           {!p.resolved && (
-            <motion.div key="actions" {...fade} className="flex shrink-0 items-center gap-3">
-              <button type="button" onClick={p.onFalseAlarm} className={`${button} px-5 font-bold`}>
-                Falso alarme
-              </button>
-              <button type="button" onClick={p.onResolve} className={`${button} px-5 font-bold`}>
-                Marcar como resolvido
-              </button>
+            <motion.div key="actions" {...fade} className="flex shrink-0 flex-col items-end gap-2">
+              <div className="flex items-center gap-3">
+                <button type="button" disabled={p.busy} onClick={p.onFalseAlarm} className={`${button} px-5 font-bold disabled:opacity-60`}>
+                  Falso alarme
+                </button>
+                <button type="button" disabled={p.busy} onClick={p.onResolve} className={`${button} px-5 font-bold disabled:opacity-60`}>
+                  Marcar como resolvido
+                </button>
+              </div>
+              <ActionError error={p.error} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -98,7 +136,7 @@ export function AlertHeader(p: HeaderProps) {
       <h1 className="font-display text-xl/tight font-semibold text-ink">{p.title}</h1>
       <div className="flex flex-wrap items-center gap-x-[10px]">
         <AlertStatus resolved={p.resolved} resolvedAt={p.resolvedAt} desktop={false} />
-        <span className="text-sm leading-[18px] text-ink">{p.resolved ? p.room : `${p.room} · ${p.ago.short}`}</span>
+        <span className="text-sm leading-[18px] text-ink">{p.resolved ? join(placeParts(p.place)) : join([...placeParts(p.place), p.ago.short])}</span>
       </div>
       <AnimatePresence initial={false} mode="popLayout">
         {p.resolved ? (
@@ -106,13 +144,16 @@ export function AlertHeader(p: HeaderProps) {
             {p.resolvedSummary}
           </motion.p>
         ) : (
-          <motion.div key="actions" {...fade} className="flex gap-2 pt-[6px]">
-            <button type="button" onClick={p.onFalseAlarm} className={`${button} grow basis-0 font-medium`}>
-              Falso alarme
-            </button>
-            <button type="button" onClick={p.onResolve} className={`${button} grow basis-0 font-medium`}>
-              Resolvido
-            </button>
+          <motion.div key="actions" {...fade} className="flex flex-col gap-2 pt-[6px]">
+            <div className="flex gap-2">
+              <button type="button" disabled={p.busy} onClick={p.onFalseAlarm} className={`${button} grow basis-0 font-medium disabled:opacity-60`}>
+                Falso alarme
+              </button>
+              <button type="button" disabled={p.busy} onClick={p.onResolve} className={`${button} grow basis-0 font-medium disabled:opacity-60`}>
+                Resolvido
+              </button>
+            </div>
+            <ActionError error={p.error} />
           </motion.div>
         )}
       </AnimatePresence>
