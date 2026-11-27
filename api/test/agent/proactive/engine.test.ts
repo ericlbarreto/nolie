@@ -148,4 +148,33 @@ describe("runProactive", () => {
     expect(s.feed.entries.map((e) => e.caregiverId)).toEqual(["cg_pedro"]);
     expect(s.logs.some((l) => l.includes("cg_maria"))).toBe(true);
   });
+
+  it("a failing person does not stop the next one and nothing throws", async () => {
+    const s = setup();
+    s.deps.personIds = () => ["bad", "p1"];
+    const good = s.deps.data;
+    s.deps.data = (id) => (id === "bad" ? fakeData({ events: async () => { throw new Error("mongo down"); } }) : good(id));
+    const out = await runProactive(s.deps);
+    expect(out.delivered).toBe(2);
+    expect(s.logs.some((l) => l.includes("person bad failed"))).toBe(true);
+  });
+
+  it("a gateway that throws still records the outcome and counts the feed delivery", async () => {
+    const s = setup();
+    await s.store.setPrefs("cg_maria", { whatsapp: true });
+    s.deps.gateway = { ...s.deps.gateway!, sendTemplate: async () => { throw new TypeError("net"); } };
+    const out = await runProactive(s.deps);
+    expect(out.delivered).toBe(2);
+    expect(s.feed.entries.some((e) => e.caregiverId === "cg_maria")).toBe(true);
+    const rec = [...s.store.nudges.values()].find((n) => n.caregiver_id === "cg_maria")!;
+    expect((rec.results as Record<string, string>).whatsapp).toBe("threw_TypeError");
+    expect(s.logs.join("\n")).not.toContain("5589988161225");
+  });
+
+  it("a WhatsApp-only nudge whose send failed is not counted as delivered", async () => {
+    const s = setup({ gatewayFails: true });
+    await s.store.setPrefs("cg_maria", { feed: false, whatsapp: true });
+    await s.store.setPrefs("cg_pedro", { feed: false, whatsapp: false });
+    expect((await runProactive(s.deps)).delivered).toBe(0);
+  });
 });
