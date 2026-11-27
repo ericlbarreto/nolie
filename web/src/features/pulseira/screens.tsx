@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
-import { COUNTDOWN_SECONDS } from "./machine";
-import { formatTime } from "./chrome";
+import type { IncidentView } from "@nolie/shared";
+import { formatTime, PillButton } from "./chrome";
+import { Escalation } from "../alerta/escalation";
+import { escalationRows } from "../alerta/data";
+import type { VoiceAck } from "./voice";
+import type { LocationState } from "./location";
 
 /* Body (middle area) of each wristband state. */
 
 function MicIcon() {
   return (
-    <svg width="48" height="48" viewBox="0 0 24 24" aria-hidden className="shrink-0">
+    <svg width="32" height="32" viewBox="0 0 24 24" aria-hidden className="shrink-0">
       <g fill="none" stroke="#4A2C82" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <rect x="9" y="2" width="6" height="12" rx="3" />
         <path d="M5 11a7 7 0 0 0 14 0" />
@@ -24,21 +28,33 @@ function MicIcon() {
  * Paper "Toque para falar" circle, but not a button. A long press on it is a
  * hidden dev shortcut for "speech detected".
  */
-export function ProntaBody({ onDevSpeech }: { onDevSpeech: () => void }) {
-  const reduce = useReducedMotion();
+export function ProntaBody({
+  onDevSpeech,
+  hint = "Conte um recado para a família, como uma consulta ou um remédio acabando.",
+  deaf = false,
+  waiting = false,
+}: {
+  onDevSpeech?: () => void;
+  hint?: string;
+  /** The microphone is off or blocked: the circle stops pulsing and stops claiming it listens. */
+  deaf?: boolean;
+  /** The browser is still asking for the microphone: nothing is heard yet. */
+  waiting?: boolean;
+}) {
+  const reduce = useReducedMotion() || deaf || waiting;
   const timer = useRef<number | undefined>(undefined);
   const startPress = () => {
-    timer.current = window.setTimeout(onDevSpeech, 700);
+    if (onDevSpeech) timer.current = window.setTimeout(onDevSpeech, 700);
   };
   const endPress = () => window.clearTimeout(timer.current);
   useEffect(() => endPress, []);
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-5 p-6">
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 px-5 py-6">
       <div
-        className="relative size-60 shrink-0 select-none"
+        className="relative size-44 shrink-0 select-none"
         role="status"
-        aria-label="A pulseira está ouvindo"
+        aria-label={deaf ? "O microfone está desligado" : waiting ? "Esperando a permissão do microfone" : "A pulseira está ouvindo"}
         onPointerDown={startPress}
         onPointerUp={endPress}
         onPointerLeave={endPress}
@@ -63,21 +79,19 @@ export function ProntaBody({ onDevSpeech }: { onDevSpeech: () => void }) {
           </>
         )}
         <motion.div
-          className="relative flex size-full flex-col items-center justify-center gap-3 rounded-full border-2 border-primary bg-primary-soft"
+          className="relative flex size-full flex-col items-center justify-center gap-2 rounded-full border-2 border-primary bg-primary-soft"
           animate={reduce ? undefined : { scale: [1, 1.02, 1] }}
           transition={{ duration: 3, ease: "easeInOut", repeat: Infinity }}
         >
           <MicIcon />
-          <div className="text-center text-[24px] leading-[28px] font-semibold text-[#4A2C82]">
-            Estou
+          <div className="text-center text-[18px] leading-[22px] font-semibold text-[#4A2C82]">
+            {deaf ? "Microfone" : waiting ? "Ligando o" : "Estou"}
             <br />
-            ouvindo
+            {deaf ? "desligado" : waiting ? "microfone" : "ouvindo"}
           </div>
         </motion.div>
       </div>
-      <p className="m-0 max-w-[300px] text-center text-lg leading-normal text-ink-muted">
-        Conte um recado para a família, como uma consulta ou um remédio acabando.
-      </p>
+      <p className="m-0 max-w-[280px] text-center text-base leading-normal text-ink-muted">{hint}</p>
     </div>
   );
 }
@@ -153,12 +167,12 @@ function useSecondsLeft(deadline: number) {
   return left;
 }
 
-const RING = 128;
+const RING = 104;
 const STROKE = 4;
 const R = (RING - STROKE) / 2;
 const C = 2 * Math.PI * R;
 
-export function QuedaBody({ startedAt, deadline, onOk }: { startedAt: number; deadline: number; onOk: () => void }) {
+export function QuedaBody({ startedAt, deadline, onOk, who = "a Maria" }: { startedAt: number; deadline: number; onOk: () => void; who?: string }) {
   const reduce = useReducedMotion();
   const left = useSecondsLeft(deadline);
   const total = deadline - startedAt;
@@ -166,8 +180,8 @@ export function QuedaBody({ startedAt, deadline, onOk }: { startedAt: number; de
   const remainingMs = Math.max(0, deadline - Date.now());
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6">
-      <h2 className="m-0 text-center text-[40px] leading-tight font-bold text-ink">Você está bem?</h2>
+    <div className="flex flex-1 flex-col items-center justify-center gap-5 px-5 py-6">
+      <h2 className="m-0 text-center text-[28px] leading-tight font-bold text-ink">Você está bem?</h2>
       <div className="flex flex-col items-center gap-1">
         <div className="relative flex items-center justify-center" style={{ width: RING, height: RING }}>
           <svg width={RING} height={RING} className="absolute inset-0 -rotate-90" aria-hidden>
@@ -187,24 +201,24 @@ export function QuedaBody({ startedAt, deadline, onOk }: { startedAt: number; de
             />
           </svg>
           <div
-            className="font-display text-4xl leading-display font-semibold text-urgent tabular-nums"
+            className="font-display text-2xl leading-display font-semibold text-urgent tabular-nums"
             aria-live="off"
           >
             {left}
           </div>
         </div>
-        <p className="m-0 max-w-[340px] text-center text-lg leading-normal text-ink" aria-live="polite">
-          segundos para avisar a Maria
+        <p className="m-0 max-w-[300px] text-center text-base leading-normal text-ink" aria-live="polite">
+          segundos para avisar {who}
         </p>
       </div>
       <button
         type="button"
         onClick={onOk}
-        className="flex h-[120px] w-full shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-strong font-sans text-2xl leading-[40px] font-bold text-on-primary transition-opacity active:opacity-90"
+        className="flex h-20 w-full shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-strong font-sans text-lg leading-tight font-bold text-on-primary transition-opacity active:opacity-90"
       >
         Estou bem
       </button>
-      <span className="sr-only">{`${left} de ${COUNTDOWN_SECONDS} segundos`}</span>
+      <span className="sr-only">{`${left} de ${Math.round(total / 1000)} segundos`}</span>
     </div>
   );
 }
@@ -282,32 +296,166 @@ export function AjudaBody({ at }: { at: number }) {
   const titleTone = { ink: "text-ink font-bold", pending: "text-pending font-bold", muted: "text-ink-muted font-semibold" };
 
   return (
-    <div className="flex flex-1 flex-col gap-4 px-6 pt-6 pb-4">
-      <h2 className="m-0 text-2xl leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
+    <div className="flex flex-1 flex-col gap-3 px-5 pt-5 pb-4">
+      <h2 className="m-0 text-lg leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
       <ol className="m-0 flex list-none flex-col p-0">
         {steps.map((s, i) => (
           <motion.li
             key={s.title}
-            className={`flex items-start gap-4 py-4 ${i < steps.length - 1 ? "border-b border-primary-soft" : ""}`}
+            className={`flex items-start gap-3 py-3 ${i < steps.length - 1 ? "border-b border-primary-soft" : ""}`}
             initial={reduce ? false : { opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, ease: easeOutSoft, delay: 0.1 + i * 0.08 }}
           >
             <div
-              className={`w-16 shrink-0 font-display leading-tight font-bold whitespace-pre ${
-                s.timeSize === "xl" ? "text-xl" : "text-[18px]"
+              className={`w-14 shrink-0 font-display leading-tight font-bold whitespace-pre ${
+                s.timeSize === "xl" ? "text-base" : "text-sm"
               } ${s.timeMuted ? "text-ink-muted" : "text-ink"}`}
             >
               {s.time}
             </div>
             <Marker kind={s.marker} />
             <div className="flex flex-1 flex-col gap-0.5">
-              <div className={`text-lg leading-[28px] ${titleTone[s.titleTone]}`}>{s.title}</div>
-              <div className="text-base leading-[22px] text-ink-muted">{s.detail}</div>
+              <div className={`text-base leading-[22px] ${titleTone[s.titleTone]}`}>{s.title}</div>
+              <div className="text-sm leading-[20px] text-ink-muted">{s.detail}</div>
             </div>
           </motion.li>
         ))}
       </ol>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------- with the API on */
+
+const body = "flex flex-1 flex-col justify-center gap-4 px-5 py-6";
+
+/** First run: what this phone is about to do. "Começar" asks for motion, mic and keeps the screen on. */
+export function StartBody({ inAppBrowser }: { inAppBrowser: boolean }) {
+  return (
+    <div className={body}>
+      <p className="m-0 text-[20px] leading-[28px] font-semibold text-ink">
+        Este celular vai funcionar como a pulseira do Seu José. Ele vai ouvir o que você fala e perceber se você cair. É uma demonstração: não fale dados pessoais.
+      </p>
+      {inAppBrowser && <p className="m-0 rounded-md bg-urgent-soft px-3.5 py-2.5 text-sm leading-[20px] font-semibold text-urgent">Abra este link no Safari ou no Chrome.</p>}
+    </div>
+  );
+}
+
+/** Impact seen; the 2 s stillness check runs before the alarm. */
+export function VerifyingBody() {
+  return (
+    <div className={`${body} items-center text-center`}>
+      <h2 className="m-0 text-[26px] leading-tight font-bold text-ink">Percebi um impacto.</h2>
+      <p className="m-0 text-base leading-normal text-ink-muted">Verificando se você caiu…</p>
+    </div>
+  );
+}
+
+export function AnalysingBody() {
+  return (
+    <div className={`${body} items-center text-center`}>
+      <h2 className="m-0 text-2xl leading-[40px] font-bold text-ink">Entendendo o que você disse…</h2>
+    </div>
+  );
+}
+
+export function CorrectingBody() {
+  return (
+    <div className={`${body} items-center text-center`}>
+      <h2 className="m-0 text-2xl leading-[40px] font-bold text-ink">Pode falar de novo.</h2>
+      <p className="m-0 text-lg leading-normal text-ink-muted">Vou corrigir o que anotei.</p>
+    </div>
+  );
+}
+
+/**
+ * One quiet line under the listening circle, so the wristband never stops listening to show a screen:
+ * "Entendendo…" while a phrase is with the server, then what was noted. No buttons: it commits by itself.
+ */
+export function LiveNote({ analysing, ack }: { analysing: boolean; ack?: VoiceAck }) {
+  const reduce = useReducedMotion();
+  if (!ack && !analysing) return null;
+  return (
+    <motion.div
+      key={ack ? `ack-${ack.title}` : "analysing"}
+      role="status"
+      className={`mx-5 flex flex-col gap-0.5 rounded-md px-4 py-3 ${ack?.urgent ? "bg-urgent-soft" : "bg-paper"}`}
+      initial={reduce ? false : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, ease: easeOutSoft }}
+    >
+      {ack ? (
+        <>
+          <div className="text-base leading-snug font-bold text-ink">{ack.title}</div>
+          {ack.subtitle && <div className="text-sm leading-snug text-ink">{ack.subtitle}</div>}
+        </>
+      ) : (
+        <div className="text-sm leading-snug font-semibold text-ink-muted">Entendendo o que você disse…</div>
+      )}
+    </motion.div>
+  );
+}
+
+/** "Anotado" with the server's real understanding of the phrase. */
+export function AckBody({ ack }: { ack: VoiceAck }) {
+  const reduce = useReducedMotion();
+  const item = (delay: number) => ({
+    initial: reduce ? false : ({ opacity: 0, y: 12 } as const),
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.4, ease: easeOutSoft, delay },
+  });
+  return (
+    <div className={body}>
+      <motion.h2 className="m-0 text-2xl leading-[40px] font-bold text-ink" {...item(0)}>
+        Entendi:
+      </motion.h2>
+      <motion.div className={`flex flex-col gap-3 rounded-lg p-6 ${ack.urgent ? "bg-urgent-soft" : "bg-paper"}`} {...item(0.1)}>
+        <div className="text-xl leading-tight font-bold text-ink">{ack.title}</div>
+        {ack.subtitle && <div className="text-lg leading-normal text-ink">{ack.subtitle}</div>}
+      </motion.div>
+      <motion.p className="m-0 text-lg leading-normal text-ink" {...item(0.22)}>
+        Está certo?
+      </motion.p>
+    </div>
+  );
+}
+
+/** "Ajuda acionada" with the real escalation steps from the server, or the waiting line. */
+export function LiveAjudaBody({ view, incident, names }: { view: "steps" | "waiting" | "sending"; incident?: IncidentView; names: Record<string, string> }) {
+  return (
+    <div className="flex flex-1 flex-col gap-3 px-5 pt-5 pb-4">
+      <h2 className="m-0 text-lg leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
+      {view === "steps" && incident && <Escalation rows={escalationRows(incident, names, true)} desktop={false} />}
+      {view === "waiting" && <p className="m-0 text-base leading-normal text-ink">Pedimos ajuda. Aguardando resposta da família.</p>}
+      {view === "sending" && <p className="m-0 text-base leading-normal text-ink-muted">Avisando a família…</p>}
+    </div>
+  );
+}
+
+const locationText: Partial<Record<LocationState, string>> = {
+  asking: "Aguardando a permissão de localização…",
+  on: "Mostrando onde este celular está no painel da família.",
+  temporary: "Localização temporariamente indisponível.",
+  denied: "A localização está desligada. Para ligar, permita a localização para este site nos ajustes do navegador.",
+  unavailable: "Este celular não informa a localização.",
+};
+
+/** Consent card for the phone's location (only this page ever sends it), with its off switch. */
+export function LocationCard({ state, dismissed, onShare, onDismiss, onStop }: { state: LocationState; dismissed: boolean; onShare: () => void; onDismiss: () => void; onStop: () => void }) {
+  if (state === "off" && dismissed) return null;
+  return (
+    <section className="mx-5 mb-3 flex flex-col gap-3 rounded-lg bg-paper p-4">
+      <p className="m-0 text-sm leading-[20px] text-ink">
+        {state === "off" ? "Mostrar onde este celular está no painel da família? Fica só durante a demonstração." : locationText[state]}
+      </p>
+      {state === "off" && (
+        <div className="flex flex-col gap-2">
+          <PillButton tone="solid" onClick={onShare}>Compartilhar localização</PillButton>
+          <PillButton onClick={onDismiss}>Agora não</PillButton>
+        </div>
+      )}
+      {(state === "on" || state === "temporary" || state === "asking") && <PillButton onClick={onStop}>Parar de compartilhar</PillButton>}
+    </section>
   );
 }

@@ -18,7 +18,7 @@ export function InsightsCard({ data }: { data: WeeklyInsights }) {
           {data.title}
         </h2>
         <Link
-          to="/agente"
+          to="/agente#insights"
           className="text-[14px] leading-5 font-medium text-primary-strong underline-offset-4 hover:underline md:text-[#6A3FC1]"
         >
           Ver todos
@@ -38,12 +38,13 @@ export function InsightsCard({ data }: { data: WeeklyInsights }) {
         {data.rows.map((r, i) => (
           <li
             key={r.id}
-            className={`flex justify-between gap-3 border-t border-rule py-[10px] ${i === 0 ? "md:pt-[14px]" : ""} ${
+            className={`flex items-center justify-between gap-3 border-t border-rule py-[10px] ${i === 0 ? "md:pt-[14px]" : ""} ${
               i === data.rows.length - 1 ? "md:pb-0" : ""
             }`}
           >
-            <span className="text-sm leading-[22px] text-ink md:leading-5">{r.label}</span>
-            <Status tone={r.status.tone} dotSize={6} className="text-[14px] leading-[22px] font-medium md:leading-5">
+            {/* One line per row, like the agent card: long labels end in "…" (full text on hover). */}
+            <span title={r.label} className="min-w-0 truncate text-sm leading-[22px] text-ink md:leading-5">{r.label}</span>
+            <Status tone={r.status.tone} dotSize={6} className="shrink-0 whitespace-nowrap text-[14px] leading-[22px] font-medium md:leading-5">
               {r.status.label}
             </Status>
           </li>

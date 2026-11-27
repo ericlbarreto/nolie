@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { VoiceConfig as Config } from "./config.js";
 import { IngestTextBody } from "./contract.js";
 import { buildDeps } from "./deps.js";
+import { MED_TYPES, medicationPatch } from "./check.js";
 import { buildIcs } from "./ics.js";
 import { makeIngest, runPendingAnalyses } from "./ingest.js";
 import { SPEECH_VOCAB, normalizeTranscript } from "./text.js";
@@ -237,7 +238,6 @@ export function registerVoiceRoutes(host: FastifyInstance, o: VoiceRoutesOptions
   app.get<{ Params: { id: string }; Querystring: { end?: string } }>("/v1/elders/:id/weekly-summary", async (req) => weeklySummary(store, req.params.id, req.query.end, now()));
 
   // ---------- conferencia por link (cuidador) ----------
-  const MED_TYPES = ["medication_out", "medication_missed"];
   app.get<{ Params: { token: string } }>("/c/:token", async (req, reply) => {
     const a = await store.actionByToken(req.params.token);
     if (!a) return reply.code(404).type("text/html").send("<p>Link inválido ou expirado.</p>");
@@ -280,27 +280,29 @@ ${steps.length ? `<p><b>Se você confirmar, eu vou:</b></p><ul>${steps.map((x) =
     const ev = await store.getEvent(a.event_id);
     if (!ev || ev.status !== "pending" || !MED_TYPES.includes(ev.type)) return reply.code(409).send({ error: "not_waiting_for_medication" });
     const b = z.object({ registry_id: z.string().optional(), name: z.string().max(60).optional(), dose: z.string().max(30).optional() }).parse(req.body);
-    const clean = (x?: string) => (x ?? "").replace(/[^\p{L}\p{N} .,%/+-]/gu, "").replace(/\s+/g, " ").trim();
-    let patch: Record<string, unknown> | null = null;
-    if (b.registry_id) {
-      const m = (await store.medsOf(ev.elder_id)).find((x) => x.id === b.registry_id);
-      if (m) patch = { medication_id: m.id, alias: m.alias, medication_name: m.name, medication_dose: m.dose, medication_source: "checker" };
-    }
-    if (!patch && clean(b.name)) patch = { medication_name: clean(b.name), medication_dose: clean(b.dose) || null, medication_source: "checker" };
+    const patch = await medicationPatch(deps, ev, { medication_id: b.registry_id, medication_name: b.name, medication_dose: b.dose });
     if (!patch) return reply.code(400).send({ error: "medication_required" });
-    await store.setEventDetails(ev.id, patch);
-    await confirmEvent(deps, ev.id, { fromChecker: true, wait: false });
-    return { ok: true, medication: patch.medication_name, dose: patch.medication_dose ?? null };
+    // one winner, shared with the panel: the medicine is written only if the message is still pending
+    if (!(await store.claimPendingEvent(ev.id, "confirmed", patch))) return reply.code(409).send({ error: "not_waiting" });
+    try { await confirmEvent(deps, ev.id, { fromChecker: true, wait: false }); } catch (e) { await store.revertClaimedToPending(ev.id); throw e; }
+    const done = (await store.getEvent(ev.id))!.details;
+    return { ok: true, medication: done.medication_name, dose: done.medication_dose ?? null };
   });
 
   app.post<{ Params: { token: string; decision: string } }>("/v1/check/:token/:decision", async (req, reply) => {
     const a = await store.actionByToken(req.params.token);
     if (!a) return reply.code(404).send({ error: "invalid_token" });
     const d = req.params.decision;
-    if (d === "confirm") await confirmEvent(deps, a.event_id, { fromChecker: true, wait: false });
-    else if (d === "reject" || d === "ignore") await rejectEvent(deps, a.event_id);
-    else return reply.code(400).send({ error: "invalid_decision" });
+    if (d !== "confirm" && d !== "reject" && d !== "ignore") return reply.code(400).send({ error: "invalid_decision" });
     reply.type("text/html; charset=utf-8");
+    const lost = `<!doctype html><meta charset=utf-8><body style="font-family:system-ui;max-width:420px;margin:2rem auto"><h2>Já respondido</h2><p>Outra pessoa já respondeu a este recado.</p></body>`;
+    const cur = await store.getEvent(a.event_id);
+    // a medicine event with no medicine yet cannot be confirmed from here: confirmEvent leaves it waiting, as before
+    const unnamed = d === "confirm" && !!cur && MED_TYPES.includes(cur.type) && !cur.details.medication_name && !cur.details.medication_suggested;
+    if (unnamed) { await confirmEvent(deps, a.event_id, { fromChecker: true, wait: false }); return `<!doctype html><meta charset=utf-8><body style="font-family:system-ui;max-width:420px;margin:2rem auto"><h2>Pronto</h2><p>Resposta registrada: ${esc(d)}.</p></body>`; }
+    if (!(await store.claimPendingEvent(a.event_id, d === "confirm" ? "confirmed" : "rejected"))) return lost;
+    if (d === "confirm") { try { await confirmEvent(deps, a.event_id, { fromChecker: true, wait: false }); } catch (e) { await store.revertClaimedToPending(a.event_id); throw e; } }
+    else await rejectEvent(deps, a.event_id);
     return `<!doctype html><meta charset=utf-8><body style="font-family:system-ui;max-width:420px;margin:2rem auto"><h2>Pronto</h2><p>Resposta registrada: ${esc(d)}.</p></body>`;
   });
 

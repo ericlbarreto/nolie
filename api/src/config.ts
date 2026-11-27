@@ -50,6 +50,8 @@ const envSchema = z.object({
   DEMO_PHONE_MARIA: emptyAsUnset(z.string().optional()),
   DEMO_PHONE_PEDRO: emptyAsUnset(z.string().optional()),
   DEMO_PHONE_ANA: emptyAsUnset(z.string().optional()),
+  /** "0" seeds the demo person without a home address (the phone test takes the place from the phone locator). */
+  SEED_ADDRESS: z.enum(["0", "1"]).default("1"),
   /** Folder where the 30 s clips are saved (git-ignored). Empty = memory only. */
   CLIPS_DIR: z.string().default("data/clips"),
   /** The active-listening module needs MongoDB. "0" turns it off even with a URI. */

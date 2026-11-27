@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   deviceEventSchema,
+  deviceMessageSchema,
   deviceStatusSchema,
   incidentUpdatedSchema,
   incidentViewSchema,
@@ -66,5 +67,11 @@ describe("live messages for the dashboard", () => {
     expect(
       liveMessageSchema.safeParse({ source: "system", received_at: "2026-11-19T12:00:05.000Z", event: status }).success,
     ).toBe(true);
+  });
+});
+
+describe("heartbeat without battery", () => {
+  it("parses as a device message", () => {
+    expect(deviceMessageSchema.safeParse({ type: "heartbeat", device_id: "wristband-001" }).success).toBe(true);
   });
 });

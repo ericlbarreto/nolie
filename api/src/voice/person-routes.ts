@@ -1,6 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { bearerAuthorizer } from "../routes/authorize.js";
+import { weekdayHour } from "./datetime.js";
+import { confirmationOf, medicationPatch } from "./check.js";
 import { changed, confirmEvent, rejectEvent, retryAction, type Deps } from "./engine.js";
 import type { ActionRow, EventRow, PeopleDirectory, TodoRow } from "./store.js";
 import { weeklySummary } from "./summary.js";
@@ -15,7 +17,7 @@ import { weeklySummary } from "./summary.js";
 /** Screen categories. "Pedido" (a general request to the family) and "Sono" are not produced yet. */
 export type Category = "Remédio" | "Consulta" | "Saúde" | "Pedido" | "Sono";
 
-const CATEGORY: Record<string, Category> = {
+export const CATEGORY: Record<string, Category> = {
   medication_out: "Remédio", medication_missed: "Remédio",
   appointment: "Consulta", appointment_to_schedule: "Consulta", exam_to_schedule: "Consulta", question_for_doctor: "Consulta",
   pain: "Saúde", symptom: "Saúde", cough: "Saúde", urgent: "Saúde",
@@ -190,35 +192,6 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       return { range, sort: q.sort, from: from.toISOString(), to: to.toISOString(), total: all.length, counts, items: q.limit ? sorted.slice(0, q.limit) : sorted };
     });
 
-    // ---- the caregiver's answer on the screen: "that is what he said" / "that is not it" ----
-    const MED_TYPES = ["medication_out", "medication_missed"];
-    const cleanText = (x?: string) => (x ?? "").replace(/[^\p{L}\p{N} .,%/+-]/gu, "").replace(/\s+/g, " ").trim();
-    /** The same decision the WhatsApp link offers, from the Agente screen. A medicine without a name needs one (typed or the suggested one). */
-    app.post<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId/confirm", async (req, reply) => {
-      const b = z.object({ medication_name: z.string().max(60).optional(), medication_dose: z.string().max(30).optional() }).parse(req.body ?? {});
-      const ev = await store.getEvent(req.params.eventId);
-      if (!ev || ev.elder_id !== req.params.personId) return reply.code(404).send({ error: "message_not_found" });
-      if (ev.status !== "pending") return reply.code(409).send({ error: "already_answered", status: ev.status });
-      if (MED_TYPES.includes(ev.type)) {
-        const typed = cleanText(b.medication_name);
-        const suggested = typeof ev.details.medication_suggested === "string" ? ev.details.medication_suggested : "";
-        const name = typed || (ev.details.medication_name ? "" : suggested);
-        if (name) await store.setEventDetails(ev.id, { medication_name: name, medication_dose: cleanText(b.medication_dose) || null, medication_source: "caregiver_screen" });
-        else if (!ev.details.medication_name) return reply.code(400).send({ error: "medication_required" });
-        else if (cleanText(b.medication_dose)) await store.setEventDetails(ev.id, { medication_dose: cleanText(b.medication_dose) });
-      }
-      await confirmEvent(deps, ev.id, { fromChecker: true, wait: false });
-      return { ok: true };
-    });
-    /** "Não foi isso": nothing runs. */
-    app.post<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId/reject", async (req, reply) => {
-      const ev = await store.getEvent(req.params.eventId);
-      if (!ev || ev.elder_id !== req.params.personId) return reply.code(404).send({ error: "message_not_found" });
-      if (ev.status !== "pending") return reply.code(409).send({ error: "already_answered", status: ev.status });
-      await rejectEvent(deps, ev.id);
-      return { ok: true };
-    });
-
     /** "Tentar de novo" on a step that failed (the day could not be read, Google needed to reconnect, a send failed...). */
     app.post<{ Params: { personId: string; eventId: string; actionId: string } }>("/api/persons/:personId/messages/:eventId/steps/:actionId/retry", async (req, reply) => {
       const ev = await store.getEvent(req.params.eventId);
@@ -272,6 +245,8 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
         ...item,
         confidence: ev.confidence,
         held: !!ev.held,
+        /** What a caregiver must check before this runs (null when nothing is waiting). */
+        confirmation: await confirmationOf(deps, ev, actions),
         transcript: utt?.transcript ?? null,
         /** What was understood, in the person's own terms. No interpretation beyond what was extracted. */
         understood: {
@@ -292,8 +267,49 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
     };
 
     app.get<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId", async (req, reply) => {
+      if (!(await known(req.params.personId))) return reply.code(404).send({ error: "person_not_found" });
       const d = await messageDetail(req.params.personId, req.params.eventId);
       return d ?? reply.code(404).send({ error: "message_not_found" });
+    });
+
+    // ---- a caregiver checks a held message in the panel (same effect as the WhatsApp link) ----
+    const Confirm = z.object({ caregiver_id: z.string().min(1), medication_id: z.string().optional(), medication_name: z.string().max(60).optional(), medication_dose: z.string().max(30).optional() });
+    const Reject = z.object({ caregiver_id: z.string().min(1) });
+
+    /** The message of this person that is still waiting; otherwise the reply to send (404, 409 or 400). */
+    async function waitingMessage(personId: string, eventId: string, caregiverId: string) {
+      if (!(await known(personId))) return { error: { status: 404, error: "person_not_found" } };
+      const ev = await store.getEvent(eventId);
+      if (!ev || ev.elder_id !== personId) return { error: { status: 404, error: "message_not_found" } };
+      if (!(await directory.caregivers(personId)).some((c) => c.id === caregiverId)) return { error: { status: 400, error: "unknown_caregiver" } };
+      const confirmation = await confirmationOf(deps, ev, await store.actionsOfEvent(ev.id));
+      if (!confirmation) return { error: { status: 409, error: "not_waiting" } };
+      return { ev, confirmation };
+    }
+
+    app.post<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId/confirm", async (req, reply) => {
+      const b = Confirm.parse(req.body);
+      const w = await waitingMessage(req.params.personId, req.params.eventId, b.caregiver_id);
+      if (w.error) return reply.code(w.error.status).send({ error: w.error.error });
+      const patch = w.confirmation.kind === "medication" ? await medicationPatch(deps, w.ev, b) : {};
+      if (!patch) return reply.code(400).send({ error: "medication_required" });
+      // one winner: the medicine is written only if the message is still pending at that moment
+      if (!(await store.claimPendingEvent(w.ev.id, "confirmed", patch))) return reply.code(409).send({ error: "not_waiting" });
+      try { await confirmEvent(deps, w.ev.id, { fromChecker: true, wait: false }); } catch (e) {
+        await store.revertClaimedToPending(w.ev.id); // the actions are still held: let a caregiver try again
+        throw e;
+      }
+      changed(deps, req.params.personId);
+      return { ok: true };
+    });
+
+    app.post<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId/reject", async (req, reply) => {
+      const b = Reject.parse(req.body);
+      const w = await waitingMessage(req.params.personId, req.params.eventId, b.caregiver_id);
+      if (w.error) return reply.code(w.error.status).send({ error: w.error.error });
+      if (!(await store.claimPendingEvent(w.ev.id, "rejected"))) return reply.code(409).send({ error: "not_waiting" });
+      await rejectEvent(deps, w.ev.id);
+      return { ok: true };
     });
 
     // ---- tasks ("Precisa de alguém") ----
@@ -391,7 +407,22 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
         ...(c.by_type.medication_missed ? [{ kind: "medication_missed", label: "esqueceu o remédio", count: c.by_type.medication_missed }] : []),
         ...(c.by_type.appointment ? [{ kind: "appointment", label: "consulta registrada", count: c.by_type.appointment }] : []),
       ].sort((a, b) => b.count - a.count);
-      return { from: s.from, to: s.to, text: s.text, counts: c, highlights, total: Object.values(c.by_type).reduce((n, v) => n + v, 0) };
+      const next = (await store.appointmentsFrom(req.params.personId, deps.now().toISOString())).find((a) => a.starts_at_utc > deps.now().toISOString());
+      const next_appointment = next ? { id: next.id, starts_at: next.starts_at, label: weekdayHour(next.starts_at_utc), place: null, noted: (next.caregiver_notes ?? []).map((n) => n.label) } : null;
+      return { from: s.from, to: s.to, text: s.text, counts: c, highlights, total: Object.values(c.by_type).reduce((n, v) => n + v, 0), next_appointment };
+    });
+
+    /** "Levar para a consulta": a caregiver brings one insight of the week to the next appointment. Once per label. */
+    const AppointmentNote = z.object({ caregiver_id: z.string().min(1), label: z.string().trim().min(1).max(60), text: z.string().trim().min(1).max(300) });
+    app.post<{ Params: { personId: string; appointmentId: string } }>("/api/persons/:personId/appointments/:appointmentId/notes", async (req, reply) => {
+      const { personId, appointmentId } = req.params;
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      const b = AppointmentNote.parse(req.body);
+      const ap = await store.getAppointment(appointmentId);
+      if (!ap || ap.elder_id !== personId) return reply.code(404).send({ error: "appointment_not_found" });
+      if (!(await store.caregiverNames(personId)).has(b.caregiver_id)) return reply.code(400).send({ error: "unknown_caregiver" });
+      if (await store.addAppointmentNote(appointmentId, { label: b.label, text: b.text, caregiver_id: b.caregiver_id, at: deps.now().toISOString() })) changed(deps, personId);
+      return { ok: true, noted: ((await store.getAppointment(appointmentId))?.caregiver_notes ?? []).map((n) => n.label) };
     });
 
     // ---- who looks after what ----
@@ -454,7 +485,11 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
     const ProfilePatch = z.object({
       name: z.string().trim().min(1).max(80).optional(),
       email: z.union([z.literal(""), z.string().trim().max(120).pipe(z.email())]).optional(),
-      phone: z.string().trim().regex(/^\+?[0-9][0-9 ()-]{7,19}$/, "invalid_phone").optional(),
+      // Stored as E.164 ("+5581999990001"): the only format the fall alert can send to (providers/phone.ts).
+      phone: z.string().trim().regex(/^\+?[0-9][0-9 ()-]{7,19}$/, "invalid_phone")
+        // Without "+", a 10-11 digit number is Brazilian with DDD: add 55 (same rule as the web field).
+        .transform((s) => { const d = s.replace(/\D/g, ""); return `+${!s.startsWith("+") && (d.length === 10 || d.length === 11) ? `55${d}` : d}`; })
+        .refine((s) => /^\+\d{10,15}$/.test(s), "invalid_phone").optional(),
       label: z.string().trim().max(30).optional(),
     }).strict();
 

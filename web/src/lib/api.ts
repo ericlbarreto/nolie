@@ -1,8 +1,25 @@
 /**
+ * `VITE_API_URL=same-origin` means "the page's own origin" (the phone opens one HTTPS tunnel and Vite proxies
+ * `/api` and `/ws` to the API). Otherwise the value without a trailing slash, or `undefined` when unset.
+ */
+export function resolveApiUrl(raw: string | undefined, origin: string | undefined): string | undefined {
+  if (raw === "same-origin") return origin;
+  return raw?.replace(/\/$/, "") || undefined;
+}
+
+/**
  * The server the screens read from. With `VITE_API_URL` unset the app keeps using its built-in demo data
  * (fixtures), so the web app still works on its own. See `.env.example`.
  */
-export const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || undefined;
+export const API_URL = resolveApiUrl(import.meta.env.VITE_API_URL as string | undefined, globalThis.location?.origin);
+/** The WebSocket address of `path` on the API (`https` becomes `wss`). Call only when `API_URL` is set. */
+export function wsUrl(path: string): string {
+  return `${(API_URL ?? "").replace(/^http/, "ws")}${path}`;
+}
+/** The wristband this browser stands in for (the seeded one). One wristband is active at a time. */
+export const DEVICE_ID = (import.meta.env.VITE_DEVICE_ID as string | undefined) || "wristband-001";
+/** Only needed when the API runs with LOCATION_TOKEN. */
+export const LOCATION_TOKEN = (import.meta.env.VITE_LOCATION_TOKEN as string | undefined) || undefined;
 /** The person the dashboard shows. The demo person has this id in the API seed. */
 export const PERSON_ID = (import.meta.env.VITE_PERSON_ID as string | undefined) || "person_seu_jose";
 /** The caregiver who uses the app (there is no login yet): the settings menu edits this one. */
@@ -42,7 +59,7 @@ export function connectLive(onVoiceUpdated: () => void): () => void {
   let closed = false;
   let wait = 1000;
   const open = () => {
-    ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}/ws/dashboard`);
+    ws = new WebSocket(wsUrl("/ws/dashboard"));
     ws.onopen = () => { wait = 1000; };
     ws.onmessage = (e) => {
       try {
@@ -54,4 +71,85 @@ export function connectLive(onVoiceUpdated: () => void): () => void {
   };
   open();
   return () => { closed = true; ws?.close(); };
+}
+
+/** An `ApiError` that also carries the server's JSON `error` code (`task_already_done`...), when it sent one. */
+export class ApiCodeError extends ApiError {
+  constructor(status: number, message: string, public code: string | undefined) {
+    super(status, message);
+  }
+}
+
+async function codedCall<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+  if (!API_URL) throw new ApiCodeError(0, "VITE_API_URL is not set", undefined);
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method,
+      headers: { ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiCodeError(0, `${method} ${path} → network error`, undefined);
+  }
+  if (!res.ok) {
+    const code = await res.json().then((j: { error?: unknown }) => (typeof j.error === "string" ? j.error : undefined)).catch(() => undefined);
+    throw new ApiCodeError(res.status, `${method} ${path} → HTTP ${res.status}`, code);
+  }
+  // A saved write may answer with an empty or non-JSON body; that is still a success.
+  const text = await res.text().catch(() => "");
+  try { return JSON.parse(text) as T; } catch { return {} as T; }
+}
+
+/** Like `apiPost`, but a failed call rejects with an `ApiCodeError` so the screen can say what went wrong. */
+export const apiPostCoded = <T,>(path: string, body: unknown = {}) => codedCall<T>("POST", path, body);
+/** Like `apiDelete`, with the same `ApiCodeError` rejections. */
+export const apiDeleteCoded = <T,>(path: string) => codedCall<T>("DELETE", path);
+
+/**
+ * Listens to `/ws/dashboard` and passes every event to `onMessage` (the Painel reads `incident_updated`,
+ * `device_status` and `voice_updated`). Same reconnect as `connectLive`; `onOpen` runs on every (re)open, since
+ * the socket sends no snapshot. Returns a function that closes it.
+ */
+export function connectDashboard(onMessage: (event: { type?: string } & Record<string, unknown>) => void, onOpen?: () => void): () => void {
+  if (!API_URL) return () => {};
+  let ws: WebSocket | undefined;
+  let closed = false;
+  let wait = 1000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const open = () => {
+    if (closed) return;
+    ws = new WebSocket(wsUrl("/ws/dashboard"));
+    ws.onopen = () => { wait = 1000; onOpen?.(); };
+    ws.onmessage = (e) => {
+      try {
+        const m = JSON.parse(String(e.data)) as { event?: { type?: string } & Record<string, unknown> };
+        if (m.event) onMessage(m.event);
+      } catch { /* not a message of ours */ }
+    };
+    ws.onclose = () => { if (!closed) { timer = setTimeout(open, wait); wait = Math.min(wait * 2, 15_000); } };
+  };
+  open();
+  return () => { closed = true; clearTimeout(timer); ws?.close(); };
+}
+
+/** POSTs raw bytes (an audio clip) with bearer like `call()`; failures reject with an `ApiCodeError`. */
+export async function apiPostRaw<T>(path: string, body: Blob, contentType: string): Promise<T> {
+  if (!API_URL) throw new ApiCodeError(0, "VITE_API_URL is not set", undefined);
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method: "POST",
+      headers: { ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}), "content-type": contentType },
+      body,
+    });
+  } catch {
+    throw new ApiCodeError(0, `POST ${path} → network error`, undefined);
+  }
+  if (!res.ok) {
+    const code = await res.json().then((j: { error?: unknown }) => (typeof j.error === "string" ? j.error : undefined)).catch(() => undefined);
+    throw new ApiCodeError(res.status, `POST ${path} → HTTP ${res.status}`, code);
+  }
+  const text = await res.text().catch(() => "");
+  try { return JSON.parse(text) as T; } catch { return {} as T; }
 }

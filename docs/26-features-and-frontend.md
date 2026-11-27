@@ -1,6 +1,6 @@
 # 26. Features and front end
 
-> Status: **[Decision]** by Robério for the screens and the front-end stack; items marked **[Open]** still need the team. Source: the Claude document "Nolie — features e frontend", brought into the repo on 2026-11-21 and updated with the decisions of that day (`11-decisions.md`, D12 to D16). Last updated: 2026-11-21. Owner: Robério (`web/`).
+> Status: **[Decision]** by Robério for the screens and the front-end stack; items marked **[Open]** still need the team. Source: the Claude document "Nolie — features e frontend", brought into the repo on 2026-11-21 and updated with the decisions of that day (`11-decisions.md`, D12 to D16). Last updated: 2026-11-24. Owner: Robério (`web/`).
 > Product overview and hackathon rules: [`25-product-and-hackathon.md`](25-product-and-hackathon.md). Server as built: [`09-architecture-and-data.md`](09-architecture-and-data.md). Screen-to-endpoint map: [`20-ui-to-api-map.md`](20-ui-to-api-map.md).
 
 ## Features
@@ -72,14 +72,32 @@ Goal: the juror's phone becomes the wristband, with the same display, large and 
 
 | State | What appears |
 |---|---|
-| Permissions | A short explanation and the "Começar" button (motion sensor and microphone in the same tap) |
-| In-app browser | "Abra no Safari ou no Chrome", with a copy-link button |
-| Ready | Time, battery, "Ouvindo" (listening) indicator, "Simular queda" and "conectado ao painel" |
+| Permissions | A short explanation and the "Começar" button (motion sensor, microphone and wake lock in the same tap) |
+| In-app browser | "Abra este link no Safari ou no Chrome." (no copy-link button) |
+| Ready | Time and date, "A pulseira está ouvindo", "Simular queda", the location card ("Compartilhar localização" / "Parar de compartilhar") and "Conectada ao painel". **No battery** (D22) |
 | Hearing speech | A sound wave while the person talks; it stops by itself after a pause |
 | Noted | What the agent understood, for example "Anotei: consulta qui 15h" |
-| Possible fall | "Você está bem?", a countdown and a huge "Estou bem" button |
-| Help on the way | "Avisamos a Maria" and the next steps |
+| Possible fall | "Você está bem?", a countdown of `triage_wait_s` (20 s when the policy has none, D20) and a huge "Estou bem" button, plus "Preciso de ajuda agora". When the countdown ends the device sends `fall_confirmed` (D19) |
+| Help on the way | Header "Pedimos ajuda" and "Estamos chamando sua família.", then the escalation steps once the server sends them, or "Pedimos ajuda. Aguardando resposta da família." after 10 s without them. "Estou bem, foi engano" is hidden with the API on; the screen says "Se foi engano, avise a família pelo telefone." (D24) |
 | Background | "Mantenha esta tela aberta" |
+| Reopened during a fall | After a reload or a closed tab, an incident of this wristband still in `detected` or `alarm` would swallow the next fall as a repeat (the server has no triage timer). Once started and online, the page reads the overview and takes it back: "Você está bem?" with a fresh `triage_wait_s` window and nothing sent until the answer or the silence (then `fall_confirmed`, once). The answers go without `incident_ref`, so the server uses the device's open incident (the view does not carry the device event id) |
+
+#### Permission states and copy (API on)
+
+| Situation | What the screen says |
+|---|---|
+| Microphone denied | "O microfone está desligado. Para ligar: Ajustes > Safari > Microfone." (iPhone) or "O microfone está desligado. Para ligar: toque no cadeado ao lado do endereço." |
+| No microphone | "O microfone não está disponível neste celular." |
+| Motion denied | "A detecção de queda está desligada. Recarregue a página e toque em Permitir. Você ainda pode usar Simular queda." |
+| Motion unsupported | "A detecção de queda não funciona neste aparelho. Você ainda pode usar Simular queda." |
+| Location off or not asked | A card with "Compartilhar localização"; after a refusal "A localização está desligada. Para ligar, permita a localização para este site nos ajustes do navegador."; unsupported: "Este celular não informa a localização." |
+| Location on | "Mostrando onde este celular está no painel da família." |
+
+The buttons keep working when a permission is denied. Without `VITE_API_URL` the screen is the local demo as before; with the API on it is the real virtual wristband (Flow A, `11-decisions.md` D19 to D26). The modules live in `web/src/features/pulseira/` (`device.ts`, `mic.ts`, `vad.ts`, `ack.ts`, `voice.ts`, `location.ts`, `motion.ts`, `clip.ts`) and the route in `web/src/routes/pulseira.tsx`.
+
+#### Test panel
+
+`/pulseira?dev=1` shows "Ferramentas de teste": connection, `DEVICE_ID`, last acknowledged event, location state, "Enviar como fala", "Simular queda" and "Limpar relatos" (`POST /api/voice/v1/dev/reset`). When the server answers 403 it says "Ferramentas de teste desligadas no servidor". It stays until the final delivery (D26), then the API runs with `DEV_TOOLS=0`.
 
 **[Open: Paper]** The Paper screens still show "Toque para falar", "Gravando" and "Parar". They must be redrawn for continuous listening before this screen is built.
 
@@ -143,6 +161,7 @@ States: no requests yet; list with tasks; "precisa de confirmação" card (the a
 Goal: show what happened and what the system already did.
 
 - "Possível queda às 14h32" and the status
+- Place: the phone's last location (with its age and a "Ver no mapa" link) or the registered home address, never a room (decision Q4 in `11-decisions.md`); omitted when unknown
 - Motion chart: free fall, impact, still. **The values come from the detector** (D9): impact ≥ 7.5 g, or ≥ 5 g with free fall; never fixed sample numbers
 - Triage: audio player for the 30 s clip, transcript and the AI reading, with the notice "não é diagnóstico"
 - Step-by-step escalation: WhatsApp sent, no answer in 2 min, call, confirmed
@@ -230,16 +249,16 @@ The virtual wristband is the riskiest part of the front end, because it depends 
 | Topic | How to solve it |
 |---|---|
 | Permissions | The "Começar" button asks for the motion sensor (`DeviceMotionEvent.requestPermission()` on iPhone) and the microphone (`getUserMedia`) in the same tap. HTTPS only |
-| In-app browser | Detect from the user agent whether the link opened inside WhatsApp or Instagram and show "Abra no Safari ou no Chrome" with a copy-link button |
+| In-app browser | Detect from the user agent whether the link opened inside WhatsApp or Instagram and show "Abra este link no Safari ou no Chrome." (a copy-link button is not built) |
 | Sensor reading | Listen to `devicemotion`, keep the last seconds in a ring buffer and pass them to the detector. The rate varies by phone, so the algorithm uses each sample's real time |
-| Detection | Same idea as the wristband: free fall, impact and stillness. A phone in the hand has its own thresholds, separate from the wristband's (`03-fall-detection.md`) |
+| Detection | Same idea as the wristband: free fall, impact and stillness. A phone in the hand has its own thresholds, separate from the wristband's: the detector `phone-v1` (`web/src/features/pulseira/motion.ts`, `03-fall-detection.md`) |
 | Simulate fall | The button injects a synthetic signal into the same path as the sensor, so the rest of the flow is identical |
-| Listening | The microphone stays open while the page is open; voice activity detection cuts a clip when the person speaks. `MediaRecorder` with the format chosen by `isTypeSupported`: MP4 (AAC) on Safari, WebM (Opus) on Chrome; the format travels with the file. After a fall, 30 s are recorded for the triage |
+| Listening | The microphone stays open while the page is open and never stops on idle (D21); voice activity detection cuts a clip when the person speaks and the server transcribes it (speech-to-text) into a recado or tarefa on `/agente`; a fall pauses the phrase segmenting but the microphone stays open and feeds the clip. `MediaRecorder` with the format chosen by `isTypeSupported`: MP4 (AAC) on Safari, WebM (Opus) on Chrome; the format travels with the file. After a fall, 30 s are recorded for the triage; listening resumes when the recording stops, without waiting for the upload ack, and a clip with no samples is not sent |
 | Beep and vibration | Beep through the Web Audio API, unlocked on the first tap. `navigator.vibrate` only works on Android |
 | Screen on | Screen Wake Lock API, requested again when the tab becomes visible. In the background the sensor and microphone stop, so the screen says "Mantenha esta tela aberta" |
 | No connection | The event stays in the page's memory and is resent on reconnect; the screen shows the offline state |
 
-**[Open]** How the phone reaches the server: as a device on `/ws/device` (same protocol as the wristband; a device `kind` such as `virtual_phone` is proposed in `21-accounts-caregivers-incidents.md` but not built) or over its own endpoint. Proposal: `/ws/device`, so the server does not care where the fall came from.
+**Decided:** the phone is a device on `/ws/device`, same protocol as the wristband (`web/src/features/pulseira/device.ts`), so the server does not care where the fall came from; no `virtual_phone` kind was built. Events are resent every 3 s and on reconnect until acknowledged. The page resyncs its incident when it returns to the foreground or reconnects, and every 20 s while help is called. The phone reaches the server through one HTTPS origin (`28-test-on-a-phone.md`).
 
 ## Development, tests and deploy
 

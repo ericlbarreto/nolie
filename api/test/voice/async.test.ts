@@ -26,15 +26,15 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 suite("pipeline em duas fases: escutar (rapido) e analisar (a parte)", () => {
   it("mode=async responde 202 so com a frase guardada; a analise acontece depois, no worker embutido", async () => {
     const { post, get, store } = await setup();
-    const r = await post("O remédio da pressão tá acabando.", "?mode=async");
+    const r = await post("A Losartana tá acabando.", "?mode=async");
     expect(r.statusCode).toBe(202);
     const b = r.json();
-    expect(b).toMatchObject({ transcript: "O remédio da pressão tá acabando.", status: "pending" });
+    expect(b).toMatchObject({ transcript: "A Losartana tá acabando.", status: "pending" });
     expect(b.events).toBeUndefined(); // ainda nao analisou: nada de eventos/ack na resposta
     await wait(400); // o worker embutido e disparado em seguida
     const u = await get(b.utterance_id);
     expect(u.status).toBe("done");
-    expect(u.result.ack.title).toBe("Anotei: remédio da pressão acabou");
+    expect(u.result.ack.title).toBe("Anotei: Losartana acabou");
     expect(u.result.actions.map((a: any) => a.kind)).toEqual(["price_quote", "todo", "whatsapp"]);
     expect(await store.count("events")).toBe(1);
   });
@@ -63,7 +63,7 @@ suite("pipeline em duas fases: escutar (rapido) e analisar (a parte)", () => {
 
   it("a fala que CORRIGE outra espera a analise da corrigida terminar", async () => {
     const { post, deps, store } = await setup({ WORKER: "external" });
-    const a = (await post("O remédio da pressão tá acabando.", "?mode=async")).json();
+    const a = (await post("A Losartana tá acabando.", "?mode=async")).json();
     const c = (await post("Esqueci de tomar o remédio da pressão.", "?mode=async", { corrects_utterance_id: a.utterance_id })).json();
     const first = (await store.claimNextAnalysis())!; // pega A e deixa "em andamento"
     expect(first.id).toBe(a.utterance_id);
@@ -148,12 +148,14 @@ suite("falas ainda nao conferidas nao entram no resumo", () => {
 });
 
 suite("remedio: o apelido casa pelas palavras-chave (caso real: 'remedio DE pressao' x apelido 'o DA pressao')", () => {
-  it('"o remédio de pressão tá acabando" NAO fica retido: resolve a Losartana', async () => {
+  it('"o remédio de pressão tá acabando" NAO fica retido e NAO vira Losartana: fica como ele falou', async () => {
     const { post } = await setup();
     const b = (await post("o remédio de pressão tá acabando")).json();
     expect(b.needs_confirmation).toBe(false);
-    expect(b.events[0].details).toMatchObject({ medication_name: "Losartana", medication_dose: "50 mg" });
-    expect(b.actions.map((a: any) => a.status)).toEqual(["pending", "pending", "pending"]);
+    expect(b.events[0].details.medication_name).toBeUndefined();
+    expect(b.events[0].details.medication_spoken).toBe("remédio da pressão");
+    // sem nome do remedio nao ha o que buscar preco: tarefa e aviso a familia
+    expect(b.actions.map((a: any) => a.kind)).toEqual(["todo", "whatsapp"]);
     expect(b.ack.title).toBe("Anotei: remédio da pressão acabou");
   });
   it("outras formas de dizer", async () => {

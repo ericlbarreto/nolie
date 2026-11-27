@@ -12,7 +12,7 @@ function tokenMatches(request: FastifyRequest, token: string): boolean {
 
 /**
  * Location from the person's phone over plain HTTP, so an iPhone Shortcut can
- * post it without any app (docs/23-phone-connection.md).
+ * post it without any app (docs/23-phone-connection.md). DELETE forgets it when the phone stops sharing.
  * If `token` is set, requests must send `Authorization: Bearer <token>`.
  * This is a demo-grade secret, not real authentication.
  */
@@ -68,6 +68,18 @@ export function registerLocationRoutes(
       if (!location) return reply.code(404).send({ error: "no location yet" });
       const age_s = Math.max(0, Math.round((Date.now() - Date.parse(location.captured_at)) / 1000));
       return { ...location, age_s };
+    },
+  );
+
+  // "Parar de compartilhar": the last point is forgotten, so a later alert cannot use it.
+  app.delete<{ Params: { personId: string } }>(
+    "/api/persons/:personId/location",
+    async (request, reply) => {
+      if (token && !tokenMatches(request, token)) {
+        return reply.code(401).send({ error: "unauthorized" });
+      }
+      store.delete(request.params.personId);
+      return reply.code(204).send();
     },
   );
 }

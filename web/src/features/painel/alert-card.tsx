@@ -56,6 +56,7 @@ export function AlertCard({
             {alert.title}
           </h2>
           <p className="text-[16px] leading-[22px] text-[#C9C4D3] md:text-base md:leading-[26px]">{alert.description}</p>
+          {alert.place && <p className="text-[14px] leading-5 text-[#C9C4D3]">{alert.place.text}</p>}
         </div>
         <div className="hidden shrink-0 gap-[10px] md:flex">{actions}</div>
       </div>
