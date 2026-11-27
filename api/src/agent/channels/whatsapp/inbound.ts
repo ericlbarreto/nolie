@@ -28,10 +28,12 @@ export function parseInbound(payload: unknown): InboundMessage[] {
       for (const raw of messages) {
         const m = obj(raw);
         const id = str(m?.id);
-        const from = str(m?.from);
+        const from = (str(m?.from) ?? "").replace(/\D/g, "");
         if (!m || !id || !from) continue;
-        const seconds = Number(m.timestamp);
-        const at = new Date(Number.isFinite(seconds) ? seconds * 1000 : Date.now()).toISOString();
+        const seconds = typeof m.timestamp === "string" || typeof m.timestamp === "number" ? Number(m.timestamp) : NaN;
+        const date = new Date(seconds > 0 ? seconds * 1000 : Date.now());
+        // An out-of-range timestamp gives an Invalid Date, whose toISOString() throws: fall back to now.
+        const at = (Number.isNaN(date.getTime()) ? new Date() : date).toISOString();
         const base = { id, from, at };
         if (m.type === "text" && str(obj(m.text)?.body)) out.push({ ...base, kind: "text", text: str(obj(m.text)?.body) });
         else if (m.type === "audio" && str(obj(m.audio)?.id)) out.push({ ...base, kind: "audio", mediaId: str(obj(m.audio)?.id), mime: str(obj(m.audio)?.mime_type) });
