@@ -74,6 +74,10 @@ suite("o modulo dentro da API do Nolie", () => {
     expect(remedio.action).toBe("Agente buscou preços e farmácias perto, criou uma tarefa, avisou a família.");
     expect(remedio.task_id).toMatch(/^todo_/);
     expect((await get(`/api/persons/${PERSON}/messages?range=week`)).items).toHaveLength(2);
+    const day = (offset: number) => new Date(voice.deps.now().getTime() - 3 * 3600_000 + offset * 86400_000).toISOString().slice(0, 10);
+    expect((await get(`/api/persons/${PERSON}/messages?date=${day(0)}`)).items).toHaveLength(2);
+    expect((await get(`/api/persons/${PERSON}/messages?date=${day(-1)}`)).items).toHaveLength(0);
+    expect((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/messages?date=ontem` })).statusCode).toBe(400);
     expect((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/messages?range=ano` })).statusCode).toBe(400);
     expect((await app.inject({ method: "GET", url: "/api/persons/ninguem/messages" })).statusCode).toBe(404);
     await app.close();
