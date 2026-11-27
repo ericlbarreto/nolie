@@ -6,8 +6,13 @@ const wrap = (messages: unknown[]) => ({ object: "whatsapp_business_account", en
 describe("parseInbound", () => {
   it("reads a text message", () => {
     expect(parseInbound(wrap([{ from: "5589988161225", id: "wamid.A", timestamp: "1795400000", type: "text", text: { body: "Como foi a semana?" } }]))).toEqual([
-      { id: "wamid.A", from: "5589988161225", at: new Date(1795400000 * 1000).toISOString(), kind: "text", text: "Como foi a semana?" },
+      { id: "wamid.A", from: "5589988161225", at: new Date(1795400000 * 1000).toISOString(), kind: "text", text: "Como foi a semana?", phoneNumberId: "1313" },
     ]);
+  });
+  it("keeps the number the message was sent to, and omits it when Meta gives none", () => {
+    expect(parseInbound(wrap([{ from: "55", id: "wamid.P", timestamp: "1", type: "text", text: { body: "a" } }]))[0]?.phoneNumberId).toBe("1313");
+    const bare = { entry: [{ changes: [{ value: { messages: [{ from: "55", id: "wamid.Q", timestamp: "1", type: "text", text: { body: "a" } }] } }] }] };
+    expect(parseInbound(bare)[0]).not.toHaveProperty("phoneNumberId");
   });
   it("reads a voice note", () => {
     expect(parseInbound(wrap([{ from: "5589988161225", id: "wamid.B", timestamp: "1795400001", type: "audio", audio: { id: "media1", mime_type: "audio/ogg; codecs=opus", voice: true } }]))[0]).toMatchObject({ kind: "audio", mediaId: "media1", mime: "audio/ogg; codecs=opus" });
@@ -20,7 +25,7 @@ describe("parseInbound", () => {
     expect(out.map((m) => [m.kind, m.replyId, m.text])).toEqual([["button", "ver", "Ver detalhes"], ["button", "sim", "Sim"]]);
   });
   it("marks other types as unsupported and keeps the id", () => {
-    expect(parseInbound(wrap([{ from: "55", id: "wamid.E", timestamp: "1", type: "image", image: { id: "x" } }]))).toEqual([{ id: "wamid.E", from: "55", at: new Date(1000).toISOString(), kind: "unsupported" }]);
+    expect(parseInbound(wrap([{ from: "55", id: "wamid.E", timestamp: "1", type: "image", image: { id: "x" } }]))).toEqual([{ id: "wamid.E", from: "55", at: new Date(1000).toISOString(), kind: "unsupported", phoneNumberId: "1313" }]);
   });
   it("ignores status-only payloads, malformed shapes and messages without an id or sender", () => {
     expect(parseInbound({ entry: [{ changes: [{ value: { statuses: [{ id: "x", status: "read" }] } }] }] })).toEqual([]);

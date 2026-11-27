@@ -15,6 +15,8 @@ export interface WebhookOptions {
   whatsapp?: {
     appSecret: string;
     verifyToken: string;
+    /** Our WhatsApp number. When set, messages sent to any other number of the same Meta app are ignored. */
+    phoneNumberId?: string;
     /** Messages a person sent to the number. Called after Meta got its answer. */
     onMessages?: (messages: InboundMessage[]) => Promise<void>;
   };
@@ -166,6 +168,8 @@ export function registerWebhookRoutes(
         let inbound: InboundMessage[] = [];
         try {
           inbound = parseInbound(payload);
+          // The Meta app can be shared with another number: only what was sent to ours is ours to answer.
+          if (whatsapp.phoneNumberId) inbound = inbound.filter((m) => m.phoneNumberId === whatsapp.phoneNumberId);
         } catch (error) {
           app.log.error({ err: error }, "whatsapp inbound payload could not be read");
         }

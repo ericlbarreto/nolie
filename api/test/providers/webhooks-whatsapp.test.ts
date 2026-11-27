@@ -1,4 +1,7 @@
+import Fastify from "fastify";
 import { beforeEach, describe, expect, it } from "vitest";
+import { registerWebhookRoutes } from "../../src/routes/webhooks.js";
+import type { InboundMessage } from "../../src/agent/channels/whatsapp/inbound.js";
 import type { FastifyInstance } from "fastify";
 import type { DeviceEvent } from "@nolie/shared";
 import { buildApp } from "../../src/app.js";
@@ -110,5 +113,27 @@ describe("WhatsApp webhook", () => {
     const response = await metaPost(status("read"), { badSignature: true });
     expect(response.statusCode).toBe(403);
     expect((await stepOf(1)).status).toBe("sent");
+  });
+});
+
+describe("inbound messages and our number", () => {
+  const payload = (to: string) => ({ entry: [{ changes: [{ value: { metadata: { phone_number_id: to }, messages: [{ id: `wamid.${to}`, from: "5589988161225", timestamp: "1", type: "text", text: { body: "oi" } }] } }] }] });
+  async function post(phoneNumberId: string | undefined, to: string) {
+    const got: InboundMessage[] = [];
+    const server = Fastify();
+    registerWebhookRoutes(server, {} as never, {} as never, { whatsapp: { appSecret: APP_SECRET, verifyToken: VERIFY, phoneNumberId, onMessages: async (m) => { got.push(...m); } } });
+    const body = JSON.stringify(payload(to));
+    const res = await server.inject({ method: "POST", url: "/api/webhooks/whatsapp", payload: body, headers: { "content-type": "application/json", "x-hub-signature-256": metaSignature(APP_SECRET, body) } });
+    await server.close();
+    return { status: res.statusCode, got };
+  }
+  it("passes on only the messages sent to the configured number", async () => {
+    expect((await post("111", "111")).got.map((m) => m.id)).toEqual(["wamid.111"]);
+    const other = await post("111", "222");
+    expect(other.status).toBe(200);
+    expect(other.got).toEqual([]);
+  });
+  it("behaves as before when no number is configured", async () => {
+    expect((await post(undefined, "222")).got.map((m) => m.id)).toEqual(["wamid.222"]);
   });
 });
