@@ -11,5 +11,5 @@ export async function seedVoiceDemo(store: Store, personId: string): Promise<voi
     await store.insertMed({ id: `md_diabetes_${personId}`, elder_id: personId, alias: "o da diabetes", name: "Metformina", dose: "850 mg", stock_status: "ok" });
   }
   const elder = await store.getElder(personId);
-  if (elder && !elder.address) await store.updateElder(personId, { address: "Rua das Acácias, 120", city: "São Paulo" });
+  if (elder && (!elder.address || !elder.city)) await store.updateElder(personId, { ...(elder.address ? {} : { address: "Rua das Acácias, 120" }), ...(elder.city ? {} : { city: "São Paulo" }) });
 }
