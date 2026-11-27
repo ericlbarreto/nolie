@@ -235,9 +235,18 @@ export interface ChartBlock {
   points: { label: string; value: number }[];
 }
 
+/** A proposal the agent wants the caregiver to confirm or cancel. */
+export interface ConfirmBlock {
+  type: "confirm";
+  proposal_id: string;
+  label: string;
+}
+
+export type AgentBlock = ChartBlock | ConfirmBlock;
+
 export type ChatMessage =
   | { id: string; from: "user"; text: string }
-  | { id: string; from: "agent"; paragraphs: string[]; actions?: AgentAction[]; blocks?: ChartBlock[] };
+  | { id: string; from: "agent"; paragraphs: string[]; actions?: AgentAction[]; blocks?: AgentBlock[] };
 
 export type AgentAction = { label: string } & (
   | { kind: "take"; taskId: string }

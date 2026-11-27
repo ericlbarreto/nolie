@@ -17,6 +17,11 @@ describe("toConversation", () => {
     const c = toConversation({ ...base, messages: [{ id: "m2", from: "agent", at: "2026-11-23T18:00:02Z", paragraphs: ["Veja."], blocks: [chart, { type: "image" } as never] }] }, now);
     expect(c.messages).toEqual([{ id: "m2", from: "agent", paragraphs: ["Veja."], blocks: [chart] }]);
   });
+  it("keeps a confirm block and still drops unknown block types", () => {
+    const confirm = { type: "confirm", proposal_id: "prop_1", label: "criar a tarefa" } as const;
+    const c = toConversation({ ...base, messages: [{ id: "m2", from: "agent", at: "2026-11-23T18:00:02Z", paragraphs: ["Posso?"], blocks: [confirm, { type: "image" } as never] }] }, now);
+    expect(c.messages).toEqual([{ id: "m2", from: "agent", paragraphs: ["Posso?"], blocks: [confirm] }]);
+  });
   it("groups today's conversation and formats the time in São Paulo", () => {
     const c = toConversation(base, now);
     expect(c.day).toBe("Hoje");

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiDeleteCoded, apiGet, apiPostCoded, API_URL, CAREGIVER_ID, PERSON_ID } from "../../lib/api";
-import type { ChartBlock, ChatMessage, Conversation, DayGroup } from "./data";
+import type { AgentBlock, ChartBlock, ConfirmBlock, ChatMessage, Conversation, DayGroup } from "./data";
 
 /**
  * The conversations with the family agent on real data (`/agent/conversations`). The server stores the question
@@ -24,6 +24,9 @@ const daysBetween = (a: Date, b: Date) => Math.round((Date.parse(dayKey(b)) - Da
 
 const isChart = (b: unknown): b is ChartBlock =>
   typeof b === "object" && b !== null && (b as ChartBlock).type === "chart" && (b as ChartBlock).kind === "bars" && Array.isArray((b as ChartBlock).points);
+const isConfirm = (b: unknown): b is ConfirmBlock =>
+  typeof b === "object" && b !== null && (b as ConfirmBlock).type === "confirm" && typeof (b as ConfirmBlock).proposal_id === "string" && typeof (b as ConfirmBlock).label === "string";
+const isBlock = (b: unknown): b is AgentBlock => isChart(b) || isConfirm(b);
 
 export function toConversation(c: ApiConversation, now: Date): Conversation {
   const at = new Date(c.updated_at);
@@ -33,7 +36,7 @@ export function toConversation(c: ApiConversation, now: Date): Conversation {
   const messages: ChatMessage[] = (c.messages ?? []).map((m) =>
     m.from === "user"
       ? { id: m.id, from: "user", text: m.text ?? "" }
-      : { id: m.id, from: "agent", paragraphs: m.paragraphs ?? (m.text ? [m.text] : []), ...(m.blocks?.some(isChart) ? { blocks: m.blocks.filter(isChart) } : {}) },
+      : { id: m.id, from: "agent", paragraphs: m.paragraphs ?? (m.text ? [m.text] : []), ...(m.blocks?.some(isBlock) ? { blocks: m.blocks.filter(isBlock) } : {}) },
   );
   return { id: c.id, title: c.title, day, meta: time, sideMeta: `${day === "Esta semana" ? new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, weekday: "long" }).format(at).replace(/^./, (x) => x.toUpperCase()) : day}, ${time}`, messages };
 }

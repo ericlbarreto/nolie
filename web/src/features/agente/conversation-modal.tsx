@@ -5,6 +5,7 @@ import { LogoMark } from "../../components/brand";
 import { easeOutSoft } from "../../components/motion";
 import { canSend } from "./chat-live";
 import { ChartBlockView } from "./chart-block";
+import { ConfirmBlockView } from "./confirm-block";
 import { suggestions, type ChatMessage, type Conversation, type DayGroup } from "./data";
 import { personById, useAgente } from "./state";
 import { useFocusTrap } from "./use-focus-trap";
@@ -413,9 +414,8 @@ function Bubble({ message, onAsk }: { message: ChatMessage; onAsk: (text: string
           {p}
         </p>
       ))}
-      {message.blocks?.map((b, i) => (
-        <ChartBlockView key={i} block={b} />
-      ))}
+      {message.blocks?.map((b, i) => (b.type === "chart" ? <ChartBlockView key={i} block={b} /> : null))}
+      {message.blocks?.map((b, i) => (b.type === "confirm" ? <ConfirmBlockView key={i} block={b} /> : null))}
       {message.actions && (
         <div className="flex flex-wrap gap-2 pt-1">
           {message.actions.map((a) => {
