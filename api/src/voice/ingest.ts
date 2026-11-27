@@ -87,7 +87,7 @@ export function makeIngest(deps: Deps) {
 
     for (const e of extracted) {
       const details: Record<string, unknown> = {};
-      for (const k of ["body_part", "severity_label", "symptom", "medication_text", "exam_text", "when_text", "context"] as const) {
+      for (const k of ["body_part", "severity_label", "symptom", "medication_text", "exam_text", "when_text", "specialty", "context"] as const) {
         if (e[k]) details[k] = e[k];
       }
       let hold = false;

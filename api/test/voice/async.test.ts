@@ -255,7 +255,7 @@ suite("cenario do Mateus: 'Acabei esquecendo de comprar o paracetamol para vovo 
 
     await runActions(deps);
     expect(sent.map((s) => s.to).sort()).toEqual(["Maria", "Pedro"]);
-    expect(sent[0]!.text).toContain('Ele falou "Paracetamol". É esse remédio?');
+    expect(sent[0]!.text).toContain('Ele falou *Paracetamol*. É esse remédio?');
     expect(queries).toHaveLength(0); // nada de busca antes da resposta
     const token = sent[0]!.text.match(/\/c\/(chk_[a-f0-9]+)/)![1]!;
 
@@ -272,8 +272,8 @@ suite("cenario do Mateus: 'Acabei esquecendo de comprar o paracetamol para vovo 
     expect(queries).toEqual([{ drug: "Paracetamol", dose: null, city: "São Paulo" }]);
     const familia = sent.slice(2);
     expect(familia.map((s) => s.to).sort()).toEqual(["Ana", "Maria", "Pedro"]);
-    expect(familia[0]!.text).toContain("o remédio acabou: Paracetamol");
-    expect(familia[0]!.text).toContain("Loja X: R$ 7,90");
+    expect(familia[0]!.text).toContain("o remédio acabou: *Paracetamol*");
+    expect(familia[0]!.text).toContain("Loja X — *R$ 7,90*");
     expect(familia[0]!.text).toContain("Dose não informada: confira a dose certa antes de comprar.");
     expect(familia[0]!.text).toContain("Nada foi comprado");
     clock = new Date(clock.getTime() + 1);

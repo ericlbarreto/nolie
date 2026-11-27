@@ -152,14 +152,14 @@ suite("politica de seguranca: mensagem a terceiro (medico) espera o cuidador", (
 
     await runDueActions(deps); // pedido ao cuidador sai ja (checker_request)
     const pedido = sent.find((s) => s.text.includes("Se você confirmar, eu vou:"))!;
-    expect(pedido.text).toContain("preciso da sua confirmação para uma ação");
+    expect(pedido.text).toContain("preciso da sua confirmação");
     expect(pedido.text).not.toContain("não tenho certeza");
     expect(pedido.text).toContain("enviar WhatsApp para Dra. Lúcia");
     expect(pedido.text).toContain("Quais horários estão disponíveis?");
     expect(sent.some((s) => s.to === "Dra. Lúcia")).toBe(false); // nada foi ao medico
 
     adv(11); await runDueActions(deps);
-    const familia = sent.find((s) => s.text.includes("lembrou que precisa marcar consulta médica"))!;
+    const familia = sent.find((s) => s.text.includes("precisa marcar consulta"))!;
     expect(familia.text).toContain("Mensagem ao médico: aguardando a confirmação do cuidador.");
 
     // "Certo" do idoso (relogio): NAO libera o contato com terceiro
@@ -186,7 +186,7 @@ suite("politica de seguranca: mensagem a terceiro (medico) espera o cuidador", (
     expect(b.actions.find((a: any) => a.kind === "message_doctor").status).toBe("pending");
     adv(11); await runDueActions(deps);
     expect(sent.some((s) => s.to === "Dra. Lúcia")).toBe(true);
-    const fam = sent.find((s) => s.text.includes("lembrou que precisa marcar"))!;
+    const fam = sent.find((s) => s.text.includes("precisa marcar consulta"))!;
     expect(fam.text).toContain("Enviei mensagem a Dra. Lúcia pedindo horários.");
     expect(await store.count("actions", { kind: "checker_request" })).toBe(0);
   });
@@ -215,9 +215,9 @@ suite("Google Agenda: so se configurado", () => {
     adv(11); await runDueActions(deps);
     expect(calls).toEqual([{ calendarId: "familia@group.calendar.google.com", summary: "Consulta - Seu José", startIso: "2026-11-19T15:00:00-03:00", description: "Criado pelo Nolie." }]);
     const msg = sent[0]!.text;
-    expect(msg).toContain("tem consulta Qui 15h");
-    expect(msg).toContain("Na agenda do Nolie: sim");
-    expect(msg).toContain("Google Agenda: criado - https://calendar.google.com/ev1");
+    expect(msg).toContain("tem consulta *quinta-feira, 19/11 às 15h*");
+    expect(msg).toContain("Na agenda do Nolie");
+    expect(msg).toContain("Google Agenda: criado\nhttps://calendar.google.com/ev1");
   });
   it("Google falhou: o resto segue e a mensagem avisa (se o passo nao e 'stop')", async () => {
     const { say, deps, adv, sent, store } = await setup({ google: fakeGoogle([], true), extra: { GOOGLE_CALENDAR_ID: "x@y" } });

@@ -294,7 +294,7 @@ suite("usar a conta conectada", () => {
     expect(b.actions.map((x: any) => x.kind)).toEqual(["calendar", "google_calendar", "whatsapp"]);
     a.adv(11); await runDueActions(a.deps); await settle(a.store);
     expect(a.g.events).toEqual([{ calendar: a.g.created[0], summary: expect.stringContaining("") }]);
-    expect(a.sent.find((s) => /sexta|Sex/.test(s.text))?.text).toContain("Google Agenda: criado - https://calendar.google.com/ev");
+    expect(a.sent.find((s) => /sexta|Sex/.test(s.text))?.text).toContain("Google Agenda: criado\nhttps://calendar.google.com/ev");
   });
 
   it("outro PROCESSO (worker) com o mesmo APP_SECRET abre a autorizacao; com outro segredo, nao", async () => {

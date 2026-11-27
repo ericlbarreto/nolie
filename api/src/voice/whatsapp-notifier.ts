@@ -2,7 +2,7 @@ import { normalizePhone } from "../alerts/escalation/providers/phone.js";
 import type { Notifier } from "./providers.js";
 
 export const maskPhone = (p: string): string => (p.length > 6 ? `${p.slice(0, 3)}…${p.slice(-2)}` : "…");
-const MAX_TEXT = 1500;
+const MAX_TEXT = 4000; // the Cloud API limit for a text body is 4096
 
 /**
  * The family messages of the active listening module as real WhatsApp text through the WhatsApp Cloud API (Meta).
@@ -14,7 +14,7 @@ const MAX_TEXT = 1500;
  *  - at most `maxSends` messages per process (a loop or a bug cannot spam);
  *  - an optional prefix (`[TESTE]`) so the receiver knows it is a test;
  *  - the secrets are never logged, and phone numbers are masked in every log line and error;
- *  - the text is cut to 1500 characters, never failed silently.
+ *  - the text is cut to 4000 characters, never failed silently.
  */
 export interface MetaNotifierOptions {
   accessToken: string;

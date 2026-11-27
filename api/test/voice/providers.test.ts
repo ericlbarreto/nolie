@@ -156,16 +156,16 @@ suite("integracao: preco falha mas farmacias vem (e vice-versa)", () => {
     await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "O remédio da pressão tá acabando." } });
     adv(11); await runDueActions(deps);
     expect(sent[0]).toContain("Não consegui buscar ofertas de preço agora.");
-    expect(sent[0]).toContain("Drogasil, Av. Paulista, 995 (63 m) - rota: https://maps/x");
+    expect(sent[0]).toContain("• Drogasil — Av. Paulista, 995 (63 m)\nRota: https://maps/x");
     expect(sent[0]).not.toContain("EXEMPLO");
   });
   it("preco real e rotulado como 'encontradas na web... podem mudar'", async () => {
     const { app, deps, sent, adv } = await setup(okPrice, ph);
     await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "O remédio da pressão tá acabando." } });
     adv(11); await runDueActions(deps);
-    expect(sent[0]).toContain("Ofertas encontradas na web");
+    expect(sent[0]).toContain("Preços encontrados na web");
     expect(sent[0]).toContain("podem mudar");
-    expect(sent[0]).toContain("Loja: R$ 10,00");
+    expect(sent[0]).toContain("Loja — *R$ 10,00*");
   });
   it("os dois falham => acao failed (e da pra tentar de novo)", async () => {
     const bad: PharmacyProvider = { async nearby() { throw new Error("overpass_unavailable"); } };

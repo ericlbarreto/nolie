@@ -40,7 +40,7 @@ suite("politica: conferencia sem resposta", () => {
     expect(await remindStaleChecks(deps)).toBe(1);
     const lembretes = sent.slice(2);
     expect(lembretes.map((s) => s.to).sort()).toEqual(["Maria", "Pedro"]);
-    expect(lembretes[0]!.text).toContain("Lembrete Nolie: ainda preciso da sua resposta");
+    expect(lembretes[0]!.text).toContain("ainda preciso da sua resposta");
     expect(lembretes[0]!.text).toContain("Qual remédio é?");
     expect(lembretes[0]!.text).toContain("/api/voice/c/chk_");
     expect(await remindStaleChecks(deps)).toBe(0); // nao repete
@@ -72,7 +72,7 @@ suite("politica: aviso antes da consulta", () => {
     expect(await remindUpcomingAppointments(deps)).toBe(1);
     const msgs = sent.slice(before);
     expect(msgs.map((m) => m.to).sort()).toEqual(["Ana", "Maria", "Pedro"]);
-    expect(msgs[0]!.text).toContain("Qui 15h");
+    expect(msgs[0]!.text).toMatch(/quinta-feira, \d\d\/\d\d às 15h/);
     expect(msgs[0]!.text).toContain('"Tô com dor no joelho de novo."');
     expect(msgs[0]!.text).toContain("Não é orientação médica");
     expect(msgs[0]!.text).not.toMatch(/causa|diagn|provável|normal/i);

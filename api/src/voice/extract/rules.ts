@@ -9,6 +9,10 @@ export interface ExtractCtx {
   medications: MedRef[];
 }
 
+/** The kind of doctor, only when the person named it. */
+const SPECIALTY = /\b(cardiologista|dentista|ortopedista|oftalmologista|dermatologista|neurologista|geriatra|urologista|ginecologista|endocrinologista|psiquiatra|pediatra|fisioterapeuta|clinico geral|otorrino(?:laringologista)?|nutricionista|oncologista|reumatologista)\b/;
+const specialtyOf = (n: string): string | undefined => n.match(SPECIALTY)?.[1];
+
 const BODY_PARTS = [
   "joelho", "cabeca", "costas", "barriga", "perna", "braco", "ombro", "pescoco", "estomago",
   "garganta", "coluna", "quadril", "pe", "mao", "dente", "ouvido", "olho",
@@ -79,10 +83,10 @@ export function extractWithRules(transcript: string, ctx: ExtractCtx): Extracted
       const ex = n.match(/exames? (?:de|do|da) [a-z]+(?: (?!amanha\b|hoje\b|depois\b|ontem\b|as\b|na\b|no\b|para\b|pra\b|em\b|dia\b|segunda\b|terca\b|quarta\b|quinta\b|sexta\b|sabado\b|domingo\b|semana\b|mes\b|de manha\b)[a-z]+)?/);
       out.push({ type: "exam_to_schedule", raw_quote: sentence, confidence: 0.85, urgent: false, exam_text: ex ? ex[0] : "exame" });
     } else if (/(consulta|medico|doutor|doutora|cardiologista|clinica|hospital)/.test(n) && WHEN_HINT.test(n)) {
-      out.push({ type: "appointment", raw_quote: sentence, confidence: 0.85, urgent: false, when_text: sentence });
+      out.push({ type: "appointment", raw_quote: sentence, confidence: 0.85, urgent: false, when_text: sentence, specialty: specialtyOf(n) });
     } else if (/(marc|agend|remarc)/.test(n) && /(consulta|medic[oa]|doutor|doutora|\b[a-z]+logista\b|geriatra|dentista|clinica|especialista|ortopedista|psiquiatra|pediatra|fisioterapeuta)/.test(n)) {
       // "esqueci de marcar o medico", "preciso agendar consulta": ainda sem data
-      out.push({ type: "appointment_to_schedule", raw_quote: sentence, confidence: 0.8, urgent: false });
+      out.push({ type: "appointment_to_schedule", raw_quote: sentence, confidence: 0.8, urgent: false, specialty: specialtyOf(n) });
     }
 
     if (/(perguntar|falar|contar|avisar).{0,25}(medico|doutor)/.test(n)) {

@@ -38,7 +38,7 @@ suite("concorrencia do motor de acoes", () => {
     // dentro do mesmo relato a ordem foi respeitada: o WhatsApp saiu depois do preco, com a oferta
     const acabou = sent.filter((t) => t.includes("remédio acabou"));
     expect(acabou.length).toBe(3);
-    expect(acabou[0]).toContain("Ofertas encontradas na web");
+    expect(acabou[0]).toContain("Preços encontrados na web");
   });
 
   it("dois ticks ao mesmo tempo nao executam a mesma acao duas vezes", async () => {

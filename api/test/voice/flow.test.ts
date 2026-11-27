@@ -44,7 +44,8 @@ suite("remedio acabando (alta confianca)", () => {
     expect(await runDueActions(deps)).toBe(3);
     expect(sent.map((s) => s.to).sort()).toEqual(["Ana", "Maria", "Pedro"]); // dependentes e acompanhantes
     const msg = sent[0]!.text;
-    expect(msg).toContain("Ele disse: \"O remédio da pressão tá acabando.\"");
+    expect(msg).toContain("avisou que o remédio acabou")
+    expect(msg).not.toContain("Ele disse")  // a mensagem diz o que foi entendido, nao repete a fala;
     expect(msg).toContain("EXEMPLO"); // preco de demonstracao rotulado
     expect(msg).toContain("Losartana 50 mg");
     expect(msg).toContain("Nada foi comprado");
@@ -113,7 +114,7 @@ suite("baixa confianca: acao retida e conferencia pelo cuidador", () => {
     await runDueActions(deps); // sai a pergunta (nao a mensagem normal)
     expect(sent.map((s) => s.to).sort()).toEqual(["Maria", "Pedro"]); // todos os cuidadores
     expect(sent[0]!.text).toContain("Qual remédio é?");
-    expect(sent[0]!.text).toContain("Responda neste link");
+    expect(sent[0]!.text).toContain("Responda aqui");
     expect(sent[0]!.text).toContain("não avisei os demais nem busquei preços");
     const token = sent[0]!.text.match(/\/c\/(chk_[a-f0-9]+)/)![1]!;
 
@@ -173,7 +174,7 @@ suite("baixa confianca: acao retida e conferencia pelo cuidador", () => {
     await post("Minha consulta é na quinta.");
     await runDueActions(deps);
     const token = sent[0]!.text.match(/\/c\/(chk_[a-f0-9]+)/)![1]!;
-    expect(sent[0]!.text).toContain("não tenho certeza do que Seu José disse");
+    expect(sent[0]!.text).toContain("Não tenho certeza do que *Seu José* disse");
     expect((await app.inject({ method: "GET", url: `/api/voice/c/${token}` })).body).toContain("Certo");
   });
 
@@ -227,8 +228,8 @@ suite("exame, consulta, resumo e checklist", () => {
     expect(ap).toMatchObject({ title: "Exame", starts_at: "2026-11-16T09:00:00-03:00" });
     expect(await one(db, "todo_items")).toBeNull();
     expect(await one(db, "reminders")).toBeNull();
-    expect(sent[0]!.text).toContain("tem exame de sangue Seg 9h");
-    expect(sent[0]!.text).toContain("Na agenda do Nolie: sim");
+    expect(sent[0]!.text).toContain("tem *exame de sangue* *segunda-feira, 16/11 às 9h*");
+    expect(sent[0]!.text).toContain("Na agenda do Nolie");
     expect(sent[0]!.text).not.toContain("precisa marcar");
     const ics = (await (await import("./harness.js")).buildVoiceApp({ cfg: loadConfig({ OSM: "0" }), store: db, now: () => clock }).app.inject({ method: "GET", url: `/api/voice/v1/appointments/${ap.id}.ics` })).body;
     expect(ics).toContain("Exame - Seu José");
