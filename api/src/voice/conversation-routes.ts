@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { bearerAuthorizer } from "../routes/authorize.js";
 import type { FamilyAgent } from "../agent/agent.js";
+import { FEED_TITLE } from "../agent/proactive/feed.js";
 import { changed, type Deps } from "./engine.js";
 import { newId, type ConversationRow, type PeopleDirectory } from "./store.js";
 
@@ -50,7 +51,7 @@ export function registerConversationRoutes(host: FastifyInstance, o: Conversatio
     async function ask(personId: string, c: ConversationRow, text: string) {
       const at = deps.now().toISOString();
       const turn = await agent.reply({ personId, text, history: c.messages, caregiverId: c.caregiver_id });
-      const title = c.messages.some((m) => m.from === "user") ? undefined : clip(text, 40);
+      const title = c.title === FEED_TITLE || c.messages.some((m) => m.from === "user") ? undefined : clip(text, 40);
       await store.appendConversationMessages(personId, c.id, [
         { id: newId("msg"), from: "user", at, text },
         { id: newId("msg"), from: "agent", at: deps.now().toISOString(), paragraphs: turn.paragraphs, ...(turn.blocks.length ? { blocks: turn.blocks } : {}) },

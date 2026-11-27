@@ -91,6 +91,16 @@ describe("channel router", () => {
     expect(c.title.length).toBe(40);
   });
 
+  it("never retitles the 'Novidades do agente' feed when a reply continues it", async () => {
+    const s = setup();
+    const at = T0.toISOString();
+    s.conversationsList.push({ id: "feed", elder_id: "p1", caregiver_id: "c1", title: "Novidades do agente", created_at: at, updated_at: at, messages: [{ id: "n1", from: "agent", at, paragraphs: ["Ele falou da barriga 3 vezes."] }] });
+    await s.router.handle([text("m1", "Quantas vezes ele falou da barriga?")]);
+    expect(s.conversationsList).toHaveLength(1);
+    expect(s.conversationsList[0]!.title).toBe("Novidades do agente");
+    expect(s.conversationsList[0]!.messages).toHaveLength(3);
+  });
+
   it("continues the conversation within 24 h and opens a new one after 25 h", async () => {
     const s = setup();
     await s.router.handle([text("m1", "primeira")]);

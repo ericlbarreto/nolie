@@ -74,6 +74,17 @@ suite("o agente da família (núcleo com ferramentas)", () => {
     await app.close();
   });
 
+  it("keeps the title of the 'Novidades do agente' feed when the caregiver replies", async () => {
+    const { app, post } = await boot(text("Resposta."));
+    const at = "2026-11-15T16:00:00.000Z";
+    await mongoose.connection.db!.collection("voice_conversations").insertOne({ _id: "conv_feed" as never, elder_id: PERSON, caregiver_id: "cg_maria", title: "Novidades do agente", created_at: at, updated_at: at, messages: [{ id: "m0", from: "agent", at, paragraphs: ["Ele falou da barriga 3 vezes."] }] });
+    const r = (await post(`${base}/conv_feed/messages`, { caregiver_id: "cg_maria", text: "Quantas vezes ele falou da barriga?" })).json();
+    expect(r, JSON.stringify(r)).toHaveProperty("title");
+    expect(r.title).toBe("Novidades do agente");
+    expect(r.messages).toHaveLength(3);
+    await app.close();
+  });
+
   it("falls back to the rules answer when the model fails, and when it gives advice", async () => {
     const { app, post } = await boot(new Error("llm_http_529"), text("Tome 500 mg de paracetamol."));
     const a = (await post(base, { caregiver_id: "cg_maria", text: "Tem alguma pendência?" })).json();

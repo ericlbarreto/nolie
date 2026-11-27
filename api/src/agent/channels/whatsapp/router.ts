@@ -3,6 +3,7 @@ import { newId } from "../../../voice/store.js";
 import type { FamilyAgent } from "../../agent.js";
 import { parseChoice } from "../../clarify/choice.js";
 import type { ClarifyPort } from "../../clarify/port.js";
+import { FEED_TITLE } from "../../proactive/feed.js";
 import type { executeProposal } from "../../proposals.js";
 import type { AgentStore } from "../../store.js";
 import type { WhatsAppGateway } from "./gateway.js";
@@ -156,7 +157,7 @@ export function createChannelRouter(o: RouterOptions): { handle(messages: Inboun
     const now = o.now();
     const conversation = await o.conversations.open(who.personId, who.caregiver.id, now);
     const reply = await o.agent.reply({ personId: who.personId, text, history: conversation.messages, caregiverId: who.caregiver.id });
-    const title = conversation.messages.some((x) => x.from === "user") ? undefined : clip(text, TITLE_CHARS);
+    const title = conversation.title === FEED_TITLE || conversation.messages.some((x) => x.from === "user") ? undefined : clip(text, TITLE_CHARS);
     const at = now.toISOString();
     await o.conversations.append(who.personId, conversation.id, [
       { id: newId("msg"), from: "user", at, text },
