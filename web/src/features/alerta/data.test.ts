@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { audioPlacement, clipSource, escalationRows, resolvedSummary, triageDetail } from "./data";
+import { audioPlacement, clipSource, clipWaitLeft, escalationRows, resolvedSummary, triageDetail } from "./data";
 import { liveStats } from "./motion-chart";
 import { actionError } from "../painel/map";
 import { makeIncident } from "../painel/fixtures.test-helpers";
@@ -89,5 +89,21 @@ describe("live resolved wording", () => {
     expect(resolvedSummary(closed, { cg_maria: "Maria" }, true)).toBe("Maria marcou como resolvido");
     expect(escalationRows(closed, { cg_maria: "Maria" }, true).at(-1)!.title).toBe("Maria marcou como resolvido");
     expect(resolvedSummary(closed, { cg_maria: "Maria" })).toBe("Maria confirmou no local que ele está bem");
+  });
+});
+
+describe("clipWaitLeft", () => {
+  const at = (s: number) => new Date(Date.parse("2026-11-24T20:00:00Z") + s * 1000);
+  const fall = { type: "fall" as "fall" | "sos", clip: undefined, opened_at: "2026-11-24T20:00:00Z" };
+
+  it("waits for the clip while the wristband can still be recording it", () => {
+    expect(clipWaitLeft(fall, at(5))).toBe(40_000);
+  });
+  it("stops waiting once the recording and upload window is over", () => {
+    expect(clipWaitLeft(fall, at(45))).toBe(0);
+  });
+  it("does not wait when the clip is there, or for a help request (no clip is recorded)", () => {
+    expect(clipWaitLeft({ ...fall, clip: { url: "/c", seconds: 30 } } as never, at(5))).toBe(0);
+    expect(clipWaitLeft({ ...fall, type: "sos" }, at(5))).toBe(0);
   });
 });

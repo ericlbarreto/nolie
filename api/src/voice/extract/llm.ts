@@ -11,6 +11,7 @@ Regras obrigatorias:
 - context somente se o idoso disse (ex.: "depois do almoco"). Nunca invente.
 - Se a fala for ambigua ou nao tiver relato de saude/rotina, devolva confidence baixa ou lista vazia.
 - medication_text: o nome ou apelido do remedio exatamente como foi falado (ex.: "paracetamol", "o da pressao"), mesmo que nao esteja na lista de remedios conhecidos. Se nao foi dito qual, deixe vazio.
+- specialty: em appointment e appointment_to_schedule, a especialidade ou o tipo de medico SE o idoso disse (ex.: "cardiologista", "dentista", "clinico geral"). Se nao disse, deixe vazio. Nunca invente.
 - Remedios conhecidos (apelido -> nome): use o apelido que o idoso falou.
 Responda chamando a ferramenta report_events.`;
 

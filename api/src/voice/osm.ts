@@ -43,7 +43,7 @@ export function parseOverpass(elements: OverpassEl[], origin: { lat: number; lon
     const d = haversineM(origin, { lat, lon });
     out.push({
       name: t.name ?? t.brand ?? "Farmácia",
-      address: street ? `${street}${num ? `, ${num}` : ""}` : "endereço não informado no OpenStreetMap",
+      address: street ? `${street}${num ? `, ${num}` : ""}` : "endereço não informado",
       distance_m: d,
       phone: t.phone ?? t["contact:phone"],
       opening_hours: t.opening_hours,

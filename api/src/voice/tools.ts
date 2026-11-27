@@ -61,6 +61,8 @@ export interface ToolContext {
   autonomy: Autonomy;
   hasContacts: boolean;
   dateResolved: boolean;
+  /** False when the person described the medicine without naming it: there is nothing to look up prices for. */
+  medicationNamed?: boolean;
 }
 
 export function availableTools(type: EventType, ctx: ToolContext): ToolMeta[] {
@@ -70,7 +72,8 @@ export function availableTools(type: EventType, ctx: ToolContext): ToolMeta[] {
     .filter((t) => (t.kind === "calendar" && type === "exam_to_schedule" ? ctx.dateResolved : true)) // an exam only goes to the agenda with a day and hour
     .filter((t) => !(type === "exam_to_schedule" && ctx.dateResolved && (t.kind === "todo" || t.kind === "reminder"))) // already scheduled: no "to schedule" task or reminder
     .filter((t) => (t.kind === "message_doctor" ? ctx.doctors.length > 0 : true))
-    .filter((t) => (t.kind === "whatsapp" ? ctx.hasContacts : true));
+    .filter((t) => (t.kind === "whatsapp" ? ctx.hasContacts : true))
+    .filter((t) => (t.kind === "price_quote" ? ctx.medicationNamed !== false : true));
 }
 
 /** Passos padrao por tipo (usados pelo planejador de regras e como orientacao ao agente). */

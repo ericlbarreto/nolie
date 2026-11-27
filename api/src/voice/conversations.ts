@@ -122,6 +122,11 @@ ${c.upcoming.map((u) => `<compromisso quando="${esc(u.label)}">${esc(u.title)}</
 <pergunta>${esc(q)}</pergunta>
 </dados>`;
 
+/** "Losartana 50 mg" as written in the family's own records (a task title, a quote): repeating it is not advice. */
+const DOSE = /\p{L}+\s+\d+(?:[.,]\d+)?\s?(?:mg|ml)\b/giu;
+const recordedDoses = (ctx: AgentContext) => new Set([...ctx.openTasks.map((t) => t.title), ...ctx.messages.map((m) => m.quote)].flatMap((t) => t.match(DOSE) ?? []).map((d) => d.toLowerCase()));
+/** True when a paragraph gives advice, once the doses already in the records are taken out. */
+const givesAdvice = (p: string, known: Set<string>) => ADVICE.test(p.replace(DOSE, (d) => (known.has(d.toLowerCase()) ? "" : d)));
 
 /** Claude (Messages API). A timeout, an error or an empty reply falls back to the rules answer, so a question always gets an answer. */
 export function claudeAnswerer(o: { apiKey: string; model: string; timeoutMs?: number; fetchImpl?: typeof fetch }): Answerer {
@@ -133,14 +138,17 @@ export function claudeAnswerer(o: { apiKey: string; model: string; timeoutMs?: n
       const res = await f("https://api.anthropic.com/v1/messages", {
         method: "POST", signal: ac.signal,
         headers: { "content-type": "application/json", "x-api-key": o.apiKey, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({ model: o.model, max_tokens: 400, system: SYSTEM, messages: [{ role: "user", content: dataText(question, ctx) }] }),
+        body: JSON.stringify({ model: o.model, max_tokens: 2048, system: SYSTEM, messages: [{ role: "user", content: dataText(question, ctx) }] }),
       });
       if (!res.ok) throw new Error(`llm_http_${res.status}`);
-      const data = (await res.json()) as { content?: Array<{ type: string; text?: string }> };
+      const data = (await res.json()) as { content?: Array<{ type: string; text?: string }>; stop_reason?: string };
+      // A reply cut by the token limit ends mid-sentence ("...acabando\", \""): never save it, answer by the rules.
+      if (data.stop_reason === "max_tokens") throw new Error("llm_cut");
       const text = data.content?.filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n") ?? "";
       const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).slice(0, 3);
       if (!paragraphs.length) throw new Error("llm_empty");
-      if (paragraphs.some((p) => ADVICE.test(p))) throw new Error("llm_advice");
+      const known = recordedDoses(ctx);
+      if (paragraphs.some((p) => givesAdvice(p, known))) throw new Error("llm_advice");
       return paragraphs;
     } catch {
       return rulesAnswerer(question, ctx);

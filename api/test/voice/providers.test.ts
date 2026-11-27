@@ -153,24 +153,24 @@ suite("integracao: preco falha mas farmacias vem (e vice-versa)", () => {
 
   it("sem preco: avisa que nao achou, mas lista farmacias reais com rota", async () => {
     const { app, deps, sent, adv } = await setup(failing, ph);
-    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "O remédio da pressão tá acabando." } });
+    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "A Losartana tá acabando." } });
     adv(11); await runDueActions(deps);
     expect(sent[0]).toContain("Não consegui buscar ofertas de preço agora.");
-    expect(sent[0]).toContain("Drogasil, Av. Paulista, 995 (63 m) - rota: https://maps/x");
+    expect(sent[0]).toContain("• Drogasil — Av. Paulista, 995 (63 m)\nRota: https://maps/x");
     expect(sent[0]).not.toContain("EXEMPLO");
   });
   it("preco real e rotulado como 'encontradas na web... podem mudar'", async () => {
     const { app, deps, sent, adv } = await setup(okPrice, ph);
-    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "O remédio da pressão tá acabando." } });
+    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "A Losartana tá acabando." } });
     adv(11); await runDueActions(deps);
-    expect(sent[0]).toContain("Ofertas encontradas na web");
+    expect(sent[0]).toContain("Preços encontrados na web");
     expect(sent[0]).toContain("podem mudar");
-    expect(sent[0]).toContain("Loja: R$ 10,00");
+    expect(sent[0]).toContain("Loja — *R$ 10,00*");
   });
   it("os dois falham => acao failed (e da pra tentar de novo)", async () => {
     const bad: PharmacyProvider = { async nearby() { throw new Error("overpass_unavailable"); } };
     const { app, deps } = await setup(failing, bad);
-    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "O remédio da pressão tá acabando." } });
+    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "A Losartana tá acabando." } });
     deps.now = () => new Date("2026-11-15T17:01:00Z"); await runDueActions(deps);
     const acts = (await app.inject({ method: "GET", url: `/api/voice/v1/elders/${DEMO_ELDER_ID}/actions` })).json();
     expect(acts.find((a: any) => a.kind === "price_quote").status).toBe("failed");
@@ -184,7 +184,7 @@ suite("painel e interface", () => {
     const cfg = loadConfig({ OSM: "0" });
     const { app, deps } = buildApp({ cfg, store: db, now: () => clock });
     await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "Tô com dor no joelho." } });
-    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "O remédio da pressão tá acabando." } });
+    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "A Losartana tá acabando." } });
     clock = new Date(clock.getTime() + 11000); await runDueActions(deps);
     const d = (await app.inject({ method: "GET", url: `/api/voice/v1/elders/${DEMO_ELDER_ID}/dashboard` })).json();
     expect(d.elder.name).toBe("Seu José");

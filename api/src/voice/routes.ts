@@ -8,6 +8,7 @@ import { buildDeps } from "./deps.js";
 import { MED_TYPES, medicationPatch } from "./check.js";
 import { buildIcs } from "./ics.js";
 import { makeIngest, runPendingAnalyses } from "./ingest.js";
+import { SPEECH_VOCAB, normalizeTranscript } from "./text.js";
 import { confirmEvent, describePendingSteps, rejectEvent, retryAction, type Deps } from "./engine.js";
 import type { ExtractFn } from "./extract/index.js";
 import { deepgramTranscriber, elevenlabsSpeaker, elevenlabsTranscriber, mockTranscriber, openaiTranscriber, type Notifier, type PharmacyProvider, type PriceProvider, type Speaker, type Transcriber } from "./providers.js";
@@ -47,6 +48,10 @@ export function registerVoiceRoutes(host: FastifyInstance, o: VoiceRoutesOptions
   const { cfg, store } = o;
   const now = o.now ?? (() => new Date());
   const { deps, priceProviders, llm } = buildDeps({ cfg, store, now, notifier: o.notifier, prices: o.prices, pharmacies: o.pharmacies, extractFn: o.extractFn, planner: o.planner, google: o.google, googleFactory: o.googleFactory, googleOAuth: o.googleOAuth, notify: o.notify });
+  const shadow: { name: string; t: Transcriber } | undefined =
+    cfg.sttProvider === "deepgram" && cfg.elevenKey ? { name: "elevenlabs", t: elevenlabsTranscriber({ apiKey: cfg.elevenKey }) }
+    : cfg.sttProvider === "elevenlabs" && cfg.deepgramKey ? { name: "deepgram", t: deepgramTranscriber({ apiKey: cfg.deepgramKey }) }
+    : undefined;
   const transcriber: Transcriber =
     o.transcriber ??
     (cfg.sttProvider === "deepgram" && cfg.deepgramKey ? deepgramTranscriber({ apiKey: cfg.deepgramKey, model: cfg.sttModel })
@@ -110,13 +115,22 @@ export function registerVoiceRoutes(host: FastifyInstance, o: VoiceRoutesOptions
     if (!audio || audio.length === 0) return reply.code(400).send({ error: "audio_required" });
     const elderId = z.string().min(1).parse(fields.elder_id);
     if (!(await store.getElder(elderId))) return reply.code(404).send({ error: "elder_not_found" });
-    const hints = (await store.medsOf(elderId)).flatMap((m) => [m.name, m.alias]);
+    // the days of the week come first: the recogniser only takes the first few terms
+    const hints = [...SPEECH_VOCAB.slice(0, 7), ...(await store.medsOf(elderId)).flatMap((m) => [m.name, m.alias]), ...SPEECH_VOCAB.slice(7)];
     let transcript: string;
     const t0 = performance.now();
     try {
       transcript = await transcriber.transcribe(audio, { hints, mime, mockText: cfg.sttProvider === "mock" ? fields.mock_transcript : undefined });
     } catch (e) {
       return reply.code(502).send({ error: "transcription_failed", detail: String((e as Error).message ?? e) });
+    }
+    transcript = normalizeTranscript(transcript);
+    if (cfg.sttCompare && shadow) {
+      // text only, in the background: what the other recogniser heard, to choose between them with real speech
+      void shadow.t.transcribe(audio, { hints, mime }).then(
+        (other) => console.log(`stt compare: ${cfg.sttProvider}="${transcript}" | ${shadow.name}="${normalizeTranscript(other)}"`),
+        (e) => console.log(`stt compare: ${shadow.name} failed (${String((e as Error).message ?? e).slice(0, 60)})`),
+      );
     }
     const sttMs = Math.round(performance.now() - t0);
     const input = {
@@ -134,6 +148,16 @@ export function registerVoiceRoutes(host: FastifyInstance, o: VoiceRoutesOptions
     const u = await store.getUtterance(req.params.id);
     if (!u) return reply.code(404).send({ error: "utterance_not_found" });
     return { id: u.id, status: u.analysis_status, transcript: u.transcript, result: u.result ?? null, error: u.error ?? null };
+  });
+
+  /** What was heard, newest first, including phrases that produced nothing (the lab page `/voice-lab/transcripts` polls this). */
+  app.get<{ Params: { id: string }; Querystring: { limit?: string } }>("/v1/elders/:id/utterances", async (req) => {
+    const limit = Math.min(Math.max(parseInt(req.query.limit ?? "30", 10) || 30, 1), 100);
+    const rowsOf = await store.utterancesOf(req.params.id, limit);
+    return rowsOf.map((u) => {
+      const r = (u.result ?? null) as { ack?: { title?: string; subtitle?: string }; events?: unknown[] } | null;
+      return { id: u.id, at: u.created_at, source: u.source, trigger: u.trigger, transcript: u.transcript, status: u.analysis_status, ack: r?.ack ?? null, events: Array.isArray(r?.events) ? r!.events!.length : 0, error: u.error ?? null };
+    });
   });
 
   // ---------- eventos e acoes ----------

@@ -22,10 +22,27 @@ const PART_PHRASE: Record<string, string> = {
 const ACTION_TYPES: EventType[] = ["medication_out", "medication_missed", "exam_to_schedule", "appointment", "appointment_to_schedule"];
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-function resolveMed(meds: MedRow[], medText: string | null | undefined, transcript: string): MedRow | null {
+/**
+ * A registered medicine counts only when the person SAID its name ("acabou a losartana"). Only the transcript is
+ * read: the extractor sees the registry and could write a name the person never said. 2 or more = ambiguous.
+ */
+function resolveMed(meds: MedRow[], transcript: string): { med: MedRow | null; ambiguous: boolean } {
+  const hay = norm(transcript);
+  const found = meds.filter((m) => hay.includes(norm(m.name)));
+  return { med: found.length === 1 ? (found[0] ?? null) : null, ambiguous: found.length > 1 };
+}
+
+/**
+ * "Acabou o remédio da pressão": the person described the medicine without naming it. It is kept in their own
+ * words; the registry's medicine for that alias is never filled in for them (the family knows which it is).
+ * Two aliases in one sentence ("o da pressão e o da diabetes") are ambiguous: held for a caregiver.
+ */
+function describedMed(meds: MedRow[], medText: string | null | undefined, transcript: string): { text: string | null; ambiguous: boolean } {
   const hay = norm(`${medText ?? ""} ${transcript}`);
-  const found = meds.filter((m) => aliasMatches(m.alias, hay) || hay.includes(norm(m.name)));
-  return found.length === 1 ? (found[0] ?? null) : null; // 0 = fora do cadastro; 2+ = ambiguo: em ambos retem para conferencia
+  const byAlias = meds.filter((m) => aliasMatches(m.alias, hay));
+  if (byAlias.length !== 1) return { text: null, ambiguous: byAlias.length > 1 };
+  const spoken = medText?.trim();
+  return { text: friendlyAlias(spoken && /\b(d[aeo]s?|pra|pro|para)\b/.test(norm(spoken)) ? spoken : byAlias[0]!.alias), ambiguous: false };
 }
 
 export interface ReceiveResult { utterance_id: string; transcript: string; status: "pending" | "done" }
@@ -83,19 +100,26 @@ export function makeIngest(deps: Deps) {
 
     for (const e of extracted) {
       const details: Record<string, unknown> = {};
-      for (const k of ["body_part", "severity_label", "symptom", "medication_text", "exam_text", "when_text", "context"] as const) {
+      for (const k of ["body_part", "severity_label", "symptom", "medication_text", "exam_text", "when_text", "specialty", "context"] as const) {
         if (e[k]) details[k] = e[k];
       }
       let hold = false;
       let ack = { title: "Anotei", subtitle: "Vai para o resumo da semana." };
 
       if (e.type === "medication_out" || e.type === "medication_missed") {
-        const med = resolveMed(meds, e.medication_text, u.transcript);
+        const { med, ambiguous: twoNames } = resolveMed(meds, u.transcript);
         if (med) Object.assign(details, { medication_id: med.id, alias: med.alias, medication_name: med.name, medication_dose: med.dose });
-        const sug = med ? null : suggestMedName(e.medication_text);
+        const { text: described, ambiguous: twoAliases } = med ? { text: null, ambiguous: false } : describedMed(meds, e.medication_text, u.transcript);
+        if (described) details.medication_spoken = described;
+        const sug = med || described ? null : suggestMedName(e.medication_text);
         if (sug) details.medication_suggested = sug; // o que ele falou e nao esta no cadastro: o cuidador confirma pelo link
-        hold = !med || e.confidence < cfg.minConfidence;
-        const label = med ? friendlyAlias(med.alias) : "remédio";
+        // A clearly spoken name that is not in the registry is searched on the web as spoken (the caregiver can still correct it).
+        // Held only when there is no name and no description, the medicine is ambiguous or the extraction is unsure.
+        const ambiguous = twoNames || twoAliases;
+        const spokenName = !med && !ambiguous && sug && e.confidence >= cfg.minConfidence ? sug : null;
+        if (spokenName) Object.assign(details, { medication_name: spokenName, medication_source: "spoken" });
+        hold = (!med && !described && !spokenName) || ambiguous || e.confidence < cfg.minConfidence;
+        const label = med ? med.name : described ?? spokenName ?? "remédio";
         ack = e.type === "medication_out"
           ? hold ? (med ? { title: "Entendi: remédio acabou?", subtitle: "Não tenho certeza. Vou pedir para conferir." }
                         : sug ? { title: clip(`Entendi: ${sug}?`, 40), subtitle: `Vou perguntar para ${checker}.` }
@@ -144,7 +168,7 @@ export function makeIngest(deps: Deps) {
       // emergencia: nenhuma acao desta feature (so marca urgent para quem cuida da queda)
       if (isAction) {
         // O AGENTE decide os passos entre as ferramentas disponiveis; o codigo valida e aplica a politica de seguranca.
-        const plan = await deps.planner({ type: e.type, quote: e.raw_quote, confidence: e.confidence, hold, ctx: { ...toolBase, dateResolved: !!details.when_iso } });
+        const plan = await deps.planner({ type: e.type, quote: e.raw_quote, confidence: e.confidence, hold, ctx: { ...toolBase, dateResolved: !!details.when_iso, medicationNamed: !details.medication_spoken } });
         await store.setEventPlan(evId, plan);
         const planned = await planActions(deps, { id: evId, elder_id: elder.id, type: e.type }, plan, hold, toolBase.autonomy);
         resActions.push(...planned.map((p) => ({ id: p.id, kind: p.kind, status: p.status as IngestResponse["actions"][number]["status"], execute_at: p.execute_at })));

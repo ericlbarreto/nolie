@@ -18,7 +18,7 @@ export function rewriteLabHtml(html: string, personId: string, webUrl = "http://
     .replaceAll("/v1/", `${VOICE_PREFIX}/v1/`)
     .replaceAll("fetch('/health')", `fetch('${VOICE_PREFIX}/health')`)
     .replaceAll("/ui/nolie.css", `${LAB_PREFIX}/ui/nolie.css`)
-    .replace(/(["'])\/(watch|painel|demo|real|conectar-google)\b/g, `$1${LAB_PREFIX}/$2`);
+    .replace(/(["'])\/(watch|painel|demo|real|transcripts|conectar-google)\b/g, `$1${LAB_PREFIX}/$2`);
 }
 
 /**
@@ -41,6 +41,7 @@ export function registerLab(host: FastifyInstance, o: { personId: string; /** Wh
     app.get("/watch", page("watch.html"));
     app.get("/demo", page("demo.html"));
     app.get("/real", page("real.html"));
+    app.get("/transcripts", page("transcripts.html"));
     app.get("/painel", page("painel.html"));
     app.get("/conectar-google", page("conectar-google.html"));
     app.get<{ Params: { file: string } }>("/ui/:file", async (req, reply) => page(basename(req.params.file), "text/css; charset=utf-8")(req, reply as never));

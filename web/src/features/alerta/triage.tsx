@@ -9,10 +9,13 @@ const bars: ReadonlyArray<readonly [number, boolean]> = [
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-function Waveform({ played }: { played?: boolean }) {
+/** One bar plus its gap, in px: the waveform repeats the design's pattern until it fills the row. */
+const BAR_STEP = 7;
+
+function Waveform({ played, count }: { played?: boolean; count: number }) {
   return (
     <span className="flex items-center gap-[3px]" aria-hidden>
-      {bars.map(([h, voiced], i) => (
+      {Array.from({ length: count }, (_, i) => bars[i % bars.length]!).map(([h, voiced], i) => (
         <span
           key={i}
           className={`w-1 shrink-0 rounded-[2px] ${
@@ -36,6 +39,18 @@ export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }
   const audio = useRef<HTMLAudioElement>(null);
   const progress = useMotionValue(0);
   const clip = useTransform(progress, (p) => `inset(0 ${(100 - p * 100).toFixed(2)}% 0 0)`);
+  const track = useRef<HTMLDivElement>(null);
+  const [count, setCount] = useState(bars.length);
+
+  useEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    const fit = () => setCount(Math.max(bars.length, Math.floor((el.clientWidth + 3) / BAR_STEP)));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const toggle = () => {
     if (!src) return setPlaying((p) => !p);
@@ -107,7 +122,7 @@ export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }
           </svg>
         )}
       </button>
-      <div className="flex h-8 grow basis-0 items-center">
+      <div ref={track} className="flex h-8 min-w-0 grow basis-0 items-center overflow-hidden">
         <div
           className="relative"
           role="progressbar"
@@ -116,9 +131,9 @@ export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }
           aria-valuemax={seconds}
           aria-valuenow={elapsed}
         >
-          <Waveform />
+          <Waveform count={count} />
           <motion.div className="absolute inset-0 flex items-center" style={{ clipPath: clip }}>
-            <Waveform played />
+            <Waveform played count={count} />
           </motion.div>
         </div>
       </div>
@@ -129,6 +144,9 @@ export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }
   );
 }
 
+const NO_AUDIO = "Sem áudio desta vez.";
+const RECORDING = "Gravando o áudio da pulseira. Chega em até 30 segundos.";
+
 /** "Triagem" card: question, clip, transcript and how the AI read it. */
 export function Triage({
   desktop,
@@ -137,6 +155,7 @@ export function Triage({
   reading,
   verdict = { label: "Sem resposta", urgent: true },
   clip,
+  pending = false,
 }: {
   desktop: boolean;
   seconds: number;
@@ -145,6 +164,8 @@ export function Triage({
   verdict?: { label: string; urgent: boolean };
   /** `undefined`: the demo's silent placeholder. `null`: the server has no clip. Otherwise the clip's audio URL. */
   clip?: { src: string } | null;
+  /** No clip yet, but the wristband may still be recording it. */
+  pending?: boolean;
 }) {
   return (
     <section className={`flex flex-col gap-4 rounded-lg bg-paper ${desktop ? "p-7" : "p-5"}`}>
@@ -164,7 +185,7 @@ export function Triage({
         A pulseira perguntou "Você está bem?"{clip === null ? "." : ` e gravou ${seconds} segundos.`}
       </p>
       {clip === null ? (
-        <p className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">Sem áudio desta vez.</p>
+        <p role="status" className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">{pending ? RECORDING : NO_AUDIO}</p>
       ) : (
         <TriagePlayer seconds={seconds} src={clip?.src} />
       )}
@@ -189,7 +210,7 @@ export function Triage({
 }
 
 /** The fall's audio on its own, for an incident that has a clip but no triage. */
-export function ClipCard({ desktop, seconds, clip }: { desktop: boolean; seconds: number; clip: { src: string } | null }) {
+export function ClipCard({ desktop, seconds, clip, pending = false }: { desktop: boolean; seconds: number; clip: { src: string } | null; pending?: boolean }) {
   return (
     <section className={`flex flex-col gap-4 rounded-lg bg-paper ${desktop ? "p-7" : "p-5"}`}>
       <h2
@@ -204,7 +225,7 @@ export function ClipCard({ desktop, seconds, clip }: { desktop: boolean; seconds
       {clip ? (
         <TriagePlayer seconds={seconds} src={clip.src} />
       ) : (
-        <p className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">Sem áudio desta vez.</p>
+        <p role="status" className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">{pending ? RECORDING : NO_AUDIO}</p>
       )}
     </section>
   );

@@ -45,6 +45,7 @@ const TEXT: Record<string, string> = {
   alarm_started: "Alarme tocando na pulseira",
   cancelled: "Disse que está bem",
   confirmed: "Ninguém cancelou: avisando a família",
+  help: "Pediu ajuda na pulseira: avisando a família",
   sos: "Pedido de ajuda (SOS) na pulseira",
   repeat: "Nova queda percebida enquanto o alerta estava aberto",
   acknowledged: "Um cuidador viu o alerta",
@@ -239,7 +240,7 @@ export function applyDeviceEvent(
         next.timeline.push(entry(now, "cancelled", "device", TEXT.cancelled, { via: "triage" }));
         return { kind: "update", incident: next, effects: [] };
       }
-      return startEscalation(next, now, [entry(now, "confirmed", "device", TEXT.confirmed, { via: "triage" })], []);
+      return startEscalation(next, now, [entry(now, "confirmed", "device", TEXT.help, { via: "triage" })], []);
     }
   }
 }

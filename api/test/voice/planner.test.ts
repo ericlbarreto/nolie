@@ -152,14 +152,14 @@ suite("politica de seguranca: mensagem a terceiro (medico) espera o cuidador", (
 
     await runDueActions(deps); // pedido ao cuidador sai ja (checker_request)
     const pedido = sent.find((s) => s.text.includes("Se você confirmar, eu vou:"))!;
-    expect(pedido.text).toContain("preciso da sua confirmação para uma ação");
+    expect(pedido.text).toContain("preciso da sua confirmação");
     expect(pedido.text).not.toContain("não tenho certeza");
     expect(pedido.text).toContain("enviar WhatsApp para Dra. Lúcia");
     expect(pedido.text).toContain("Quais horários estão disponíveis?");
     expect(sent.some((s) => s.to === "Dra. Lúcia")).toBe(false); // nada foi ao medico
 
     adv(11); await runDueActions(deps);
-    const familia = sent.find((s) => s.text.includes("lembrou que precisa marcar consulta médica"))!;
+    const familia = sent.find((s) => s.text.includes("precisa marcar consulta"))!;
     expect(familia.text).toContain("Mensagem ao médico: aguardando a confirmação do cuidador.");
 
     // "Certo" do idoso (relogio): NAO libera o contato com terceiro
@@ -186,7 +186,7 @@ suite("politica de seguranca: mensagem a terceiro (medico) espera o cuidador", (
     expect(b.actions.find((a: any) => a.kind === "message_doctor").status).toBe("pending");
     adv(11); await runDueActions(deps);
     expect(sent.some((s) => s.to === "Dra. Lúcia")).toBe(true);
-    const fam = sent.find((s) => s.text.includes("lembrou que precisa marcar"))!;
+    const fam = sent.find((s) => s.text.includes("precisa marcar consulta"))!;
     expect(fam.text).toContain("Enviei mensagem a Dra. Lúcia pedindo horários.");
     expect(await store.count("actions", { kind: "checker_request" })).toBe(0);
   });
@@ -215,9 +215,9 @@ suite("Google Agenda: so se configurado", () => {
     adv(11); await runDueActions(deps);
     expect(calls).toEqual([{ calendarId: "familia@group.calendar.google.com", summary: "Consulta - Seu José", startIso: "2026-11-19T15:00:00-03:00", description: "Criado pelo Nolie." }]);
     const msg = sent[0]!.text;
-    expect(msg).toContain("tem consulta Qui 15h");
-    expect(msg).toContain("Na agenda do Nolie: sim");
-    expect(msg).toContain("Google Agenda: criado - https://calendar.google.com/ev1");
+    expect(msg).toContain("tem consulta *quinta-feira, 19/11 às 15h*");
+    expect(msg).toContain("Na agenda do Nolie");
+    expect(msg).toContain("Google Agenda: criado\nhttps://calendar.google.com/ev1");
   });
   it("Google falhou: o resto segue e a mensagem avisa (se o passo nao e 'stop')", async () => {
     const { say, deps, adv, sent, store } = await setup({ google: fakeGoogle([], true), extra: { GOOGLE_CALENDAR_ID: "x@y" } });
@@ -237,7 +237,7 @@ suite("decisao do agente executada pelo worker", () => {
   it("o plano escolhido pelo agente vira as acoes (e fica guardado com os motivos)", async () => {
     const planner: Planner = async (i) => finalizePlan(i, [{ tool: "price_quote", reason: "ver quanto custa" }, { tool: "whatsapp", reason: "avisar a familia" }], "agent", "claude-teste");
     const { say, app, deps, adv } = await setup({ planner });
-    const b = await say("O remédio da pressão tá acabando.");
+    const b = await say("A Losartana tá acabando.");
     expect(b.actions.map((a: any) => a.kind)).toEqual(["price_quote", "whatsapp"]); // o agente decidiu nao criar tarefa
     adv(11); await runDueActions(deps);
     const d = (await app.inject({ method: "GET", url: `/api/voice/v1/elders/${DEMO_ELDER_ID}/dashboard` })).json();
@@ -255,7 +255,7 @@ suite("decisao do agente executada pelo worker", () => {
     const store = await h.fresh();
     const sent: any[] = [];
     const { app, deps } = buildApp({ cfg: loadConfig({ OSM: "0" }), store, now: () => clock, notifier: { async send(to, t) { sent.push(t); return { ok: true }; } }, planner, prices, pharmacies: bad });
-    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "O remédio da pressão tá acabando." } });
+    await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "A Losartana tá acabando." } });
     clock = new Date(clock.getTime() + 11_000); await runDueActions(deps);
     expect((await all(store, "actions")).map((a) => `${a.kind}:${a.status}`)).toEqual(["price_quote:failed", "whatsapp:cancelled"]);
     expect(sent).toHaveLength(0);
@@ -263,7 +263,7 @@ suite("decisao do agente executada pelo worker", () => {
   it("sem stop_on_failure, 'se nao achar o preco, tudo bem': o aviso segue", async () => {
     const prices: PriceProvider = { async search() { throw new Error("sem preco"); } };
     const { say, deps, adv, sent } = await setup({ prices });
-    await say("O remédio da pressão tá acabando.");
+    await say("A Losartana tá acabando.");
     adv(11); await runDueActions(deps);
     expect(sent.some((s) => s.text.includes("Não consegui buscar ofertas de preço agora."))).toBe(true);
   });

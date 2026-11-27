@@ -38,6 +38,8 @@ export const ExtractedEvent = z.object({
   medication_text: z.string().nullish(),
   /** exam_to_schedule: "exame de sangue". */
   exam_text: z.string().nullish(),
+  /** appointment*: especialidade ou tipo de medico SE o idoso disse ("cardiologista", "dentista"). Nunca inventar. */
+  specialty: z.string().nullish(),
   /** appointment: trecho com dia/hora ("quinta as tres"). */
   when_text: z.string().nullish(),
   /** Contexto SOMENTE se o idoso o disse ("depois do almoco"). */

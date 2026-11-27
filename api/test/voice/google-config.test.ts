@@ -163,7 +163,7 @@ suite("rotas: configurar o Google Agenda pela tela", () => {
     expect(evento.calendarId).toBe("fam@group.calendar.google.com");
     expect(evento.startIso).toBe("2026-11-20T16:00:00-03:00");
     expect(accounts.some((a) => a.client_email === SA.client_email && a.private_key === privateKey)).toBe(true); // a credencial foi aberta de verdade
-    expect(sent.find((s) => s.text.includes("sexta") || s.text.includes("Sex"))?.text).toContain("Google Agenda: criado - https://calendar.google.com/ev1");
+    expect(sent.find((s) => s.text.includes("sexta") || s.text.includes("Sex"))?.text).toContain("Google Agenda: criado\nhttps://calendar.google.com/ev1");
   });
 
   it("outro PROCESSO (worker) com o mesmo APP_SECRET le a credencial do banco; com outro segredo, nao", async () => {

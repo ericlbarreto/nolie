@@ -104,8 +104,8 @@ function PainelView({ greeting, active, alert: activeAlertData, startedAt, allCl
         </AutoHeight>
       </StaggerItem>
 
-      <div className="flex flex-col pb-6 md:flex-row md:flex-wrap md:items-start md:gap-10 md:px-16 md:pt-10 md:pb-12 lg:flex-nowrap">
-        <StaggerItem className="px-5 pt-8 pb-2 md:basis-full md:p-0 lg:grow-[1.2] lg:basis-0">
+      <div className="flex flex-col pb-6 md:flex-row md:flex-wrap md:items-start md:gap-10 md:px-16 md:pt-10 md:pb-12 xl:flex-nowrap">
+        <StaggerItem className="px-5 pt-8 pb-2 md:basis-full md:p-0 xl:min-w-[260px] xl:grow-[1.2] xl:basis-0">
           {timelineReady && <DayTimeline events={events} alertActive={active} />}
           {timelineErrorCopy(timelineError) && <p className="text-sm text-muted-foreground">{timelineErrorCopy(timelineError)}</p>}
         </StaggerItem>

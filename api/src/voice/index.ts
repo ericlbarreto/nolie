@@ -55,6 +55,8 @@ export interface VoiceOptions {
   demoToken?: string;
   /** The person of the demo data (the incident seed creates it). */
   demoPersonId?: string;
+  /** false = the voice seed writes no demo address (SEED_ADDRESS=0). */
+  seedAddress?: boolean;
   clock?: () => Date;
   /** Start the embedded worker. The server turns it on; tests drive the worker themselves. */
   startWorker?: boolean;
@@ -80,7 +82,7 @@ const PROPOSAL_TTL_MS = 30 * 60_000;
 export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Promise<VoiceHandle> {
   const directory = repositoryDirectory(o.repository);
   const store = await Store.fromDb(o.db, { directory });
-  if (o.demoPersonId) await seedVoiceDemo(store, o.demoPersonId).catch((e: Error) => o.log?.(`voice: demo data not seeded: ${e.message}`));
+  if (o.demoPersonId) await seedVoiceDemo(store, o.demoPersonId, { address: o.seedAddress }).catch((e: Error) => o.log?.(`voice: demo data not seeded: ${e.message}`));
 
   const timers = new Map<string, NodeJS.Timeout>();
   const notify = (personId: string) => {

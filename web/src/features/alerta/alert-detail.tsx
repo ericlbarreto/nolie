@@ -12,7 +12,7 @@ import { AlertHeader } from "./header";
 import { Escalation } from "./escalation";
 import { MotionChart } from "./motion-chart";
 import { ClipCard, Triage } from "./triage";
-import { caregiverNames, CLIP_SECONDS, audioPlacement, clipSource, escalationRows, getIncident, hhmm, resolvedSummary } from "./data";
+import { caregiverNames, CLIP_SECONDS, clipWaitLeft, audioPlacement, clipSource, escalationRows, getIncident, hhmm, resolvedSummary } from "./data";
 
 const MD = "(min-width: 768px)";
 function useIsDesktop(): boolean {
@@ -74,6 +74,8 @@ interface DetailProps {
   triage: { transcript: string; reading: string; verdict?: { label: string; urgent: boolean } } | null;
   /** See `Triage`: `undefined` is the demo placeholder. */
   clip?: { src: string } | null;
+  /** The fall clip may still be on its way (the wristband sends it after 30 s of recording). */
+  clipPending?: boolean;
   /** Server data: real numbers only. */
   live?: { freeFallMs?: number; calm?: boolean };
   error?: string | null;
@@ -107,7 +109,7 @@ function DetailView(p: DetailProps) {
   const chart = <MotionChart desktop={desktop} impactG={incident.sensor_trace.impact_g} live={p.live} />;
   const clipOnly = audioPlacement(!!p.triage, p.clip) === "clip-only";
   const triageCard = clipOnly ? (
-    <ClipCard desktop={desktop} seconds={incident.clip?.seconds ?? CLIP_SECONDS} clip={p.clip ?? null} />
+    <ClipCard desktop={desktop} seconds={incident.clip?.seconds ?? CLIP_SECONDS} clip={p.clip ?? null} pending={p.clipPending} />
   ) : (
     p.triage && <Triage
       desktop={desktop}
@@ -116,6 +118,7 @@ function DetailView(p: DetailProps) {
       reading={p.triage.reading}
       verdict={p.triage.verdict}
       clip={p.clip}
+      pending={p.clipPending}
     />
   );
   const samu = <AnimatePresence initial={false}>{!resolved && <SamuCard desktop={desktop} />}</AnimatePresence>;
@@ -205,6 +208,18 @@ function BackToPainel({ message }: { message: string }) {
   );
 }
 
+/** True while the fall clip can still arrive; flips to false by itself when that window ends. */
+function useClipPending(inc: IncidentView | undefined): boolean {
+  const [now, setNow] = useState(() => new Date());
+  const left = inc ? clipWaitLeft(inc, now) : 0;
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = window.setTimeout(() => setNow(new Date()), left + 50);
+    return () => window.clearTimeout(t);
+  }, [left]);
+  return left > 0;
+}
+
 /** The incident from the server; both caregiver actions send the acting caregiver and show the server's answer. */
 function LiveAlertDetail({ id }: { id: string }) {
   usePainelLive();
@@ -215,6 +230,7 @@ function LiveAlertDetail({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const inc = incidentQuery.data;
   const ago = useAgo(inc?.opened_at ?? new Date().toISOString());
+  const clipPending = useClipPending(inc);
 
   if (incidentQuery.error instanceof ApiError && incidentQuery.error.status === 404) {
     return <BackToPainel message="Alerta não encontrado." />;
@@ -250,6 +266,7 @@ function LiveAlertDetail({ id }: { id: string }) {
       title={`${inc.type === "sos" ? "Pedido de ajuda" : "Possível queda"} às ${hhmm(inc.opened_at)}`}
       triage={inc.triage ? { transcript: inc.triage.transcript ?? "", reading: inc.triage.explanation ?? "", verdict } : null}
       clip={clipSource(inc, API_URL!)}
+      clipPending={clipPending}
       live={{ freeFallMs: inc.sensor_trace.free_fall_ms, calm: inc.sensor_trace.checked?.calm }}
       error={error}
       busy={busy}

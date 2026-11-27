@@ -254,6 +254,18 @@ export function clipSource(inc: IncidentView, apiUrl: string): { src: string; se
   return inc.clip ? { src: `${apiUrl}${inc.clip.url}`, seconds: inc.clip.seconds } : null;
 }
 
+/** How long after a fall its clip can still arrive: 30 s of recording plus the upload. */
+export const CLIP_WAIT_MS = (CLIP_SECONDS + 15) * 1000;
+
+/**
+ * Milliseconds the screen should still wait for the fall clip (0 = not coming). The wristband records 30 s after
+ * a fall and sends the clip only at the end, so a fresh fall has no clip yet without having "no audio".
+ */
+export function clipWaitLeft(inc: Pick<IncidentView, "type" | "clip" | "opened_at">, now: Date): number {
+  if (inc.clip || inc.type === "sos") return 0;
+  return Math.max(0, new Date(inc.opened_at).getTime() + CLIP_WAIT_MS - now.getTime());
+}
+
 /** Which block carries the audio: the triage card when there is a triage, otherwise a card of its own (live data only). */
 export function audioPlacement(hasTriage: boolean, clip: unknown): "triage" | "clip-only" {
   return hasTriage || clip === undefined ? "triage" : "clip-only";

@@ -27,6 +27,8 @@ export interface PeopleDirectory {
   profile(personId: string, caregiverId: string): Promise<{ caregiver_id: string; name: string; phone: string; label: string } | undefined>;
   /** Returns false when the caregiver does not belong to the person. */
   updateProfile(personId: string, caregiverId: string, patch: { name?: string; phone?: string; label?: string }): Promise<boolean>;
+  /** The registered home address on the incident side (it is what a fall report shows). Returns false when the person is unknown. */
+  updateHomeAddress?(personId: string, address: string): Promise<boolean>;
 }
 
 /**
@@ -42,6 +44,8 @@ export const seq = (): number => Date.now() * 1000 + (counter++ % 1000);
 
 export interface ElderRow {
   id: string; name: string; age?: number | null; address: string | null; city: string | null;
+  /** Home address detail (UF and CEP), kept next to `address` (street, number, neighbourhood) and `city`. */
+  state?: string | null; postal_code?: string | null;
   /** Configuracao do agente: o que ele PODE usar para este idoso. */
   doctors?: Doctor[];
   autonomy?: Autonomy;
@@ -184,10 +188,10 @@ export class Store {
     if (!this.directory) return settings;
     const p = await this.directory.person(id);
     if (!p) return undefined;
-    return { id, name: p.name, age: p.age ?? null, address: settings?.address ?? p.address ?? null, city: settings?.city ?? null, doctors: settings?.doctors, autonomy: settings?.autonomy, google_calendar_id: settings?.google_calendar_id };
+    return { id, name: p.name, age: p.age ?? null, address: settings?.address ?? p.address ?? null, city: settings?.city ?? null, state: settings?.state ?? null, postal_code: settings?.postal_code ?? null, doctors: settings?.doctors, autonomy: settings?.autonomy, google_calendar_id: settings?.google_calendar_id };
   }
   async insertElder(r: ElderRow) { await this.c.elders.insertOne(doc(r as never)); }
-  async updateElder(id: string, patch: Partial<Pick<ElderRow, "name" | "address" | "city" | "autonomy" | "google_calendar_id">>) { await this.c.elders.updateOne({ _id: id as never }, { $set: patch }, { upsert: true }); }
+  async updateElder(id: string, patch: Partial<Pick<ElderRow, "name" | "address" | "city" | "state" | "postal_code" | "autonomy" | "google_calendar_id">>) { await this.c.elders.updateOne({ _id: id as never }, { $set: patch }, { upsert: true }); }
   async addDoctor(elderId: string, d: Doctor) { await this.c.elders.updateOne({ _id: elderId as never }, { $push: { doctors: d } } as never, { upsert: true }); }
   async removeDoctor(elderId: string, doctorId: string): Promise<boolean> { return (await this.c.elders.updateOne({ _id: elderId as never }, { $pull: { doctors: { id: doctorId } } } as never)).modifiedCount === 1; }
   /** Who may be messaged: with a directory, only the caregivers that accepted WhatsApp (the same consent the fall alert uses). */
@@ -201,6 +205,8 @@ export class Store {
   async insertUtterance(r: Omit<UtteranceRow, "seq" | "analysis_started_at" | "result" | "error">) {
     await this.c.utterances.insertOne(doc({ ...r, seq: seq(), analysis_started_at: r.analysis_status === "running" ? new Date().toISOString() : null, result: null, error: null } as never));
   }
+  /** The most recent phrases heard (newest first), whatever the analysis made of them. */
+  async utterancesOf(elderId: string, limit: number) { return rows<UtteranceRow>(await this.c.utterances.find({ elder_id: elderId }).sort({ seq: -1 }).limit(limit).toArray()); }
   async getUtterance(id: string) { return row<UtteranceRow>(await this.c.utterances.findOne({ _id: id as never })); }
   /**
    * Pega a proxima fala a analisar (atomico: so um processo ganha). Uma fala que CORRIGE outra espera

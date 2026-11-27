@@ -71,6 +71,17 @@ const STEP_STATUS_TEXT: Record<NonNullable<IncidentView["escalation"]>["steps"][
   skipped: "Pulado",
 };
 
+/**
+ * What the wristband itself said, which outranks the advisory audio triage: "Preciso de ajuda" confirms with
+ * `via: "triage"`, a countdown that ran out confirms with no `via`. `undefined` while nothing was confirmed.
+ */
+function deviceVerdict(inc: IncidentView): "needs_help" | "no_response" | undefined {
+  if (inc.type === "sos") return "needs_help";
+  const confirmed = inc.timeline.find((t) => t.kind === "confirmed" && t.actor === "device");
+  if (!confirmed) return undefined;
+  return confirmed.data?.via === "triage" ? "needs_help" : "no_response";
+}
+
 function stepTitle(channel: string, name: string, state: EscalationStep["state"]): string {
   if (channel === "whatsapp_message") return `WhatsApp para ${name}`;
   if (channel === "whatsapp_call") return state === "current" ? `Ligando no WhatsApp para ${name}` : `Ligação no WhatsApp para ${name}`;
@@ -86,18 +97,21 @@ function ageText(seconds: number): string {
   return `há ${Math.round(seconds / 3600)} h`;
 }
 
+export const NO_PLACE: Place = { text: "Local não informado" };
+
 /**
- * Mirrors the server's `describeLocation` (decision Q4: the system never names a room). The phone's last
- * location with its age and a map link, or the registered address, or `null` (nothing is shown).
+ * Same rules as the server's `describeLocation` (decision Q4: the system never names a room): the phone's last
+ * location with its age and a map link, or the registered address. Only the fallback wording differs: the
+ * dashboard shows "Local não informado", while the server's WhatsApp and call texts say "local desconhecido".
  */
-export function placeFrom(location: IncidentView["location"], now: Date): Place | null {
-  if (!location) return null;
+export function placeFrom(location: IncidentView["location"], now: Date): Place {
+  if (!location) return NO_PLACE;
   if (location.source === "phone" && location.lat !== undefined && location.lng !== undefined) {
     const age = Math.max(0, Math.round((now.getTime() - new Date(location.captured_at).getTime()) / 1000));
     return { text: `última localização do celular, ${ageText(age)}`, link: `https://maps.google.com/?q=${location.lat},${location.lng}` };
   }
   const address = location.address?.trim();
-  return address ? { text: `no endereço cadastrado: ${address}` } : null;
+  return address ? { text: `no endereço cadastrado: ${address}` } : NO_PLACE;
 }
 
 export function alertFrom(inc: IncidentView, names: Record<string, string>, now: Date): ActiveAlert {
@@ -124,8 +138,8 @@ export function alertFrom(inc: IncidentView, names: Record<string, string>, now:
     id: inc.id,
     clock: hhmm(inc.opened_at),
     title,
-    description: VERDICT_TEXT[inc.triage?.verdict ?? "unclear"],
-    ...(place ? { place } : {}),
+    description: VERDICT_TEXT[deviceVerdict(inc) ?? inc.triage?.verdict ?? "unclear"],
+    place,
     steps,
   };
 }

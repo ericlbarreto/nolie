@@ -1,4 +1,5 @@
-import { shortWhen } from "./datetime.js";
+import { longWhen } from "./datetime.js";
+import { blocks, bold, bullet, italic, plain, quote } from "./wa-text.js";
 import { VOICE_PREFIX } from "./paths.js";
 import { buildCheckerText, sendToContacts, type Deps } from "./engine.js";
 import { appointmentChecklist } from "./summary.js";
@@ -40,15 +41,16 @@ export async function remindUpcomingAppointments(deps: Deps): Promise<number> {
     const elder = await store.getElder(ap.elder_id);
     const ck = await appointmentChecklist(store, ap.id);
     if (!elder || !ck) continue;
-    const lines = [`Lembrete Nolie: ${ap.title.toLowerCase()} de ${elder.name} ${shortWhen(ap.starts_at)} (nas próximas ${cfg.eveHours} h).`];
-    if (ck.items.length) {
-      lines.push("O que ele contou desde a última consulta (frases dele):");
-      ck.items.slice(0, 8).forEach((i) => lines.push(`- ${i.text}`));
-      if (ck.items.length > 8) lines.push(`... e mais ${ck.items.length - 8}.`);
-    } else lines.push("Nada registrado desde a última consulta.");
-    if (ck.pending_todos.length) lines.push("Ainda pendente: " + ck.pending_todos.join("; ") + ".");
-    lines.push("Lista do que foi dito. Não é orientação médica.");
-    await sendToContacts(deps, elder, ap.id, await store.contactsOf(elder.id), lines.join("\n"));
+    const text = blocks(
+      `🗓️ ${bold(`Nolie · lembrete de ${ap.title.toLowerCase()}`)}`,
+      `${bold(elder.name)} tem ${ap.title.toLowerCase()} ${bold(longWhen(ap.starts_at))} (nas próximas ${cfg.eveHours} h).`,
+      ck.items.length
+        ? [bold("O que ele contou desde a última consulta"), italic("(frases dele)"), ...ck.items.slice(0, 8).map((i) => bullet(quote(i.text))), ck.items.length > 8 && `... e mais ${ck.items.length - 8}.`]
+        : "Nada registrado desde a última consulta.",
+      ck.pending_todos.length ? [bold("Ainda pendente:"), ...ck.pending_todos.map((t) => bullet(plain(t)))] : "",
+      italic("Lista do que foi dito. Não é orientação médica."),
+    );
+    await sendToContacts(deps, elder, ap.id, await store.contactsOf(elder.id), text);
     n++;
   }
   return n;

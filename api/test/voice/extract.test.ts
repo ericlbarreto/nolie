@@ -120,3 +120,15 @@ suite("emergencia: um unico evento por trecho (caso real: dor no peito virava 'u
     expect(r.events.map((e) => e.type).sort()).toEqual(["pain", "urgent"]);
   });
 });
+
+suite("especialidade do medico: so quando foi dita", () => {
+  const ctx = { medications: [] };
+  it("consulta com cardiologista / dentista guarda a especialidade; sem especialidade nao inventa", () => {
+    const a = extractWithRules("Tenho consulta com o cardiologista na quarta-feira às três da tarde.", ctx);
+    expect(a.find((e) => e.type === "appointment")?.specialty).toBe("cardiologista");
+    const b = extractWithRules("Preciso marcar o dentista na semana que vem.", ctx);
+    expect(b.find((e) => e.type === "appointment_to_schedule")?.specialty).toBe("dentista");
+    const c = extractWithRules("Minha consulta ficou pra quinta às três.", ctx);
+    expect(c.find((e) => e.type === "appointment")?.specialty ?? null).toBeNull();
+  });
+});

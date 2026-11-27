@@ -1,7 +1,8 @@
 import type { ActionKind, EventType } from "./contract.js";
 import type { VoiceConfig as Config } from "./config.js";
 import { newId, type ActionRow, type ElderRow, type EventRow, type Store } from "./store.js";
-import { shortWhen } from "./datetime.js";
+import { longWhen, resolveWhen, shortWhen } from "./datetime.js";
+import { blocks, bold, bullet, italic, plain, quote } from "./wa-text.js";
 import { friendlyAlias } from "./text.js";
 import { VOICE_PREFIX } from "./paths.js";
 import type { Notifier, PharmacyProvider, PriceProvider, PriceResult } from "./providers.js";
@@ -36,6 +37,16 @@ export interface Deps {
 }
 
 /** Never lets a failing listener break the pipeline. */
+const SPECIALTY_SHOWN: Record<string, string> = { "clinico geral": "clínico geral", otorrino: "otorrino", otorrinolaringologista: "otorrinolaringologista" };
+/** " com cardiologista" when the person said the kind of doctor, otherwise nothing. */
+const withDoctor = (d: Record<string, unknown>): string => {
+  const sp = plain(d.specialty).toLowerCase();
+  return sp ? ` com ${SPECIALTY_SHOWN[sp] ?? sp}` : "";
+};
+
+/** A link to this machine only opens here: it is left out of a message that goes to a phone. */
+const isLocalUrl = (u: string) => /^https?:\/\/(localhost|127\.|0\.0\.0\.0|\[::1\])/i.test(u);
+
 export function changed(deps: Deps, elderId: string): void {
   try { deps.notify?.(elderId); } catch { /* a live-update failure must not affect the work */ }
 }
@@ -102,7 +113,8 @@ function medLabel(d: Record<string, unknown>): string {
   const name = d.medication_name ? String(d.medication_name) : null;
   const dose = d.medication_dose ? ` ${d.medication_dose}` : "";
   if (alias && name) return `${alias} (${name}${dose})`;
-  return name ? `${name}${dose}` : "remédio";
+  if (name) return `${name}${dose}`;
+  return d.medication_spoken ? String(d.medication_spoken) : "remédio";
 }
 
 function fmtDateTime(isoStr: string): string {
@@ -113,63 +125,84 @@ function fmtDateTime(isoStr: string): string {
 
 type PharmLine = { name: string; address?: string; distance_m: number; route_url?: string };
 
-/** Mensagem a familia: resume o que ele disse e o que JA foi feito (resultado dos passos anteriores do mesmo relato). */
-function buildFamilyMessage(elder: ElderRow, ev: EventRow, details: Record<string, unknown>, sibs: ActionRow[], baseUrl: string): string {
+/**
+ * Mensagem a familia: resume o que ele disse e o que JA foi feito (resultado dos passos anteriores do mesmo relato).
+ * Layout for WhatsApp (see wa-text.ts): header, what he said, what the agent found, what was done; blank line between blocks.
+ */
+export function buildFamilyMessage(elder: ElderRow, ev: EventRow, details: Record<string, unknown>, sibs: ActionRow[], baseUrl: string): string {
   const done = (kind: string) => sibs.find((x) => x.kind === kind && x.status === "done");
   const sib = (kind: string) => sibs.find((x) => x.kind === kind);
-  const lines: string[] = [];
-  const say = `Ele disse: "${ev.raw_quote}"`;
   const todo = done("todo")?.result as { text?: string } | undefined;
   const rem = done("reminder")?.result as { remind_at?: string } | undefined;
+  const who = bold(elder.name);
+  const whenOf = (cal?: { label?: string }) => (details.when_iso ? longWhen(String(details.when_iso)) : (cal?.label ?? ""));
+  const assumed = details.when_assumed ? "\n" + italic("Horário assumido: confiram.") : "";
+  const agenda = (cal: { ics?: string } | undefined, g: { link?: string } | undefined): Array<string | false | undefined> => [
+    cal && `✅ Na agenda do Nolie${cal.ics && !isLocalUrl(baseUrl) ? `\n${baseUrl}${cal.ics}` : ""}`,
+    g ? `📅 Google Agenda: criado${g.link ? `\n${g.link}` : ""}` : !!sib("google_calendar") && "⚠️ Google Agenda: não consegui criar o evento.",
+  ];
+
   if (ev.type === "medication_out") {
     const pq = done("price_quote")?.result as (PriceResult & { pharmacies?: PharmLine[] }) | undefined;
-    lines.push(`Nolie: ${elder.name} contou que o remédio acabou: ${medLabel(details)}.`, say);
-    if (pq?.offers && pq.offers.length > 0) {
-      const tag = pq.source === "demo_recorded" ? "Ofertas de EXEMPLO (demonstração, não são preços reais)" : `Ofertas encontradas na web em ${fmtDateTime(pq.found_at)} (podem mudar, confira antes)`;
-      lines.push(tag + ":");
-      pq.offers.forEach((o, i) => lines.push(`${i + 1}) ${o.store}: R$ ${o.price_brl.toFixed(2).replace(".", ",")} - ${o.url}`));
-    } else if (sib("price_quote")) lines.push("Não consegui buscar ofertas de preço agora.");
-    if (pq?.pharmacies?.length) {
-      lines.push("Farmácias perto (OpenStreetMap):");
-      pq.pharmacies.forEach((p) => lines.push(`- ${p.name}${p.address ? `, ${p.address}` : ""} (${p.distance_m} m)${p.route_url ? ` - rota: ${p.route_url}` : ""}`));
-    }
-    if (todo?.text) lines.push(`Tarefa criada: ${todo.text}.`);
-    if (!details.medication_dose) lines.push("Dose não informada: confira a dose certa antes de comprar.");
-    lines.push("Nada foi comprado. A compra é com vocês.");
-  } else if (ev.type === "medication_missed") {
-    lines.push(`Nolie: ${elder.name} contou que esqueceu de tomar o remédio${details.alias ? ` (${details.alias})` : ""}.`, say, "Nolie não orienta dose. Se tiver dúvida, falem com o médico.");
-  } else if (ev.type === "exam_to_schedule") {
+    const offers = pq?.offers && pq.offers.length > 0
+      ? [
+          pq.source === "demo_recorded"
+            ? `${bold("Ofertas de EXEMPLO")} (demonstração, não são preços reais)`
+            : `${bold("Preços encontrados na web")}\n${italic(`${fmtDateTime(pq.found_at)} · podem mudar, confira antes`)}`,
+          ...pq.offers.map((o, i) => `${i + 1}. ${plain(o.store)} — ${bold(`R$ ${o.price_brl.toFixed(2).replace(".", ",")}`)}\n${o.url}`),
+        ]
+      : sib("price_quote") ? ["⚠️ Não consegui buscar ofertas de preço agora."] : [];
+    const pharmacies = pq?.pharmacies?.length
+      ? [bold("Farmácias perto"), pq.pharmacies.map((p) => `${bullet(`${plain(p.name)}${p.address ? ` — ${plain(p.address)}` : ""} (${p.distance_m} m)`)}${p.route_url ? `\nRota: ${p.route_url}` : ""}`).join("\n\n")]
+      : [];
+    return blocks(
+      `💊 ${bold("Nolie · remédio acabando")}`,
+      `${who} avisou que o remédio acabou: ${bold(medLabel(details))}.`,
+      offers.length ? offers.join("\n\n") : "",
+      pharmacies.length ? pharmacies.join("\n") : "",
+      [todo?.text && `✅ ${bold("Tarefa criada:")} ${plain(todo.text)}`, !details.medication_dose && "⚠️ Dose não informada: confira a dose certa antes de comprar."],
+      italic("Nada foi comprado. A compra é com vocês."),
+    );
+  }
+  if (ev.type === "medication_missed") {
+    return blocks(
+      `💊 ${bold("Nolie · remédio")}`,
+      `${who} esqueceu de tomar o remédio${details.alias || details.medication_spoken ? ` ${bold(plain(details.alias ?? details.medication_spoken))}` : ""}${details.when_text ? ` (${plain(details.when_text)})` : ""}.`,
+      italic("Nolie não orienta dose. Se tiver dúvida, falem com o médico."),
+    );
+  }
+  if (ev.type === "exam_to_schedule") {
     const cal = done("calendar")?.result as { label?: string; ics?: string } | undefined;
     const g = done("google_calendar")?.result as { link?: string } | undefined;
+    const exam = plain(details.exam_text ?? "um exame");
     if (details.when_iso) {
       // the exam has a day and hour: it went to the agenda
-      lines.push(`Nolie: ${elder.name} contou que tem ${String(details.exam_text ?? "um exame")} ${cal?.label ?? shortWhen(String(details.when_iso))}${details.when_assumed ? " (horário assumido: confiram)" : ""}.`, say);
-      if (cal) lines.push(`Na agenda do Nolie: sim${cal.ics ? ` (${baseUrl}${cal.ics})` : ""}.`);
-      if (g) lines.push(`Google Agenda: criado${g.link ? ` - ${g.link}` : ""}.`);
-      else if (sib("google_calendar")) lines.push("Google Agenda: não consegui criar o evento.");
-    } else {
-      lines.push(`Nolie: ${elder.name} contou que precisa marcar ${String(details.exam_text ?? "um exame")}.`, say);
-      if (todo?.text) lines.push(`Tarefa criada: ${todo.text}.`);
-      if (rem?.remind_at) lines.push(`Lembrete agendado para ${fmtDateTime(rem.remind_at)}.`);
+      return blocks(`🗓️ ${bold("Nolie · exame")}`, `${who} tem ${bold(exam)} ${bold(whenOf(cal))}.${assumed}`, agenda(cal, g));
     }
-  } else if (ev.type === "appointment") {
+    return blocks(
+      `🗓️ ${bold("Nolie · exame")}`,
+      `${who} precisa marcar ${bold(exam)}.`,
+      [todo?.text && `✅ ${bold("Tarefa criada:")} ${plain(todo.text)}`, rem?.remind_at && `⏰ Lembrete agendado para ${fmtDateTime(rem.remind_at)}.`],
+    );
+  }
+  if (ev.type === "appointment") {
     const cal = done("calendar")?.result as { label?: string; ics?: string } | undefined;
     const g = done("google_calendar")?.result as { link?: string } | undefined;
-    lines.push(`Nolie: ${elder.name} contou que tem consulta ${cal?.label ?? shortWhen(String(details.when_iso ?? ""))}${details.when_assumed ? " (horário assumido: confiram)" : ""}.`, say);
-    if (cal) lines.push(`Na agenda do Nolie: sim${cal.ics ? ` (${baseUrl}${cal.ics})` : ""}.`);
-    if (g) lines.push(`Google Agenda: criado${g.link ? ` - ${g.link}` : ""}.`);
-    else if (sib("google_calendar")) lines.push("Google Agenda: não consegui criar o evento.");
-  } else if (ev.type === "appointment_to_schedule") {
-    lines.push(`Nolie: ${elder.name} lembrou que precisa marcar consulta médica.`, say);
-    if (todo?.text) lines.push(`Tarefa criada: ${todo.text}.`);
-    if (rem?.remind_at) lines.push(`Lembrete agendado para ${fmtDateTime(rem.remind_at)}.`);
-    const md = sib("message_doctor");
-    if (md?.status === "done") lines.push(`Enviei mensagem a ${(md.result as { doctor?: string })?.doctor ?? "o médico"} pedindo horários.`);
-    else if (md?.status === "needs_confirmation") lines.push("Mensagem ao médico: aguardando a confirmação do cuidador.");
-    else if (md?.status === "failed") lines.push("Não consegui enviar a mensagem ao médico.");
-    else lines.push("Sem médico configurado: alguém da família precisa marcar.");
+    return blocks(`🗓️ ${bold("Nolie · consulta")}`, `${who} tem consulta${withDoctor(details)} ${bold(whenOf(cal))}.${assumed}`, agenda(cal, g));
   }
-  return lines.join("\n");
+  if (ev.type === "appointment_to_schedule") {
+    const md = sibs.find((x) => x.kind === "message_doctor");
+    return blocks(
+      `🗓️ ${bold("Nolie · consulta para marcar")}`,
+      `${who} precisa marcar consulta${withDoctor(details) || " médica"}${details.when_text ? ` (${plain(details.when_text)})` : ""}.`,
+      [todo?.text && `✅ ${bold("Tarefa criada:")} ${plain(todo.text)}`, rem?.remind_at && `⏰ Lembrete agendado para ${fmtDateTime(rem.remind_at)}.`],
+      md?.status === "done" ? `📨 Enviei mensagem a ${plain((md.result as { doctor?: string })?.doctor ?? "o médico")} pedindo horários.`
+        : md?.status === "needs_confirmation" ? "⏳ Mensagem ao médico: aguardando a confirmação do cuidador."
+        : md?.status === "failed" ? "⚠️ Não consegui enviar a mensagem ao médico."
+        : "Sem médico configurado: alguém da família precisa marcar.",
+    );
+  }
+  return blocks(`${bold("Nolie")}`, `${who} contou algo que o agente registrou.`);
 }
 
 /** Mensagem ao medico/clinica: pede horarios e NAO leva dado de saude. */
@@ -213,28 +246,29 @@ export async function sendToContacts(deps: Deps, elder: ElderRow, actionId: stri
  */
 export function buildCheckerText(elderName: string, ev: EventRow, details: Record<string, unknown>, link: string, reminder = false, steps: string[] = []): string {
   const isMed = ev.type === "medication_out" || ev.type === "medication_missed";
-  const head = reminder ? "Lembrete Nolie: ainda preciso da sua resposta." : "";
-  if (isMed && !details.medication_name) {
+  const who = bold(elderName);
+  const says = `Ele disse: ${quote(ev.raw_quote)}`;
+  if (isMed && !details.medication_name && !details.medication_spoken) {
     const what = ev.type === "medication_out" ? "o remédio acabou (ou precisa comprar)" : "esqueceu de tomar o remédio";
-    const sug = details.medication_suggested ? String(details.medication_suggested) : null;
-    return [
-      head || `Nolie: ${elderName} falou de remédio, mas não tenho certeza de qual.`,
-      `Ele disse: "${ev.raw_quote}"`,
-      `Entendi: ${what}.`,
-      sug ? `Ele falou "${sug}". É esse remédio?` : "Qual remédio é?",
-      `Responda neste link (escolha da lista ou digite o remédio): ${link}`,
-      "Enquanto você não responde, não avisei os demais nem busquei preços.",
-    ].filter(Boolean).join("\n");
+    const sug = details.medication_suggested ? plain(details.medication_suggested) : null;
+    return blocks(
+      reminder ? `⏳ ${bold("Nolie · ainda preciso da sua resposta")}` : `❓ ${bold("Nolie · qual remédio?")}`,
+      reminder ? says : `${who} falou de remédio, mas não tenho certeza de qual.\n${says}`,
+      `Entendi: ${what}.\n${sug ? `Ele falou ${bold(sug)}. É esse remédio?` : "Qual remédio é?"}`,
+      `👉 ${bold("Responda aqui")} (escolha da lista ou digite o remédio):\n${link}`,
+      italic("Enquanto você não responde, não avisei os demais nem busquei preços."),
+    );
   }
   const label = TYPE_LABEL[ev.type] ?? ev.type;
-  return [
-    head || (ev.held ? `Nolie: não tenho certeza do que ${elderName} disse e preciso da sua conferência.` : `Nolie: preciso da sua confirmação para uma ação a partir do que ${elderName} disse.`),
-    `Ele disse: "${ev.raw_quote}"`,
-    `Entendi: ${label}${details.alias ? ` (${details.alias})` : ""}.`,
-    steps.length ? `Se você confirmar, eu vou: ${steps.map((x) => `\n- ${x}`).join("")}` : "",
-    reminder ? "Nada foi enviado até alguém conferir." : "",
-    `Conferir: ${link}`,
-  ].filter(Boolean).join("\n");
+  return blocks(
+    reminder ? `⏳ ${bold("Nolie · ainda preciso da sua resposta")}`
+      : ev.held ? `❓ ${bold("Nolie · preciso da sua conferência")}` : `❓ ${bold("Nolie · preciso da sua confirmação")}`,
+    reminder ? says : `${ev.held ? `Não tenho certeza do que ${who} disse.` : `Há uma ação a fazer a partir do que ${who} disse.`}\n${says}`,
+    `Entendi: ${bold(label)}${details.alias ? ` (${plain(details.alias)})` : ""}.`,
+    steps.length ? [bold("Se você confirmar, eu vou:"), ...steps.map((x) => bullet(x))] : "",
+    reminder ? italic("Nada foi enviado até alguém conferir.") : "",
+    `👉 ${bold("Conferir aqui:")}\n${link}`,
+  );
 }
 
 async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
@@ -242,6 +276,19 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
   const ev = (await store.getEvent(a.event_id)) as EventRow;
   const details = ev.details;
   const elder = (await store.getElder(a.elder_id))!;
+
+  // A day and hour that could not be read when the phrase arrived (or a reader that has improved since) are read again from the
+  // phrase now: this is what makes "Tentar de novo" worth pressing on a "Não consegui entender o dia e a hora" failure.
+  let rereadWhen = false;
+  if ((a.kind === "calendar" || a.kind === "google_calendar") && !details.when_iso) {
+    const u = await store.getUtterance(ev.utterance_id);
+    const w = resolveWhen(String(details.when_text ?? u?.transcript ?? ev.raw_quote), new Date(ev.occurred_at));
+    if (w.iso) {
+      Object.assign(details, { when_iso: w.iso, when_assumed: w.assumed });
+      await store.setEventDetails(ev.id, { when_iso: w.iso, when_assumed: w.assumed });
+      rereadWhen = true;
+    }
+  }
 
   switch (a.kind) {
     case "price_quote": {
@@ -271,6 +318,9 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
       const toSchedule = ev.type === "appointment_to_schedule";
       const text = ev.type === "medication_out" ? `Comprar ${medLabel(details)}` : toSchedule ? "Marcar consulta médica" : `Marcar ${String(details.exam_text ?? "exame")}`;
       const kind = ev.type === "medication_out" ? "buy_medication" : toSchedule ? "schedule_appointment" : "schedule_exam";
+      // "Acabou o da pressão" said twice is one purchase: an open task for the same thing is reused, not doubled.
+      const open = (await store.todosOf(elder.id, 200)).find((t) => !t.done && t.kind === kind && t.text === text);
+      if (open) return { todo_id: open.id, text, reused: true };
       const id = newId("todo");
       await store.insertTodo({ id, elder_id: elder.id, text, kind, source_event_id: ev.id, created_at: iso(now()) });
       return { todo_id: id, text };
@@ -290,6 +340,10 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
       if (!when) throw new Error("no_datetime");
       const id = newId("appt");
       await store.insertAppointment({ id, elder_id: elder.id, title: ev.type === "exam_to_schedule" ? "Exame" : "Consulta", starts_at: when, source_event_id: ev.id, created_at: iso(now()) });
+      // The plan had no Google step because the date was unknown then: now that it is known, add it (the worker runs it next).
+      if (rereadWhen && (await resolveGoogle(deps, elder))) {
+        await store.insertAction({ id: newId("act"), event_id: ev.id, elder_id: elder.id, kind: "google_calendar", status: "pending", payload: {}, execute_at: iso(now()), check_token: null, created_at: iso(now()), idempotency_key: `${ev.id}:google_calendar`, reason: "Dia e hora lidos de novo: criar também no Google Agenda.", stop_on_failure: false });
+      }
       return { appointment_id: id, starts_at: when, label: shortWhen(when), ics: `${VOICE_PREFIX}/v1/appointments/${id}.ics` };
     }
     case "google_calendar": {
@@ -406,7 +460,7 @@ export async function confirmEvent(deps: Deps, eventId: string, opts: { fromChec
   const { store } = deps;
   const ev = await store.getEvent(eventId);
   if (!ev || ev.status === "rejected") return false;
-  if ((ev.type === "medication_out" || ev.type === "medication_missed") && !ev.details.medication_name) {
+  if ((ev.type === "medication_out" || ev.type === "medication_missed") && !ev.details.medication_name && !ev.details.medication_spoken) {
     const sug = ev.details.medication_suggested;
     if (!opts.fromChecker || !sug) return true; // aguardando o cuidador dizer qual e o remedio
     await store.setEventDetails(eventId, { medication_name: String(sug), medication_source: "suggested" });

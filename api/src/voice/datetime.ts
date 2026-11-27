@@ -52,9 +52,20 @@ export function resolveWhen(text: string, now: Date): ResolvedWhen {
   const word = n.match(
     /\bas\s+(uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|meio[- ]dia)(?:\s+e\s+(meia|quinze|quarenta e cinco))?/,
   );
+  // "quatro horas da tarde" (the hour spoken in words, with "horas" and no "às"); a length of time ("daqui a duas horas") is not an hour of the day
+  const HW = "uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze";
+  const lengthOfTime = new RegExp(`\\b(daqui a|dentro de|em|ha|durante|por|mais)\\s+(?:${HW})\\s+horas?\\b`);
+  const wordHoras = !word && !lengthOfTime.test(n)
+    ? n.match(new RegExp(`\\b(${HW})\\s+horas?\\b(?:\\s+e\\s+(meia|quinze|quarenta e cinco))?`))
+    : null;
   if (hm) {
     hour = Number(hm[1]);
     minute = hm[2] ? Number(hm[2]) : 0;
+  } else if (wordHoras) {
+    hour = WORD_HOURS[wordHoras[1] ?? ""] ?? null;
+    if (wordHoras[2] === "meia") minute = 30;
+    else if (wordHoras[2] === "quinze") minute = 15;
+    else if (wordHoras[2] === "quarenta e cinco") minute = 45;
   } else if (word) {
     hour = WORD_HOURS[(word[1] ?? "").split(/[- ]/)[0] ?? ""] ?? null;
     if (word[2] === "meia") minute = 30;
@@ -84,7 +95,8 @@ export function resolveWhen(text: string, now: Date): ResolvedWhen {
   else if (/\bamanha\b/.test(n)) addDays = 1;
   else if (/\bhoje\b/.test(n)) addDays = 0;
   else {
-    const dn = n.match(/\b(domingo|segunda|terca|quarta|quinta|sexta|sabado)\b/);
+    // o transcritor pode juntar "quarta-feira" em "quartafeira": o sufixo "feira" e opcional e pode vir colado
+    const dn = n.match(/\b(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:\s?-?\s?feira)?\b/);
     // alguns transcritores escrevem "5º"/"5ª feira" no lugar de "quinta": 2ª=segunda ... 6ª=sexta
     const ord = !dn ? n.match(/\b([2-6])\s*[ºª°]/) : null;
     const ordName = ord ? ["segunda", "terca", "quarta", "quinta", "sexta"][Number(ord[1]) - 2] : null;
@@ -118,6 +130,16 @@ export function resolveWhen(text: string, now: Date): ResolvedWhen {
 }
 
 const WD_PT = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
+
+/** "quarta-feira, 02/12 às 15h" from an ISO -03:00 (for the WhatsApp messages: the day and the date, not only the weekday). */
+export function longWhen(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!m) return iso;
+  const wd = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+  const day = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"][wd] ?? "";
+  const min = m[5] === "00" ? "" : `:${m[5]}`;
+  return `${day}, ${m[3]}/${m[2]} às ${Number(m[4])}h${min}`;
+}
 
 /** "Qui 15h" a partir de um ISO -03:00 (para o ack). */
 export function shortWhen(iso: string): string {

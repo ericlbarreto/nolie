@@ -142,6 +142,18 @@ suite("conversas com o agente da familia", () => {
     expect(await httpError("Ele sentiu dor?", ctx)).toEqual(rules);
     const slow = claudeAnswerer({ apiKey: "k", model: "m", timeoutMs: 20, fetchImpl: ((_u: unknown, init: RequestInit) => new Promise((_r, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted"))))) as typeof fetch });
     expect(await slow("Ele sentiu dor?", ctx)).toEqual(rules);
+    const cut = claudeAnswerer({ apiKey: "k", model: "m", fetchImpl: (async () => new Response(JSON.stringify({ stop_reason: "max_tokens", content: [{ type: "text", text: 'Os recados pendentes são: "Tô com dor", "' }] }), { status: 200 })) as typeof fetch });
+    expect(await cut("Ele sentiu dor?", ctx)).toEqual(rules);
+  });
+
+  it("may repeat a dose written in the records, never one it made up", async () => {
+    const ctx: AgentContext = { personName: "Seu José", messages: [{ at: "2026-11-24T12:00:00Z", quote: "Meu remédio da pressão acabou.", category: "Remédio", status: "pending" }], openTasks: [{ title: "Comprar remédio da pressão (Losartana 50 mg)", owner: "Maria" }], weekText: "Semana.", upcoming: [] };
+    const reply = (text: string) => claudeAnswerer({ apiKey: "k", model: "m", fetchImpl: (async () => new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text }] }), { status: 200 })) as typeof fetch });
+    const recorded = "A tarefa de comprar a Losartana 50 mg está com a Maria.";
+    expect(await reply(recorded)("Tem pendência?", ctx)).toEqual([recorded]);
+    const rules = await rulesAnswerer("Tem pendência?", ctx);
+    expect(await reply("A Losartana 100 mg seria melhor.")("Tem pendência?", ctx)).toEqual(rules);
+    expect(await reply("Ele pode tomar mais um comprimido de Losartana 50 mg.")("Tem pendência?", ctx)).toEqual(rules);
   });
 
   it("claude answers are split into paragraphs", async () => {

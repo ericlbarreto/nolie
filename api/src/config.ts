@@ -30,6 +30,10 @@ const envSchema = z.object({
   TWILIO_ALLOW_UNSIGNED: z.enum(["0", "1"]).default("0"),
   /** WhatsApp sender in Twilio (the sandbox number, for a demo). With the Twilio settings above, the alert goes by WhatsApp. */
   TWILIO_WHATSAPP_FROM: emptyAsUnset(z.string().min(1).optional()),
+  /** Numbers (international, comma separated) that the active listening messages may really be sent to by WhatsApp. Empty = they stay simulated. */
+  VOICE_WHATSAPP_ALLOW: emptyAsUnset(z.string().min(1).optional()),
+  /** Text put before every active listening WhatsApp message (for example "[TESTE]"). */
+  VOICE_WHATSAPP_PREFIX: emptyAsUnset(z.string().max(20).optional()),
   /** WhatsApp Cloud API. Token and phone number id, or the message stays simulated. */
   WHATSAPP_ACCESS_TOKEN: emptyAsUnset(z.string().min(1).optional()),
   WHATSAPP_PHONE_NUMBER_ID: emptyAsUnset(z.string().min(1).optional()),
@@ -55,6 +59,8 @@ const envSchema = z.object({
   DEMO_PHONE_MARIA: emptyAsUnset(z.string().optional()),
   DEMO_PHONE_PEDRO: emptyAsUnset(z.string().optional()),
   DEMO_PHONE_ANA: emptyAsUnset(z.string().optional()),
+  /** "0" seeds the demo person without a home address (the phone test takes the place from the phone locator). */
+  SEED_ADDRESS: z.enum(["0", "1"]).default("1"),
   /** Folder where the 30 s clips are saved (git-ignored). Empty = memory only. */
   CLIPS_DIR: z.string().default("data/clips"),
   /** The active-listening module needs MongoDB. "0" turns it off even with a URI. */

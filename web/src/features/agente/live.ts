@@ -21,7 +21,7 @@ interface ApiMessage {
   prices: ApiPrices | null; google_event: { link: string } | null; agenda: { label: string; ics: string } | null;
   importance: { level: number };
 }
-interface ApiTask {
+export interface ApiTask {
   id: string; category: Category; requested_at: string; title: string; quote: string | null;
   place: { name: string; distance: string; detail: string; maps_query: string } | null;
   prices: ApiPrices | null;
@@ -109,7 +109,7 @@ export function useLiveData(): { data: LiveData | undefined; error: boolean } {
   useEffect(() => connectLive(() => void qc.invalidateQueries({ queryKey: ["voice"] })), [qc]);
   const week = useQuery({ queryKey: ["voice", "messages", "week"], enabled: liveEnabled, refetchInterval: 20_000, queryFn: () => apiGet<{ items: ApiMessage[] }>(`${base}/messages?range=week`) });
   const day = useQuery({ queryKey: ["voice", "messages", "day"], enabled: liveEnabled, refetchInterval: 20_000, queryFn: () => apiGet<{ items: ApiMessage[] }>(`${base}/messages?range=day`) });
-  const tasks = useQuery({ queryKey: ["voice", "tasks"], enabled: liveEnabled, refetchInterval: 20_000, queryFn: () => apiGet<{ items: ApiTask[] }>(`${base}/tasks`) });
+  const tasks = useQuery({ queryKey: tasksKey, enabled: liveEnabled, refetchInterval: 20_000, queryFn: () => apiGet<{ items: ApiTask[] }>(`${base}/tasks`) });
   const error = week.isError || day.isError || tasks.isError;
   // Memoised on the fetched payloads: a new object on every render would make the screen's effect run forever.
   const data = useMemo<LiveData | undefined>(
@@ -182,6 +182,30 @@ export function useLiveMembers(): { members: LiveMember[] | undefined; unassigne
   return { members: list, unassigned: members.data?.unassigned ?? 0, inGroup: members.data?.asked_in_group ?? 0, error: members.isError };
 }
 
+export const tasksKey = ["voice", "tasks"] as const;
+
+/**
+ * The server's task list with one task action already applied, so the cached list agrees with the screen until the
+ * refetch lands. Without it, a messages refetch that finishes first rebuilds the screen from the old task list and the
+ * owner flips back to "Sem responsável" for a few seconds. Other actions leave the list as it is.
+ */
+export function applyTaskAction(items: ApiTask[], action: AgenteAction, now: Date): ApiTask[] {
+  const at = now.toISOString();
+  const patch = (id: string, fn: (t: ApiTask) => ApiTask) => items.map((t) => (t.id === id ? fn(t) : t));
+  switch (action.type) {
+    case "take":
+      return patch(action.taskId, (t) => (t.done ? t : { ...t, owner: { kind: "person", caregiver_id: CAREGIVER_ID, name: "", since: at, via: "panel" } }));
+    case "assign":
+      return patch(action.taskId, (t) => ({ ...t, owner: { kind: "person", caregiver_id: action.person, name: "", since: at, via: "assigned" } }));
+    case "askGroup":
+      return patch(action.taskId, (t) => ({ ...t, owner: { kind: "group", since: at } }));
+    case "done":
+      return patch(action.taskId, (t) => ({ ...t, done: { by: t.owner.kind === "person" ? t.owner.caregiver_id : CAREGIVER_ID, name: "", at } }));
+    default:
+      return items;
+  }
+}
+
 /**
  * Wraps the screen's dispatch: the four task actions ("Eu cuido", "Pedir para alguém", "Perguntar no grupo",
  * "Marcar como feito") and deleting a saved chat also go to the server. The screen updates at once; if the server refuses, the person is told and the refresh brings back what the server has.
@@ -195,6 +219,11 @@ export function useLiveDispatch(dispatch: (a: AgenteAction) => void, onError: (m
   return useCallback((action: AgenteAction) => {
     ref.current(action);
     if (!liveEnabled) return;
+    if (action.type === "take" || action.type === "assign" || action.type === "askGroup" || action.type === "done") {
+      // A task list fetched before this action must not overwrite it: drop the in-flight one, patch the cached one.
+      void qc.cancelQueries({ queryKey: tasksKey });
+      qc.setQueryData<{ items: ApiTask[] }>(tasksKey, (old) => (old ? { items: applyTaskAction(old.items, action, new Date()) } : old));
+    }
     const send = (path: string, body: object = {}) => apiPostCoded(`${base}/tasks/${path}`, body).catch((e: unknown) => errRef.current(failureMessage(e))).finally(() => void qc.invalidateQueries({ queryKey: ["voice"] }));
     if (action.type === "take") void send(`${action.taskId}/claim`, { caregiver_id: CAREGIVER_ID });
     else if (action.type === "assign") void send(`${action.taskId}/assign`, { caregiver_id: action.person });

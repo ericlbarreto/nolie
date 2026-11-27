@@ -56,15 +56,16 @@ describe("placeFrom", () => {
       text: "última localização do celular, há 8 min",
       link: "https://maps.google.com/?q=-8.05,-34.9",
     });
-    expect(placeFrom({ source: "phone", lat: 1, lng: 2, captured_at: "2026-11-21T17:39:50.000Z", age_s_at_open: 0 }, now)!.text).toBe("última localização do celular, agora há pouco");
-    expect(placeFrom({ source: "phone", lat: 1, lng: 2, captured_at: "2026-11-21T15:40:00.000Z", age_s_at_open: 0 }, now)!.text).toBe("última localização do celular, há 2 h");
+    expect(placeFrom({ source: "phone", lat: 1, lng: 2, captured_at: "2026-11-21T17:39:50.000Z", age_s_at_open: 0 }, now).text).toBe("última localização do celular, agora há pouco");
+    expect(placeFrom({ source: "phone", lat: 1, lng: 2, captured_at: "2026-11-21T15:40:00.000Z", age_s_at_open: 0 }, now).text).toBe("última localização do celular, há 2 h");
   });
   it("registered: the address", () => {
     expect(placeFrom({ source: "registered", address: "Rua das Flores, 120, Centro", ...base }, now)).toEqual({ text: "no endereço cadastrado: Rua das Flores, 120, Centro" });
   });
-  it("none: nothing", () => {
-    expect(placeFrom(undefined, now)).toBeNull();
-    expect(placeFrom({ source: "registered", ...base }, now)).toBeNull();
+  it("none: says so", () => {
+    expect(placeFrom(undefined, now)).toEqual({ text: "Local não informado" });
+    expect(placeFrom({ source: "registered", ...base }, now)).toEqual({ text: "Local não informado" });
+    expect(placeFrom({ source: "registered", address: "  ", ...base }, now).text).toBe("Local não informado");
   });
 });
 
@@ -98,12 +99,23 @@ describe("alertFrom", () => {
     ]);
   });
 
+  it("says what the wristband answered before any audio triage", () => {
+    const at = "2026-11-21T17:32:30.000Z";
+    const help = makeIncident({ timeline: [{ at, kind: "confirmed", actor: "device", data: { via: "triage" } }] });
+    expect(alertFrom(help, names, now).description).toBe("Seu José pediu ajuda.");
+    const silent = makeIncident({ timeline: [{ at, kind: "confirmed", actor: "device" }] });
+    expect(alertFrom(silent, names, now).description).toBe("Seu José não respondeu à pulseira.");
+    const both = makeIncident({ triage: { verdict: "ok", at }, timeline: [{ at, kind: "confirmed", actor: "device", data: { via: "triage" } }] });
+    expect(alertFrom(both, names, now).description).toBe("Seu José pediu ajuda.");
+  });
+
   it("covers SOS, no location, other verdicts and a SAMU time already past", () => {
     const sos = alertFrom(makeIncident({ type: "sos" }), names, now);
     expect(sos.title).toBe("Pedido de ajuda (SOS)");
-    expect(sos.description).toBe("Verificando com o Seu José.");
+    expect(sos.description).toBe("Seu José pediu ajuda.");
+    expect(alertFrom(makeIncident(), names, now).description).toBe("Verificando com o Seu José.");
     expect(alertFrom(makeIncident(), names, now).title).toBe("Possível queda");
-    expect(alertFrom(makeIncident(), names, now).place).toBeUndefined();
+    expect(alertFrom(makeIncident(), names, now).place).toEqual({ text: "Local não informado" });
     expect(alertFrom(makeIncident({ triage: { verdict: "needs_help", at: inc.opened_at } }), names, now).description).toBe("Seu José pediu ajuda.");
     expect(alertFrom(makeIncident({ triage: { verdict: "ok", at: inc.opened_at } }), names, now).description).toBe("Seu José disse que está bem.");
     const past = alertFrom(inc, names, new Date("2026-11-21T17:50:00.000Z"));
