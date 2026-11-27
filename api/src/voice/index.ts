@@ -13,6 +13,10 @@ import { transcriberFromConfig } from "../agent/channels/whatsapp/stt.js";
 import type { WhatsAppGateway } from "../agent/channels/whatsapp/gateway.js";
 import type { InboundMessage } from "../agent/channels/whatsapp/inbound.js";
 import { createAgentStore } from "../agent/store.js";
+import { runProactive, type EngineDeps } from "../agent/proactive/engine.js";
+import { storeFeed } from "../agent/proactive/feed.js";
+import type { PolicyConfig } from "../agent/proactive/policy.js";
+import { registerAgentRoutes } from "../agent/routes.js";
 import { registerConversationRoutes } from "./conversation-routes.js";
 import { repositoryDirectory } from "./directory.js";
 import type { Deps } from "./engine.js";
@@ -28,6 +32,8 @@ export interface VoiceHandle {
   store: Store;
   /** Hands WhatsApp messages to the agent (only when the channel is on). */
   inbound?: (messages: InboundMessage[]) => Promise<void>;
+  /** The proactive engine, for tests to run one pass (present when the agent options configure it). */
+  proactive?: { run: () => ReturnType<typeof runProactive> };
   /** Stops the embedded worker (the API calls it on close). */
   stop(): Promise<void>;
 }
@@ -48,6 +54,8 @@ export interface VoiceOptions {
   startWorker?: boolean;
   /** The WhatsApp channel of the agent: with a gateway, messages that arrive are answered. */
   whatsapp?: { gateway?: WhatsAppGateway };
+  /** The proactive agent: off unless `enabled`. `everyS` is how often the worker runs it. */
+  agent?: { proactive?: PolicyConfig & { everyS: number } };
   log?: (message: string) => void;
   /** Test doubles for the providers (speech, prices, pharmacies, planner, Google...). */
   overrides?: Partial<Pick<VoiceRoutesOptions, "notifier" | "prices" | "pharmacies" | "transcriber" | "speaker" | "extractFn" | "planner" | "google" | "googleFactory" | "googleOAuth">> & { /** The family agent's answers (conversations). Default: Claude when a key is set, else the rules. */ answerer?: Answerer; /** The model of the family agent (tools). Default: Claude when a key is set. */ complete?: Complete; /** Test double for the WhatsApp gateway. */ gateway?: WhatsAppGateway; /** Test double for the speech-to-text of a WhatsApp voice note. */ transcribe?: (audio: Buffer, mime: string) => Promise<string> };
@@ -91,10 +99,11 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
     log: o.log,
   });
   registerConversationRoutes(app, { deps, directory, demoToken: o.demoToken, agent });
+  const agentStore = await createAgentStore(o.db);
+  registerAgentRoutes(app, { store: agentStore, directory, demoToken: o.demoToken });
   let inbound: VoiceHandle["inbound"];
   const gateway = o.overrides?.gateway ?? o.whatsapp?.gateway;
   if (gateway) {
-    const agentStore = await createAgentStore(o.db);
     const transcriber = transcriberFromConfig(o.config);
     const router = createChannelRouter({
       agent, gateway, store: agentStore, directory,
@@ -111,10 +120,25 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
   }
   if (o.config.devTools) registerLab(app, { personId: o.demoPersonId ?? "person_seu_jose", webUrl: o.webOrigin });
 
+  const proactive = o.agent?.proactive;
+  let engine: EngineDeps | undefined;
+  if (proactive) {
+    const { everyS: _everyS, ...policy } = proactive;
+    engine = {
+      personIds: () => (o.demoPersonId ? [o.demoPersonId] : []),
+      data: (personId) => storeAgentData({ store, directory, personId, now: deps.now }),
+      directory, store: agentStore, feed: storeFeed(store, notify), gateway, policy, now: deps.now, log: o.log,
+    };
+  }
+  const runEngine = engine ? () => runProactive(engine) : undefined;
+
   let worker: WorkerHandle | undefined;
-  if (o.startWorker && o.config.workerMode === "embedded") worker = await startWorker(deps, { log: o.log });
+  if (o.startWorker && o.config.workerMode === "embedded") {
+    const extra = proactive?.enabled && runEngine ? [{ name: "agente-proativo", everyMs: proactive.everyS * 1000, run: runEngine }] : undefined;
+    worker = await startWorker(deps, { log: o.log, ...(extra ? { extra } : {}) });
+  }
   return {
-    deps, store, inbound,
+    deps, store, inbound, ...(runEngine ? { proactive: { run: runEngine } } : {}),
     async stop() {
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();

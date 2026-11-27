@@ -63,11 +63,12 @@ const app = await buildApp({
   notifier,
   internalToken: config.INTERNAL_TOKEN,
   voice: voiceDb
-    ? { config: config.voice, db: voiceDb, demoPersonId: DEMO_PERSON_ID, startWorker: true, log: (m) => console.log(m) }
+    ? { config: config.voice, db: voiceDb, demoPersonId: DEMO_PERSON_ID, startWorker: true, agent: { proactive: { enabled: config.AGENT_PROACTIVE === "1", quietStartHour: config.AGENT_QUIET_START, quietEndHour: config.AGENT_QUIET_END, maxPerDay: config.AGENT_MAX_NUDGES_PER_DAY, everyS: config.AGENT_PROACTIVE_EVERY_S } }, log: (m) => console.log(m) }
     : undefined,
 });
 app.log.info(`storage: ${kind}`);
 app.log.info(voiceDb ? "active listening: on (needs the keys of the speech and language providers; see docs/27)" : "active listening: off (set MONGODB_URI to turn it on)");
+app.log.info(voiceDb && config.AGENT_PROACTIVE === "1" ? "agent proactive: on" : "agent proactive: off");
 if (whatsappGateway) app.log.info(`agent whatsapp: on (${whatsappAllowed} allowed numbers)`);
 else if (whatsappWarning) app.log.warn(whatsappWarning);
 for (const note of whatsappNotes) app.log.warn(note);

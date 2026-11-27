@@ -13,7 +13,7 @@ export interface WorkerHandle {
  * Pode rodar embutido na API (padrao) ou como processo proprio (`npm run worker`, WORKER=external na API).
  * Seguro com varios processos ao mesmo tempo: todo estado disputado e reivindicado de forma atomica no Mongo.
  */
-export async function startWorker(deps: Deps, o: { everyMs?: number; remindersEveryMs?: number; analysisEveryMs?: number; policiesEveryMs?: number; log?: (m: string) => void } = {}): Promise<WorkerHandle> {
+export async function startWorker(deps: Deps, o: { everyMs?: number; remindersEveryMs?: number; analysisEveryMs?: number; policiesEveryMs?: number; /** More periodic jobs (the proactive agent). */ extra?: { name: string; everyMs: number; run: () => Promise<unknown> }[]; log?: (m: string) => void } = {}): Promise<WorkerHandle> {
   const log = o.log ?? (() => {});
   const inflight = new Set<Promise<unknown>>();
   const track = (p: Promise<unknown>, what: string) => {
@@ -29,12 +29,14 @@ export async function startWorker(deps: Deps, o: { everyMs?: number; remindersEv
   }, o.everyMs ?? 1000);
   const reminders = setInterval(() => track(runDueReminders(deps), "lembretes"), o.remindersEveryMs ?? 5000); // precisao de segundos nao importa
   const slow = setInterval(() => track(runPolicies(deps), "politicas"), o.policiesEveryMs ?? 30_000);
+  const extras = (o.extra ?? []).map((x) => setInterval(() => track(x.run(), x.name), x.everyMs));
   return {
     async stop() {
       clearInterval(fast);
       clearInterval(analysis);
       clearInterval(reminders);
       clearInterval(slow);
+      extras.forEach(clearInterval);
       await Promise.allSettled([...inflight]);
     },
   };

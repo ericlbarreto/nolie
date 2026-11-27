@@ -40,6 +40,12 @@ const envSchema = z.object({
   /** The family agent on WhatsApp ("1" turns it on) and the numbers it may write to (comma list, E.164). */
   AGENT_WHATSAPP: z.enum(["0", "1"]).default("0"),
   AGENT_WHATSAPP_ALLOW_TO: z.string().default(""),
+  /** The proactive agent ("1" turns it on): quiet hours (São Paulo, hour of the day), the daily cap per caregiver and how often it looks. */
+  AGENT_PROACTIVE: z.enum(["0", "1"]).default("0"),
+  AGENT_QUIET_START: z.coerce.number().int().min(0).max(23).default(22),
+  AGENT_QUIET_END: z.coerce.number().int().min(0).max(23).default(7),
+  AGENT_MAX_NUDGES_PER_DAY: z.coerce.number().int().min(1).default(3),
+  AGENT_PROACTIVE_EVERY_S: z.coerce.number().int().min(1).default(60),
   WHATSAPP_TEMPLATE_FALL: z.string().default("queda_detectada"),
   WHATSAPP_TEMPLATE_SYMPTOM: z.string().default("sintoma_detectado"),
   WHATSAPP_TEMPLATE_WEEKLY: z.string().default("resumo_semanal"),

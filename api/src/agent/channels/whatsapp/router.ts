@@ -95,6 +95,7 @@ export function createChannelRouter(o: RouterOptions): { handle(messages: Inboun
         log(`whatsapp-router: no WhatsApp consent (${maskPhone(toE164(m.from))})`);
         return;
       }
+      await o.store.touchWindow(who.caregiver.id, o.now());
       await one(m, who);
     } catch (e) {
       try {
