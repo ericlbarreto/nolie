@@ -60,7 +60,7 @@ export function toMessages(history: ConversationMessage[], text: string): Msg[] 
     if (last && last.role === role) last.content = `${last.content as string}\n\n${content}`;
     else out.push({ role, content });
   }
-  while (out[0]?.role === "assistant") out.shift();
+  if (out[0]?.role === "assistant") out[0] = { role: "user", content: `[Mensagem que você enviou ao familiar]\n${out[0].content as string}` };
   const last = out.at(-1);
   if (last?.role === "user") last.content = `${last.content as string}\n\n${text}`;
   else out.push({ role: "user", content: text });

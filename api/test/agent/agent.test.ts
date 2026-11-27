@@ -85,4 +85,8 @@ describe("toMessages", () => {
   it("joins a pending user message with the new text", () => {
     expect(toMessages([m("user", "a", 1)], "b")).toEqual([{ role: "user", content: "a\n\nb" }]);
   });
+  it("keeps a leading agent message as context for the model", () => {
+    const out = toMessages([m("agent", "Seu José falou de dor 3 vezes.", 1)], "Mostra um gráfico");
+    expect(out).toEqual([{ role: "user", content: "[Mensagem que você enviou ao familiar]\nSeu José falou de dor 3 vezes.\n\nMostra um gráfico" }]);
+  });
 });
