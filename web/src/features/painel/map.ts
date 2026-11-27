@@ -2,6 +2,8 @@ import type { DayTimeline, IncidentView, Overview } from "@nolie/shared";
 import type { ApiInsights } from "../agente/live";
 import { hhmm } from "../alerta/data";
 import type { ActiveAlert, AgentSummary, AllClearSummary, DayEvent, EscalationStep, Greeting, WeeklyInsights } from "./data";
+import type { TimelineItem } from "./home-layout";
+import type { WeekNumber } from "./week-numbers";
 
 
 const FINAL: ReadonlyArray<IncidentView["status"]> = ["resolved", "cancelled", "dismissed"];
@@ -20,7 +22,7 @@ export function applyIncidentUpdate(overview: Overview, incident: IncidentView):
 /* ---------------------------------------------- voice shapes (the parts the Painel reads) */
 
 /** `GET /messages`: the fields the Painel uses (the full shape lives in features/agente/live.ts). */
-export interface ApiMessage { id: string; at: string; quote: string; category: string; urgent?: boolean }
+export interface ApiMessage { id: string; at: string; quote: string; category: string; urgent?: boolean; status?: string }
 /** `GET /tasks`: the fields the Painel uses. */
 export interface ApiTask {
   id: string;
@@ -248,4 +250,62 @@ export function actionError(status: number): string {
 /** Copy for the timeline area when the day could not be loaded; `null` when there is nothing to say. */
 export function timelineErrorCopy(isError: boolean): string | null {
   return isError ? "Não deu para carregar o dia." : null;
+}
+
+/* ------------------------------------------------------------------ Home v2 */
+
+const clip = (text: string, max = 34) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+
+/** The day's badges: incidents (alerts) and recados, each with where it leads. */
+export function timelineItemsFrom(timeline: DayTimeline | undefined, messages: ApiMessage[] | undefined): TimelineItem[] {
+  const items: TimelineItem[] = [];
+  for (const it of timeline?.items ?? []) {
+    items.push({
+      id: `inc-${it.incident_id}-${it.at}`,
+      at: it.at,
+      kind: "alerta",
+      time: hhmm(it.at),
+      text: clip(it.title, 40),
+      open: !isFinal(it.status),
+      href: `/alerta/${it.incident_id}`,
+    });
+  }
+  for (const m of messages ?? []) {
+    items.push({ id: `msg-${m.id}`, at: m.at, kind: "recado", time: hhmm(m.at), text: clip(`"${m.quote}"`), href: `/agente/recados/${m.id}` });
+  }
+  return items;
+}
+
+const byCount = (rec: Record<string, number>) => Object.entries(rec).sort((a, b) => b[1] - a[1]);
+const painText = (part: string) => (part === "local não dito" ? "dor" : `dor (${part})`);
+
+/** "Esta semana": each count with what is behind it (which symptoms, which alerts, which recados), no verdicts. */
+export function weekNumbersFrom(o: Overview, insights: ApiInsights | undefined, week: ApiMessage[] | undefined): WeekNumber[] {
+  const byType = insights?.counts.by_type ?? {};
+  const symptoms = [
+    ...byCount(insights?.counts.symptoms ?? {}).map(([k, n]) => ({ id: `s-${k}`, text: k, count: n })),
+    ...byCount(insights?.counts.pain_by_body_part ?? {}).map(([k, n]) => ({ id: `p-${k}`, text: painText(k), count: n })),
+  ].sort((a, b) => b.count - a.count);
+  const w = o.last_7_days;
+  const alerts = [
+    w.total > w.falls ? { id: "total", text: `${w.total} alertas no total` } : null,
+    w.false_alarms ? { id: "falso", text: `${w.false_alarms} ${w.false_alarms === 1 ? "foi falso alarme" : "foram falso alarme"}` } : null,
+    w.sos ? { id: "sos", text: `${w.sos} ${w.sos === 1 ? "pedido de ajuda" : "pedidos de ajuda"}` } : null,
+  ].filter((d): d is NonNullable<typeof d> => d !== null);
+  const highlights = (insights?.highlights ?? []).map((h, i) => ({ id: `h-${i}`, text: h.kind === "pain" ? painText(h.label) : h.label, count: h.count }));
+  const waiting = (week ?? []).filter((m) => m.status === "waiting").sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return [
+    { id: "sintomas", value: (byType.symptom ?? 0) + (byType.pain ?? 0), label: "sintomas relatados", tone: "ink", cta: "Ver mais", to: "/agente", details: symptoms },
+    { id: "quedas", value: w.falls, label: w.falls === 1 ? "alerta de queda" : "alertas de queda", tone: w.falls ? "urgent" : "ink", cta: "Ver mais", to: "/agente", details: alerts },
+    { id: "insights", value: highlights.length, label: "insights do agente", tone: "ink", cta: "Ver mais", to: "/agente", details: highlights },
+    {
+      id: "conferir",
+      value: waiting.length,
+      label: "ações esperando alguém confirmar",
+      tone: waiting.length ? "pending" : "ink",
+      cta: "Confirmar",
+      to: "/agente/recados",
+      details: waiting.map((m) => ({ id: m.id, text: clip(`"${m.quote}"`, 30), to: `/agente/recados/${m.id}` })),
+    },
+  ];
 }

@@ -1,32 +1,29 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Stagger, StaggerItem, easeOutSoft } from "../components/motion";
 import { demoActions, useDemo } from "../lib/demo-store";
 import { ApiError, API_URL, apiPost, CAREGIVER_ID } from "../lib/api";
-import { AgentCard } from "../features/painel/agent-card";
-import { AlertCard } from "../features/painel/alert-card";
-import { AllClearCard } from "../features/painel/all-clear-card";
+import { AlertStrip, CalmStrip } from "../features/painel/alert-strip";
+import { AgentFab } from "../features/painel/agent-fab";
+import { CalendarPopover } from "../features/painel/calendar-popover";
 import { DayTimeline } from "../features/painel/day-timeline";
-import { InsightsCard } from "../features/painel/insights-card";
-import { AutoHeight } from "../features/painel/motion-utils";
+import { HomeTimeline } from "../features/painel/home-timeline";
+import { dayLabel, shiftDate, spDate, type TimelineItem } from "../features/painel/home-layout";
+import { WeekNumbers, type WeekNumber } from "../features/painel/week-numbers";
 import {
   activeAlert,
-  agentSummary,
   allClear,
   dayEvents,
   greeting,
-  weeklyInsights,
   type ActiveAlert,
-  type AgentSummary,
   type AllClearSummary,
   type DayEvent,
   type Greeting,
-  type WeeklyInsights,
 } from "../features/painel/data";
-import { useOverview, usePainelLive, useTimeline, useVoiceDay } from "../features/painel/live";
-import { actionError, agentSummaryFrom, alertFrom, allClearFrom, dayEventsFrom, greetingFrom, timelineErrorCopy, weeklyInsightsFrom } from "../features/painel/map";
+import { useDayMessages, useOverview, usePainelLive, useTimeline, useVoiceDay, useWeekMessages } from "../features/painel/live";
+import { actionError, alertFrom, allClearFrom, greetingFrom, timelineErrorCopy, timelineItemsFrom, weekNumbersFrom } from "../features/painel/map";
 
 /** `?estado=alerta` / `?estado=tudo-bem` force a state (for screenshots). */
 function useAlertActive() {
@@ -43,93 +40,171 @@ function useAlertActive() {
   return { active, startedAt, clearForced };
 }
 
+/** The day shown, kept in `?dia=YYYY-MM-DD` so a reload or a shared link opens the same day. */
+function useSelectedDay(today: string) {
+  const [params, setParams] = useSearchParams();
+  const raw = params.get("dia");
+  const selected = raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) && raw <= today ? raw : today;
+  const select = (date: string) => {
+    const next = new URLSearchParams(params);
+    if (date === today) next.delete("dia");
+    else next.set("dia", date);
+    setParams(next, { replace: true });
+  };
+  return [selected, select] as const;
+}
+
+/** Phones keep the vertical list: the same badges, newest first. */
+const listEvents = (items: TimelineItem[]): DayEvent[] =>
+  [...items]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .map((i) => ({ id: i.id, time: i.time, text: i.kind === "recado" ? `Recado: ${i.text}` : i.text, tone: i.kind === "alerta" ? (i.open ? "urgent" : "muted") : "default" }));
+
 interface PainelViewProps {
   greeting: Greeting;
   active: boolean;
   alert: ActiveAlert;
   startedAt: string;
   allClear: AllClearSummary;
-  events: DayEvent[];
-  /** False while the timeline loads, so "Nada registrado hoje." never flashes. */
+  items: TimelineItem[];
+  today: string;
+  selected: string;
+  onSelectDay: (date: string) => void;
+  /** Days with something recorded: the calendar's dots. */
+  marked: ReadonlySet<string>;
+  numbers: WeekNumber[];
+  /** False while the day loads, so "Nada registrado" never flashes. */
   timelineReady?: boolean;
   timelineError?: boolean;
-  /** `null` hides the card (the voice side is off or has nothing yet). */
-  agent: AgentSummary | null;
-  insights: WeeklyInsights | null;
   onFalseAlarm: () => void;
   /** Shown when "Falso alarme" fails. */
   actionError?: string | null;
 }
 
-function PainelView({ greeting, active, alert: activeAlertData, startedAt, allClear, events, timelineReady = true, timelineError = false, agent, insights, onFalseAlarm, actionError: failure }: PainelViewProps) {
-  const reduce = useReducedMotion();
+function Arrow({ dir }: { dir: "left" | "right" }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
+      <path d={dir === "left" ? "M12 5l-5 5 5 5" : "M8 5l5 5-5 5"} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
+function PainelView(p: PainelViewProps) {
+  const reduce = useReducedMotion();
+  const isToday = p.selected === p.today;
   const swap = {
     initial: reduce ? { opacity: 0 } : { opacity: 0, y: 8 },
     animate: { opacity: 1, y: 0 },
     exit: { opacity: 0 },
     transition: { duration: reduce ? 0 : 0.4, ease: easeOutSoft },
   };
+  const errorCopy = timelineErrorCopy(!!p.timelineError);
 
   return (
-    <Stagger gap={0.08} className="flex flex-col">
-      <StaggerItem className="flex flex-col gap-[6px] px-5 pt-6 pb-5 md:flex-row md:items-baseline md:justify-between md:gap-6 md:px-16 md:pt-8 md:pb-6">
-        <h1 className="text-xl leading-[115%] font-semibold tracking-[-0.02em] text-ink md:text-2xl md:leading-[38px] md:tracking-[-0.025em]">
-          {greeting.title}
-        </h1>
-        <p className="text-[14px] leading-5 text-ink-muted md:text-sm">
-          <span className="md:hidden">{greeting.metaShort}</span>
-          <span className="hidden md:inline">{greeting.meta}</span>
-        </p>
-      </StaggerItem>
-
-      <StaggerItem className="mx-4 md:mx-16">
-        {failure && (
-          <p role="alert" className="pb-2 text-sm leading-[18px] text-urgent">
-            {failure}
+    <>
+      <Stagger gap={0.08} className="flex flex-col pb-10">
+        <StaggerItem className="flex flex-col gap-[6px] px-5 pt-6 pb-5 md:flex-row md:items-baseline md:justify-between md:gap-6 md:px-16 md:pt-8 md:pb-6">
+          <h1 className="text-xl leading-[115%] font-semibold tracking-[-0.02em] text-ink md:text-2xl md:leading-[38px] md:tracking-[-0.025em]">{p.greeting.title}</h1>
+          <p className="text-[14px] leading-5 text-ink-muted md:text-sm">
+            <span className="md:hidden">{p.greeting.metaShort}</span>
+            <span className="hidden md:inline">{p.greeting.meta}</span>
           </p>
-        )}
-        <AutoHeight>
+        </StaggerItem>
+
+        <StaggerItem className="mx-4 md:mx-16">
+          {p.actionError && (
+            <p role="alert" className="pb-2 text-sm leading-[18px] text-urgent">
+              {p.actionError}
+            </p>
+          )}
           <AnimatePresence mode="popLayout" initial={false}>
-            {active ? (
+            {p.active ? (
               <motion.div key="alerta" {...swap}>
-                <AlertCard alert={activeAlertData} startedAt={startedAt} onFalseAlarm={onFalseAlarm} />
+                <AlertStrip alert={p.alert} startedAt={p.startedAt} onFalseAlarm={p.onFalseAlarm} />
               </motion.div>
             ) : (
               <motion.div key="tudo-bem" {...swap}>
-                <AllClearCard data={allClear} />
+                <CalmStrip data={p.allClear} />
               </motion.div>
             )}
           </AnimatePresence>
-        </AutoHeight>
-      </StaggerItem>
-
-      <div className="flex flex-col pb-6 md:flex-row md:flex-wrap md:items-start md:gap-10 md:px-16 md:pt-10 md:pb-12 xl:flex-nowrap">
-        <StaggerItem className="px-5 pt-8 pb-2 md:basis-full md:p-0 xl:min-w-[260px] xl:grow-[1.2] xl:basis-0">
-          {timelineReady && <DayTimeline events={events} alertActive={active} />}
-          {timelineErrorCopy(timelineError) && <p className="text-sm text-muted-foreground">{timelineErrorCopy(timelineError)}</p>}
         </StaggerItem>
-        {agent && (
-          <StaggerItem className="mx-4 mt-4 md:m-0 md:grow md:basis-0">
-            <AgentCard data={agent} />
-          </StaggerItem>
-        )}
-        {insights && (
-          <StaggerItem className="mx-4 mt-4 md:m-0 md:grow md:basis-0">
-            <InsightsCard data={insights} />
-          </StaggerItem>
-        )}
-      </div>
-    </Stagger>
+
+        <StaggerItem className="flex flex-col gap-5 px-5 pt-10 md:gap-7 md:px-16 md:pt-12">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-[20px] leading-[26px] font-semibold text-ink md:text-lg md:leading-7 md:tracking-[-0.015em]">O dia do Seu José</h2>
+            <div className="flex items-center gap-2 md:gap-4">
+              <div className="flex items-center gap-1">
+                <button type="button" aria-label="Dia anterior" onClick={() => p.onSelectDay(shiftDate(p.selected, -1))} className="cursor-pointer rounded-full p-1.5 text-ink-muted transition-colors hover:bg-paper hover:text-ink">
+                  <Arrow dir="left" />
+                </button>
+                <span className="min-w-[104px] text-center text-sm leading-5 font-medium text-ink">{dayLabel(p.selected, p.today)}</span>
+                <button
+                  type="button"
+                  aria-label="Próximo dia"
+                  disabled={isToday}
+                  onClick={() => p.onSelectDay(shiftDate(p.selected, 1))}
+                  className="cursor-pointer rounded-full p-1.5 text-ink-muted transition-colors hover:bg-paper hover:text-ink disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent"
+                >
+                  <Arrow dir="right" />
+                </button>
+              </div>
+              {!isToday && (
+                <button type="button" onClick={() => p.onSelectDay(p.today)} className="hidden cursor-pointer text-sm leading-5 font-medium text-primary-strong hover:underline md:block">
+                  Voltar para hoje
+                </button>
+              )}
+              <CalendarPopover selected={p.selected} today={p.today} marked={p.marked} onSelect={p.onSelectDay} />
+            </div>
+          </div>
+          {errorCopy && <p className="text-sm text-ink-muted">{errorCopy}</p>}
+          {p.timelineReady && !errorCopy && (
+            <>
+              {p.items.length === 0 && <p className="text-sm leading-[22px] text-ink-muted">{isToday ? "Nada registrado hoje ainda." : "Nada registrado neste dia."}</p>}
+              <div className="hidden md:block">
+                <HomeTimeline key={p.selected} items={p.items} nowIso={isToday ? new Date().toISOString() : null} />
+              </div>
+              <div className="md:hidden">
+                <DayTimeline events={listEvents(p.items)} alertActive hideTitle />
+              </div>
+            </>
+          )}
+        </StaggerItem>
+
+        <StaggerItem className="px-5 pt-12 md:px-16 md:pt-14">
+          <WeekNumbers items={p.numbers} range="últimos 7 dias" />
+        </StaggerItem>
+      </Stagger>
+      <AgentFab />
+    </>
   );
 }
 
+/** Demo mode (no API): today's fixture events on today's date. */
+function demoItems(today: string): TimelineItem[] {
+  return dayEvents.map((e) => {
+    const [h, m] = e.time.split("h").map(Number);
+    const at = new Date(`${today}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00-03:00`).toISOString();
+    const recado = e.text.startsWith("Recado: ");
+    return { id: e.id, at, kind: recado ? "recado" : "alerta", time: e.time, text: recado ? e.text.slice(8) : e.text, open: e.alertOnly } as TimelineItem;
+  }).filter((i) => i.kind === "recado" || i.open);
+}
+const DEMO_NUMBERS: WeekNumber[] = [
+  { id: "sintomas", value: 3, label: "sintomas relatados", tone: "ink", cta: "Ver mais", to: "/agente", details: [{ id: "a", text: "tontura", count: 3 }] },
+  { id: "quedas", value: 1, label: "alerta de queda", tone: "urgent", cta: "Ver mais", to: "/agente", details: [] },
+  { id: "insights", value: 2, label: "insights do agente", tone: "ink", cta: "Ver mais", to: "/agente", details: [{ id: "a", text: "tontura", count: 3 }, { id: "b", text: "remédio acabando", count: 1 }] },
+  { id: "conferir", value: 2, label: "ações esperando alguém confirmar", tone: "pending", cta: "Confirmar", to: "/agente/recados", details: [{ id: "a", text: '"Remédio da pressão acabando"' }, { id: "b", text: '"Consulta na quinta"' }] },
+];
+
 function DemoPainel() {
   const { active, startedAt, clearForced } = useAlertActive();
+  const today = spDate(new Date());
+  const [selected, select] = useSelectedDay(today);
   const onFalseAlarm = () => {
     clearForced();
     demoActions.falseAlarm();
   };
+  const items = selected === today ? demoItems(today).filter((i) => i.kind === "recado" || active) : [];
   return (
     <PainelView
       greeting={greeting}
@@ -137,9 +212,12 @@ function DemoPainel() {
       alert={activeAlert}
       startedAt={startedAt}
       allClear={allClear}
-      events={dayEvents}
-      agent={agentSummary}
-      insights={weeklyInsights}
+      items={items}
+      today={today}
+      selected={selected}
+      onSelectDay={select}
+      marked={new Set([today])}
+      numbers={DEMO_NUMBERS}
       onFalseAlarm={onFalseAlarm}
     />
   );
@@ -151,11 +229,24 @@ function LivePainel() {
   const qc = useQueryClient();
   const [params] = useSearchParams();
   const forced = params.get("estado");
+  const now = new Date();
+  const today = spDate(now);
+  const [selected, select] = useSelectedDay(today);
   const overview = useOverview();
-  const timeline = useTimeline();
+  const timeline = useTimeline(selected === today ? undefined : selected);
   const voice = useVoiceDay();
+  const dayMessages = useDayMessages(selected, today);
+  const week = useWeekMessages();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+
+  const marked = useMemo(() => {
+    const days = new Set<string>();
+    for (const m of week.data?.items ?? []) days.add(spDate(new Date(m.at)));
+    for (const [day, counts] of Object.entries(voice?.insights.counts.by_day ?? {})) if (Object.values(counts).some((n) => n > 0)) days.add(day);
+    if (timeline.data?.items.length) days.add(timeline.data.date);
+    return days;
+  }, [week.data, voice?.insights, timeline.data]);
 
   if (overview.isError && !overview.data) {
     return <p className="px-5 py-10 text-base text-ink md:px-16">Não deu para carregar o painel. Tente de novo em instantes.</p>;
@@ -163,10 +254,11 @@ function LivePainel() {
   if (!overview.data) return <p className="px-5 py-10 text-base text-ink-muted md:px-16">Carregando o painel…</p>;
 
   const o = overview.data;
-  const now = new Date();
   const incident = o.active_incident;
   const names = Object.fromEntries(o.members.map((m) => [m.caregiver_id, m.name]));
   const active = forced === "alerta" ? true : forced === "tudo-bem" ? false : !!incident;
+  // A voice side that is off answers `null`: the day still shows its alerts.
+  const messagesReady = dayMessages.data !== undefined || dayMessages.isError;
 
   const onFalseAlarm = async () => {
     if (!incident || busy) return;
@@ -189,12 +281,15 @@ function LivePainel() {
       active={active}
       alert={incident ? alertFrom(incident, names, now) : activeAlert}
       startedAt={incident?.opened_at ?? now.toISOString()}
-      allClear={allClearFrom(voice?.messages, voice?.tasks, now, timeline.data ? timeline.data.items.length : timeline.isError ? "error" : null)}
-      events={timeline.data ? dayEventsFrom(timeline.data, voice?.messages) : []}
-      timelineReady={!!timeline.data}
+      allClear={allClearFrom(voice?.messages, voice?.tasks, now, timeline.data && selected === today ? timeline.data.items.length : timeline.isError ? "error" : null)}
+      items={timelineItemsFrom(timeline.data, dayMessages.data?.items)}
+      today={today}
+      selected={selected}
+      onSelectDay={select}
+      marked={marked}
+      numbers={weekNumbersFrom(o, voice?.insights, week.data?.items)}
+      timelineReady={!!timeline.data && messagesReady}
       timelineError={timeline.isError && !timeline.data}
-      agent={voice ? agentSummaryFrom(voice.messages, voice.tasks) : null}
-      insights={voice ? weeklyInsightsFrom(voice.insights, voice.tasks) : null}
       onFalseAlarm={() => void onFalseAlarm()}
       actionError={failure}
     />

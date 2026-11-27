@@ -126,7 +126,7 @@ function StepDot({ state, size }: { state: EscalationStep["state"]; size: "sm" |
 }
 
 /** Escalation steps: horizontal on desktop, vertical on phones. Fills in step by step. */
-function EscalationTimeline({ steps }: { steps: EscalationStep[] }) {
+export function EscalationTimeline({ steps }: { steps: EscalationStep[] }) {
   const v = useStepVariants();
   return (
     <>

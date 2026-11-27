@@ -99,3 +99,12 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Agent button at rest: the star blinks once every 6 s to say it is there. */
+@keyframes nolie-twinkle {
+  0%, 90%, 100% { opacity: 1; }
+  94% { opacity: 0.35; }
+}
+.agent-star {
+  animation: nolie-twinkle 6s ease-in-out infinite;
+}

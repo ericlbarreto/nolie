@@ -18,7 +18,7 @@ const textTone: Record<DayEvent["tone"], string> = {
 const PAGE = 6;
 
 /** "O dia do Seu José": today's events, newest first. */
-export function DayTimeline({ events, alertActive }: { events: DayEvent[]; alertActive: boolean }) {
+export function DayTimeline({ events, alertActive, hideTitle = false }: { events: DayEvent[]; alertActive: boolean; hideTitle?: boolean }) {
   const reduce = useReducedMotion();
   const all = events.filter((e) => alertActive || !e.alertOnly);
   const [shown, setShown] = useState(PAGE);
@@ -27,7 +27,7 @@ export function DayTimeline({ events, alertActive }: { events: DayEvent[]; alert
 
   return (
     <section aria-labelledby="dia-titulo" className="flex flex-col">
-      <div className="pb-3">
+      <div className={hideTitle ? "sr-only" : "pb-3"}>
         <h2
           id="dia-titulo"
           className="text-[20px] leading-[26px] font-semibold text-ink md:text-lg md:leading-7 md:tracking-[-0.015em]"
