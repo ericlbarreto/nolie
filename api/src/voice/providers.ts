@@ -45,7 +45,7 @@ export function deepgramTranscriber(o: { apiKey: string; model?: string; fetchIm
       const call = async (withTerms: boolean) => {
         // sem smart_format: ele troca "quinta" por "5º" e "tres" por "3"; queremos as palavras como foram ditas
         const q = new URLSearchParams({ model, language: "pt-BR", punctuate: "true" });
-        if (withTerms) for (const h of hints.slice(0, 20)) q.append("keyterm", h);
+        if (withTerms) for (const h of hints.slice(0, 30)) q.append("keyterm", h);
         return f(`https://api.deepgram.com/v1/listen?${q.toString()}`, {
           method: "POST",
           headers: { authorization: `Token ${o.apiKey}`, "content-type": mime ?? "audio/wav" },

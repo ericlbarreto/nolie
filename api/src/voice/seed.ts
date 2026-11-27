@@ -13,8 +13,10 @@ export async function seedVoiceDemo(store: Store, personId: string, opts: { addr
   }
   const elder = await store.getElder(personId);
   // The person's address comes from the incident seed (the same demo address); only the city is the module's own.
-  // A real address (not the demo one) is never touched.
+  // A real address (not the demo one) is never touched; it still needs a city to look for pharmacies.
   if (opts.address !== false && elder && !elder.city && (!elder.address || elder.address === DEMO_ADDRESS.address)) {
     await store.updateElder(personId, { address: DEMO_ADDRESS.address, city: DEMO_ADDRESS.city });
+  } else if (elder?.address && !elder.city) {
+    await store.updateElder(personId, { city: DEMO_ADDRESS.city });
   }
 }

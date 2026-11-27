@@ -30,6 +30,10 @@ const envSchema = z.object({
   TWILIO_ALLOW_UNSIGNED: z.enum(["0", "1"]).default("0"),
   /** WhatsApp sender in Twilio (the sandbox number, for a demo). With the Twilio settings above, the alert goes by WhatsApp. */
   TWILIO_WHATSAPP_FROM: emptyAsUnset(z.string().min(1).optional()),
+  /** Numbers (international, comma separated) that the active listening messages may really be sent to by WhatsApp. Empty = they stay simulated. */
+  VOICE_WHATSAPP_ALLOW: emptyAsUnset(z.string().min(1).optional()),
+  /** Text put before every active listening WhatsApp message (for example "[TESTE]"). */
+  VOICE_WHATSAPP_PREFIX: emptyAsUnset(z.string().max(20).optional()),
   /** WhatsApp Cloud API. Token and phone number id, or the message stays simulated. */
   WHATSAPP_ACCESS_TOKEN: emptyAsUnset(z.string().min(1).optional()),
   WHATSAPP_PHONE_NUMBER_ID: emptyAsUnset(z.string().min(1).optional()),

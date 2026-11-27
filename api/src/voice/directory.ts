@@ -21,6 +21,12 @@ export function repositoryDirectory(repo: Repository): PeopleDirectory {
       if (patch.label !== undefined) await repo.upsertMembership({ ...m, label: patch.label });
       return true;
     },
+    async updateHomeAddress(personId, address) {
+      const p = await repo.getPerson(personId);
+      if (!p) return false;
+      await repo.upsertPerson({ ...p, address });
+      return true;
+    },
     async person(personId) {
       const p = await repo.getPerson(personId);
       return p ? { id: p.person_id, name: p.display_name, age: p.age ?? null, address: p.address ?? null } : undefined;

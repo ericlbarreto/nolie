@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nolie · o que a pulseira ouviu</title>
+<style>
+  body{font:16px/1.4 system-ui,sans-serif;margin:0;background:#f6f7f9;color:#1c2330}
+  main{max-width:820px;margin:24px auto;padding:0 16px}
+  h1{font-size:20px;margin:0 0 4px} .sub{color:#5b6577;font-size:14px;margin-bottom:16px}
+  .bar{display:flex;gap:12px;align-items:center;margin-bottom:12px;font-size:14px;color:#5b6577}
+  .dot{width:10px;height:10px;border-radius:50%;background:#bbb} .dot.on{background:#2fa84f}
+  .card{background:#fff;border:1px solid #e1e5ec;border-radius:10px;padding:12px 14px;margin-bottom:10px}
+  .card.new{border-color:#2f6fed;box-shadow:0 0 0 2px #2f6fed22}
+  .t{font-size:20px;font-weight:600;margin:2px 0 6px} .t.empty{color:#a33;font-weight:500}
+  .m{font-size:13px;color:#5b6577;display:flex;flex-wrap:wrap;gap:6px 14px}
+  .ack{margin-top:6px;font-size:14px} .tag{background:#eef1f7;border-radius:6px;padding:1px 7px}
+  .err{color:#a33}
+</style></head>
+<body><main>
+<h1>O que a pulseira ouviu</h1>
+<div class="sub">Cada frase como o servidor a transcreveu, mesmo as que não viraram recado. Atualiza sozinho.</div>
+<div class="bar"><span class="dot" id="dot"></span><span id="st">conectando…</span><label><input type="checkbox" id="onlyBand"> só da pulseira</label></div>
+<div id="list"></div>
+</main>
+<script>
+const seen = new Set(); let first = true;
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const STATUS = { pending: 'na fila', running: 'analisando…', done: 'analisada', failed: 'falhou' };
+async function tick() {
+  try {
+    const r = await fetch('/v1/elders/elder_jose/utterances?limit=40'); if (!r.ok) throw new Error(r.status);
+    let rows = await r.json();
+    if (document.getElementById('onlyBand').checked) rows = rows.filter(u => u.source === 'band');
+    const list = document.getElementById('list'); list.replaceChildren();
+    for (const u of rows) {
+      const c = el('div', 'card' + (!first && !seen.has(u.id) ? ' new' : ''));
+      const txt = (u.transcript || '').trim();
+      c.append(el('div', 't' + (txt ? '' : ' empty'), txt || '(nada reconhecido)'));
+      const m = el('div', 'm');
+      m.append(el('span', null, new Date(u.at).toLocaleTimeString('pt-BR')), el('span', 'tag', u.source + ' · ' + u.trigger), el('span', null, STATUS[u.status] || u.status), el('span', null, u.events + (u.events === 1 ? ' recado' : ' recados')));
+      c.append(m);
+      if (u.ack) c.append(el('div', 'ack', 'Resposta na pulseira: ' + u.ack.title + (u.ack.subtitle ? ' — ' + u.ack.subtitle : '')));
+      if (u.error) c.append(el('div', 'ack err', u.error));
+      list.append(c); seen.add(u.id);
+    }
+    if (!rows.length) list.append(el('div', 'sub', 'Nada ainda. Clique B na pulseira e fale.'));
+    first = false;
+    document.getElementById('dot').className = 'dot on'; document.getElementById('st').textContent = 'ao vivo · ' + new Date().toLocaleTimeString('pt-BR');
+  } catch (e) { document.getElementById('dot').className = 'dot'; document.getElementById('st').textContent = 'sem conexão com a API'; }
+}
+tick(); setInterval(tick, 1500);
+</script></body></html>

@@ -371,3 +371,87 @@ suite("seed da voz: endereço de demonstração", () => {
     expect(await store.getElder(PERSON)).toMatchObject({ address: "Rua Real, 1", city: "Recife" });
   });
 });
+
+suite("a tela confirma ou rejeita o que o agente entendeu", () => {
+  const waiting = async (get: (u: string) => Promise<any>) => (await get(`/api/persons/${PERSON}/messages`)).items.find((m: any) => m.status === "waiting");
+
+  it("remedio sem nome: a tela exige o nome; com ele libera e o recado deixa de esperar", async () => {
+    const { app, say, get } = await boot();
+    await say("Faltou o remédio.");
+    const w = await waiting(get);
+    expect(w).toBeTruthy();
+    const url = `/api/persons/${PERSON}/messages/${w.id}/confirm`;
+    expect((await app.inject({ method: "POST", url, payload: { caregiver_id: DEMO_CAREGIVERS.maria } })).statusCode).toBe(400); // sem nome nao libera
+    const ok = await app.inject({ method: "POST", url, payload: { caregiver_id: DEMO_CAREGIVERS.maria, medication_name: "Paracetamol", medication_dose: "500 mg" } });
+    expect(ok.json()).toEqual({ ok: true });
+    const d = await get(`/api/persons/${PERSON}/messages/${w.id}`);
+    expect(d.status).not.toBe("waiting");
+    expect(d.understood.medication).toMatchObject({ name: "Paracetamol", dose: "500 mg" });
+    expect((await app.inject({ method: "POST", url, payload: { caregiver_id: DEMO_CAREGIVERS.maria } })).statusCode).toBe(409); // ja respondido
+  });
+
+  it("'Nao foi isso' cancela: nada roda", async () => {
+    const { app, say, get } = await boot();
+    await say("Faltou o remédio.");
+    const w = await waiting(get);
+    const r = await app.inject({ method: "POST", url: `/api/persons/${PERSON}/messages/${w.id}/reject`, payload: { caregiver_id: DEMO_CAREGIVERS.maria } });
+    expect(r.json()).toEqual({ ok: true });
+    expect((await get(`/api/persons/${PERSON}/messages/${w.id}`)).status).toBe("rejected");
+    expect((await app.inject({ method: "POST", url: `/api/persons/${PERSON}/messages/${w.id}/reject`, payload: { caregiver_id: DEMO_CAREGIVERS.maria } })).statusCode).toBe(409);
+  });
+
+  it("recado de outra pessoa ou inexistente: 404", async () => {
+    const { app } = await boot();
+    expect((await app.inject({ method: "POST", url: `/api/persons/${PERSON}/messages/evt_nao_existe/confirm`, payload: { caregiver_id: DEMO_CAREGIVERS.maria } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/api/persons/${PERSON}/messages/evt_nao_existe/reject`, payload: { caregiver_id: DEMO_CAREGIVERS.maria } })).statusCode).toBe(404);
+  });
+});
+
+suite("endereco da casa nas configuracoes", () => {
+  const home = { address: "Rua Exemplo, 100 - Bairro Teste", city: "Cidade Exemplo", state: "sp", postal_code: "01000000" };
+  it("grava, le e vale tambem para o relatorio de queda (um endereco so)", async () => {
+    const { app, get, repository } = await boot();
+    const put = await app.inject({ method: "PUT", url: `/api/persons/${PERSON}/home`, payload: home });
+    expect(put.statusCode).toBe(200);
+    expect(put.json().home).toMatchObject({ address: home.address, city: "Cidade Exemplo", state: "SP", postal_code: "01000-000" });
+    expect(await get(`/api/persons/${PERSON}/home`)).toMatchObject({ address: home.address, city: "Cidade Exemplo", state: "SP", postal_code: "01000-000" });
+    expect((await repository.getPerson(PERSON))?.address).toBe("Rua Exemplo, 100 - Bairro Teste, Cidade Exemplo - SP, CEP 01000-000");
+  });
+  it("recusa dado invalido (CEP, UF, vazio) e pessoa desconhecida", async () => {
+    const { app } = await boot();
+    const url = `/api/persons/${PERSON}/home`;
+    for (const bad of [{ ...home, postal_code: "123" }, { ...home, state: "Pernambuco" }, { ...home, address: "   " }, { ...home, city: "" }]) {
+      expect((await app.inject({ method: "PUT", url, payload: bad })).statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await app.inject({ method: "PUT", url: "/api/persons/nao_existe/home", payload: home })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: "/api/persons/nao_existe/home" })).statusCode).toBe(404);
+  });
+});
+
+suite("Tentar de novo num passo que falhou", () => {
+  it("relê o dia e a hora da frase, marca na agenda e cria o passo do Google que faltava", async () => {
+    const { app, voice, get, adv } = await boot();
+    const store = voice.store;
+    const now = new Date().toISOString();
+    await store.insertUtterance({ id: "utt_retry", elder_id: PERSON, source: "band", trigger: "button", recorded_at: now, transcript: "Tenho consulta com o cardiologista na quartafeira às três da tarde.", corrects_utterance_id: null, created_at: now, analysis_status: "done" } as never);
+    await store.insertEvent({ id: "evt_retry", utterance_id: "utt_retry", elder_id: PERSON, type: "appointment", raw_quote: "consulta com o cardiologista na quartafeira às três da tarde", confidence: 0.9, urgent: false, details: { when_text: "quartafeira às três da tarde" }, status: "pending", occurred_at: now } as never);
+    await store.insertAction({ id: "act_retry", event_id: "evt_retry", elder_id: PERSON, kind: "calendar", status: "running", payload: {}, execute_at: now, check_token: null, created_at: now, idempotency_key: "evt_retry:calendar" } as never);
+    await store.finishAction("act_retry", "failed", { error: "no_datetime" });
+
+    const url = `/api/persons/${PERSON}/messages/evt_retry/steps/act_retry/retry`;
+    expect((await app.inject({ method: "POST", url: `/api/persons/${PERSON}/messages/evt_retry/steps/nao_existe/retry` })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url })).json()).toEqual({ ok: true });
+    adv(1);
+    await sleep(300);
+    const acts = await store.actionsOfEvent("evt_retry");
+    expect(acts.find((a) => a.id === "act_retry")?.status).toBe("done");
+    expect(((await store.getEvent("evt_retry"))!.details as Record<string, unknown>).when_iso).toMatch(/^2\d{3}-\d\d-\d\dT15:00:00-03:00$/);
+    expect((await app.inject({ method: "POST", url })).statusCode).toBe(409); // ja deu certo: nada a repetir
+    const d = await get(`/api/persons/${PERSON}/messages/evt_retry`);
+    expect(d.plan.steps.find((s: { id: string }) => s.id === "act_retry")).toBeTruthy(); // a tela recebe o id do passo
+  });
+  it("recado de outra pessoa ou passo que nao falhou: recusa", async () => {
+    const { app } = await boot();
+    expect((await app.inject({ method: "POST", url: `/api/persons/${PERSON}/messages/evt_nao_existe/steps/x/retry` })).statusCode).toBe(404);
+  });
+});

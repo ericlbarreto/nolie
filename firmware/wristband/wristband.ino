@@ -7,7 +7,10 @@
 // Stage 2 (triage): while the alarm counts down the screen asks "Voce esta bem?": A = "estou bem" (cancels),
 // B = "preciso de ajuda" (alerts the family at once). The server can show a short message (who was told) and
 // make the wristband beep.
-// Buttons in MONITOR: hold A for 1.5 s = SOS; B (right side) simulates a fall.
+// Buttons in MONITOR: hold A for 1.5 s = SOS; B (right side): a short press LISTENS, hold 2 s simulates a fall.
+// Listening (listen.h): the wristband hears each phrase, sends it to the server and shows what the server understood.
+// While listening: B stops (or "Corrigir" while the answer can still be corrected), A = "Certo". A real or simulated
+// fall always wins: it stops the listening and records its clip.
 // Optional: with ENABLE_SERIAL_SIM=1, the serial commands SIM_FALL and SIM_SOS do the same.
 
 #include <M5Unified.h>
@@ -16,12 +19,13 @@
 #include "clip.h"
 #include "config.h"
 #include "detector.h"
+#include "listen.h"
 #include "net.h"
 #include "protocol.h"
 
 using namespace nolie;
 
-enum class Mode { MONITOR, CHECKING, ALARM, SENT };
+enum class Mode { MONITOR, CHECKING, ALARM, SENT, LISTEN };
 
 static Mode mode = Mode::MONITOR;
 static uint32_t modeSince = 0;
@@ -80,6 +84,9 @@ static void setMode(Mode next) {
 static void beep(int freq, int ms) {
 #if PAUSE_BEEPS_WHILE_RECORDING
   if (clipRecording()) return;
+#endif
+#if ENABLE_LISTEN
+  if (listenActive()) return;  // the microphone has the I2S peripheral while a listening session runs
 #endif
   M5.Speaker.tone(freq, ms);
 }
@@ -142,7 +149,8 @@ static void drawMonitor(float mag) {
   d.println(netConnected() ? "online     " : "sem rede   ");
   d.setTextSize(1);
   d.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  d.println("A (segurar): SOS   B: simular");
+  d.println("B: escutar    A(segurar): SOS");
+  d.println("B(segurar 2s): simular queda");
 }
 
 static void drawChecking() {
@@ -205,6 +213,136 @@ static void drawConfigBanner() {
   M5.Display.print("CONFIG ERR: server events off");
 }
 
+#if ENABLE_LISTEN
+// ---- listening -----------------------------------------------------------------------------------------------
+
+static uint32_t listenIdleSince = 0;
+static uint32_t lastListenDraw = 0;
+
+static void startListening() {
+  if (listenStart()) {
+    listenIdleSince = 0;
+    setMode(Mode::LISTEN);
+    return;
+  }
+  // Why not: the message is shown at the bottom of the monitor for a few seconds.
+  const ListenView v = listenView();
+  snprintf(visorText, sizeof(visorText), "%s", v.note[0] ? v.note : "escuta indisponivel");
+  visorUntil = millis() + 3000;
+  lastVisorDraw = 0;
+}
+
+static void drawListen(const ListenView& v) {
+  if (millis() - lastListenDraw < 120) return;
+  lastListenDraw = millis();
+  auto& d = M5.Display;
+  d.setTextWrap(true);
+
+  // Title line: what the wristband is doing now.
+  const char* label = "OUVINDO";
+  uint16_t color = TFT_GREEN;
+  switch (v.state) {
+    case ListenState::Speaking: label = "OUVINDO..."; color = TFT_ORANGE; break;
+    case ListenState::Sending: label = "ENVIANDO"; color = TFT_YELLOW; break;
+    case ListenState::Waiting: label = "ANALISANDO"; color = TFT_CYAN; break;
+    case ListenState::Result: label = "ENTENDI"; color = TFT_GREEN; break;
+    case ListenState::Off: label = v.active ? "OUVINDO" : "ENCERRADO"; color = TFT_DARKGREY; break;
+    default: break;
+  }
+  d.fillRect(0, 0, d.width(), 20, TFT_BLACK);
+  d.setTextSize(2);
+  d.setTextColor(color, TFT_BLACK);
+  d.setCursor(0, 0);
+  d.print(label);
+  d.setTextSize(1);
+  d.setTextColor(TFT_DARKGREY, TFT_BLACK);
+  d.setCursor(170, 4);
+  d.printf("%u frase%s", (unsigned)v.phrases, v.phrases == 1 ? "" : "s");
+
+  // Microphone level.
+  const int barW = d.width() - 8;
+  d.drawRect(3, 22, barW + 2, 10, TFT_DARKGREY);
+  d.fillRect(4, 23, barW, 8, TFT_BLACK);
+  const int w = (barW * v.level) / 100;
+  d.fillRect(4, 23, w, 8, v.level > 85 ? TFT_RED : TFT_GREEN);
+
+  // The server's answer (plain ASCII: the font has no accents).
+  d.fillRect(0, 36, d.width(), 78, TFT_BLACK);
+  if (v.title[0]) {
+    d.setTextSize(2);
+    d.setTextColor(TFT_WHITE, TFT_BLACK);
+    d.setCursor(0, 38);
+    d.print(v.title);
+    d.setTextSize(1);
+    d.setTextColor(TFT_CYAN, TFT_BLACK);
+    d.setCursor(0, 82);
+    d.print(v.subtitle);
+  } else {
+    d.setTextSize(1);
+    d.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    d.setCursor(0, 42);
+    d.print(v.state == ListenState::Off ? "" : "Fale uma frase e faca uma pausa.");
+  }
+  if (v.note[0]) {
+    d.setTextSize(1);
+    d.setTextColor(TFT_ORANGE, TFT_BLACK);
+    d.setCursor(0, 100);
+    d.print(v.note);
+  }
+  if (v.needsCaregiver && v.title[0]) {
+    d.setTextSize(1);
+    d.setTextColor(TFT_YELLOW, TFT_BLACK);
+    d.setCursor(0, 100);
+    d.print("Um cuidador vai conferir.");
+  }
+
+  // Buttons.
+  d.fillRect(0, 117, d.width(), 18, TFT_BLACK);
+  d.setTextSize(1);
+  d.setCursor(0, 120);
+  if (v.decisionLeftMs > 0) {
+    d.setTextColor(TFT_YELLOW, TFT_BLACK);
+    d.printf("A: Certo   B: Corrigir  (%us)", (unsigned)((v.decisionLeftMs + 999) / 1000));
+  } else {
+    d.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    d.printf("B: parar   A(segurar): SOS");
+  }
+}
+
+// Buttons and screen while listening. A fall (handled before this runs) already stopped the session.
+static void handleListening(uint32_t now) {
+  const ListenView v = listenView();
+
+  if (M5.BtnA.pressedFor(SOS_HOLD_MS)) {
+    listenAbort();
+    sendSos();
+    return;
+  }
+  if (M5.BtnA.wasPressed()) listenDecide(true);                                           // "Certo"
+  if (M5.BtnB.wasPressed() && !listenDecide(false)) listenStop();                           // "Corrigir" if it can, else stop
+  if (M5.BtnB.wasHold()) listenStop();
+
+  // The session is over and nothing is on its way to the server: leave once the last answer was read.
+  const bool pending = v.state == ListenState::Sending || v.state == ListenState::Waiting;
+  if (!v.active && !pending) {
+    if (!listenIdleSince) listenIdleSince = now;
+    if (v.state == ListenState::Off || now - listenIdleSince > 4000) {
+      if (v.note[0]) {
+        snprintf(visorText, sizeof(visorText), "%s", v.note);
+        visorUntil = millis() + 3000;
+        lastVisorDraw = 0;
+      }
+      listenIdleSince = 0;
+      setMode(Mode::MONITOR);
+      return;
+    }
+  } else {
+    listenIdleSince = 0;
+  }
+  drawListen(v);
+}
+#endif
+
 // ---- messages from the server ----------------------------------------------------------------
 
 static void handleCommand(const ServerCommand& c) {
@@ -242,6 +380,9 @@ void setup() {
   Serial.begin(115200);
   M5.Display.setRotation(1);
   M5.Speaker.setVolume(200);
+#if ENABLE_LISTEN
+  M5.BtnB.setHoldThresh(BTN_B_HOLD_MS);  // a short press of B listens; holding it simulates a fall
+#endif
 
   if (!M5.Imu.isEnabled()) {
     M5.Display.setTextColor(TFT_RED, TFT_BLACK);
@@ -257,6 +398,9 @@ void setup() {
   if (serverOk) {
     netBegin(bootId);
     clipBegin(bootId);
+#if ENABLE_LISTEN
+    listenBegin();
+#endif
   } else {
     Serial.printf("ERRO DE CONFIGURACAO: DEVICE_ID (\"%s\") ou boot id (\"%s\") invalido (so letras, numeros, _ e -). "
                   "Eventos para o servidor DESLIGADOS; deteccao e alarme local continuam.\n",
@@ -277,6 +421,16 @@ static void readSerialCommands() {
       line.trim();
       if (line == "SIM_FALL" && mode == Mode::MONITOR) simulateFall();
       else if (line == "SIM_SOS" && mode == Mode::MONITOR) sendSos();
+#if ENABLE_LISTEN
+      else if (line == "SIM_LISTEN" && mode == Mode::MONITOR) startListening();  // bench: start listening without the button
+      else if (line.startsWith("SIM_MIC ")) {  // bench: SIM_MIC <oversampling> <magnification> <noise filter>
+        int a = 0, b = 0, c = 0;
+        if (sscanf(line.c_str() + 8, "%d %d %d", &a, &b, &c) == 3) listenBenchMic(a, b, c);
+      } else if (line == "SIM_REC") {  // bench: record 6 s as one phrase, no speech detector
+        if (mode == Mode::MONITOR) startListening();
+        listenBenchRecord(6000);
+      }
+#endif
       line = "";
     } else if (line.length() < 32) {
       line += c;
@@ -316,16 +470,25 @@ void loop() {
 
   switch (mode) {
     case Mode::MONITOR:
-    case Mode::CHECKING: {
+    case Mode::CHECKING:
+    case Mode::LISTEN: {
       DetectorEvent e = detector.feed(now, mag, gyro);
       if (e.kind == DetectorEventKind::Impact) {
+#if ENABLE_LISTEN
+        if (mode == Mode::LISTEN) listenAbort();  // the fall comes first: free the microphone for its clip
+#endif
         onImpact(e.impact_g, e.strong, e.free_fall_ms);
       } else if (e.kind == DetectorEventKind::Checked) {
         onChecked(e.mad_g, e.gyro_median_dps, e.calm);
       }
       if (mode == Mode::MONITOR) {
         if (M5.BtnA.pressedFor(SOS_HOLD_MS)) sendSos();
+#if ENABLE_LISTEN
+        else if (M5.BtnB.wasHold()) simulateFall();
+        else if (M5.BtnB.wasClicked()) startListening();
+#else
         else if (M5.BtnB.wasPressed()) simulateFall();
+#endif
         else {
           drawMonitor(mag);
           drawServerMessage();
@@ -333,6 +496,11 @@ void loop() {
       } else if (mode == Mode::CHECKING) {
         drawChecking();
       }
+#if ENABLE_LISTEN
+      else if (mode == Mode::LISTEN) {
+        handleListening(now);
+      }
+#endif
       break;
     }
 

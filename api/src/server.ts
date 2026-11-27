@@ -5,6 +5,7 @@ import { createRepository } from "./db/factory.js";
 import { seedDemoData } from "./db/seed.js";
 import { buildProviders } from "./alerts/escalation/providers/registry.js";
 import { Notifier } from "./notifications/notifier.js";
+import { metaWhatsAppNotifier } from "./voice/whatsapp-notifier.js";
 import { DEMO_PERSON_ID } from "./db/seed.js";
 
 const config = loadConfig();
@@ -23,6 +24,17 @@ const notifier = providers.whatsapp
     })
   : undefined;
 
+// Real WhatsApp (Meta) for the active listening messages only when the Meta keys are set AND the allowed numbers are listed.
+const voiceAllow = config.VOICE_WHATSAPP_ALLOW?.split(",").map((x) => x.trim()).filter(Boolean);
+const voiceNotifier =
+  voiceAllow?.length && config.WHATSAPP_ACCESS_TOKEN && config.WHATSAPP_PHONE_NUMBER_ID
+    ? metaWhatsAppNotifier({
+        accessToken: config.WHATSAPP_ACCESS_TOKEN, phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID, apiVersion: config.WHATSAPP_API_VERSION,
+        allowTo: voiceAllow, prefix: config.VOICE_WHATSAPP_PREFIX, maxSends: 20, log: (m) => console.log(m),
+      })
+    : undefined;
+console.log(voiceNotifier ? `active listening WhatsApp: REAL (Meta), ${voiceAllow!.length} allowed number(s), max 20 messages` : "active listening WhatsApp: simulated");
+
 const voiceDb = config.voiceEnabled && kind === "mongodb" ? mongoose.connection.db : undefined;
 
 const app = await buildApp({
@@ -40,7 +52,7 @@ const app = await buildApp({
   notifier,
   internalToken: config.INTERNAL_TOKEN,
   voice: voiceDb
-    ? { config: config.voice, db: voiceDb, demoPersonId: DEMO_PERSON_ID, seedAddress: config.SEED_ADDRESS === "1", startWorker: true, log: (m) => console.log(m) }
+    ? { config: config.voice, db: voiceDb, demoPersonId: DEMO_PERSON_ID, seedAddress: config.SEED_ADDRESS === "1", startWorker: true, log: (m) => console.log(m), ...(voiceNotifier ? { overrides: { notifier: voiceNotifier } } : {}) }
     : undefined,
 });
 app.log.info(`storage: ${kind}`);

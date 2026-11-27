@@ -203,6 +203,8 @@ export function RecadoDetailPage() {
   const s = recadoStatus(recado, state.tasks);
   const weight = recadoWeight(recado);
   const task = recado.taskId ? state.tasks.find((t) => t.id === recado.taskId) : undefined;
+  // A message that waits for a person puts the confirmation first: it is the one thing to do on this page.
+  const waiting = /aguardando/i.test(recado.status ?? "") || weight >= 2;
 
   return (
     <Shell back={back} title={recado.quote} subtitle={`${recado.time} · ${recado.category}`}>
@@ -214,13 +216,22 @@ export function RecadoDetailPage() {
           <p className={`text-[16px] leading-6 font-medium ${weight >= 2 ? "text-pending" : toneClass[s.tone]}`}>{s.text || "Registrado"}</p>
         </section>
 
-        <section className={card} aria-labelledby="r-agente">
-          <h2 id="r-agente" className={h2}>O que o agente fez</h2>
-          <p className="text-[15px] leading-6 text-ink">{recado.action}</p>
-          {hasLinks(recado) && <Proof proof={{ ...recado.proof, prices: undefined }} />}
-        </section>
+        {!waiting && (
+          <>
+            <section className={card} aria-labelledby="r-estado">
+              <h2 id="r-estado" className={h2}>Como está</h2>
+              <p className={`text-[16px] leading-6 font-medium ${weight >= 2 ? "text-pending" : toneClass[s.tone]}`}>{s.text || "Registrado"}</p>
+            </section>
 
-        <AgentSteps eventId={recado.id} />
+            <section className={card} aria-labelledby="r-agente">
+              <h2 id="r-agente" className={h2}>O que o agente fez</h2>
+              <p className="text-[15px] leading-6 text-ink">{recado.action}</p>
+              {hasLinks(recado) && <Proof proof={{ ...recado.proof, prices: undefined }} />}
+            </section>
+          </>
+        )}
+
+        <AgentSteps eventId={recado.id} compact={waiting} />
 
         {recado.proof?.prices && (
           <section className={card} aria-labelledby="r-precos">

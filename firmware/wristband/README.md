@@ -11,6 +11,8 @@ local alarm, and everything sent to the server (docs/superpowers/specs/2026-11-1
 | `outbox.h` | The queue of events waiting for the server's acknowledgement (tested on the Mac) |
 | `net.h/.cpp` | Wi-Fi, the WebSocket and the audio stream, in a separate FreeRTOS task |
 | `clip.h/.cpp` | Records the 30 s after an impact and streams them while recording |
+| `listen_logic.h/.cpp` | Active listening logic with no hardware calls: voice detector, phrase cutter, WAV header, ASCII folding, reading the server's answer (tested on the Mac) |
+| `listen.h/.cpp` | Active listening: microphone, upload of each phrase, the answer and the correction window (two FreeRTOS tasks on core 0) |
 | `config.h` | Constants and two switches (below) |
 | `secrets.example.h` | Copy to `secrets.h` (git-ignored) and fill in Wi-Fi, server and device id |
 | `test/` | Host tests (`sh test/run.sh`) and the golden message file shared with the API tests |
@@ -51,6 +53,27 @@ Flashing replaces whatever program was on the wristband. The USB cable must carr
 When the alarm starts the screen asks "Voce esta bem?" with the 20 s countdown. **A** = "estou bem" (cancels the alert, sent as `triage_answer ok`). **B** = "preciso de ajuda" (alerts the family at once, `triage_answer help`). Doing nothing for 20 s still confirms the fall, as before. The question is asked by the wristband itself, so it works with no network.
 
 The server can send a short message that appears at the bottom of the monitor and sent screens for a few seconds (who was told, who answered) and a `ring` that makes the wristband beep. Each command is confirmed with `command_ack`. Text is plain ASCII: the display font has no accents. The screen stays landscape (240 x 135); the Paper "Visor" is portrait, which is not done.
+
+## Stage 3: active listening (button B)
+
+In the monitor screen, **B (click)** starts listening. The wristband cuts the speech at each silence and sends every phrase as a 16 kHz mono WAV to `POST /api/voice/v1/ingest/audio?elder_id=<LISTEN_PERSON_ID>&source=band&trigger=button&mode=async`, polls `GET /api/voice/v1/utterances/:id` and shows the answer ("Anotei: ...") on the screen.
+
+| Screen | A | B |
+|---|---|---|
+| Monitor | hold 1.5 s: SOS | click: listen. Hold 2 s: simulate a fall |
+| Listening | "Certo" (only while the correction window is open) | click: stop listening. While the window is open: "Corrigir" (rejects the event) |
+
+- The session is continuous: it ends when B is pressed again, after 60 s without speech (`LISTEN_IDLE_MS`) or at the session cap.
+- **A fall always wins.** If the detector sees an impact while listening, the session is aborted and the fall flow starts as usual.
+- The correction window (A/B) is shown only if the server says something will run on its own (`needs_confirmation` false, an event exists and `commit_in_seconds` > 0).
+- Memory: two 12 s buffers in PSRAM; without PSRAM one 4 s buffer in the normal heap. If both buffers are busy uploading, the next phrase is dropped, not the session.
+- The speaker and the microphone share the I2S peripheral, so beeps are off while listening.
+- Settings are in `config.h` (`ENABLE_LISTEN`, `LISTEN_PERSON_ID`, `LISTEN_MIN_RMS`, hang, pre-roll, tail, minimum voice, `LISTEN_MIC_*`). Set `ENABLE_LISTEN` to 0 to build without it.
+- Bench (build with `ENABLE_SERIAL_SIM=1`): `SIM_LISTEN` (as pressing B), `SIM_REC` (records 6 s as one phrase, bypassing the detector), `SIM_MIC <oversampling> <magnification> <noise filter>`. A bench build also dumps each uploaded WAV as base64 over the serial port (about 30 s of USB), so use the normal build for real use.
+
+Measured on the real wristband (2026-11-27), honest limits:
+- The microphone has a constant noise floor of about 250 to 350 RMS; on a quiet desk, about 80% of it is a single tone near 312 Hz. The detector learns the floor in the first 300 ms and starts speech at 3 times the floor (so about 900 to 1000).
+- A voice played by the Mac speaker across the desk reaches only about 600 to 2500 RMS and Deepgram returned wrong text ("O codigo o codigo"). Changing oversampling or magnification did not fix it. This test is not a real use: **test with a real voice 10 to 30 cm from the wristband**. Not yet measured: real voice quality, an elderly voice, the effect on the battery.
 
 ## Two switches (`config.h`)
 
