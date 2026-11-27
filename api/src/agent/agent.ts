@@ -2,7 +2,7 @@ import type { AgentContext, Answerer } from "../voice/conversations.js";
 import type { ConversationMessage } from "../voice/store.js";
 import type { Block } from "./blocks.js";
 import type { AgentData } from "./data.js";
-import { paragraphsOf, violatesSafety } from "./guardrails.js";
+import { esc, paragraphsOf, violatesSafety } from "./guardrails.js";
 import { runLoop, type Complete, type Msg } from "./loop.js";
 import { toolsFor, type ProposalKind, type ToolEnv } from "./tools.js";
 
@@ -67,7 +67,8 @@ export function toMessages(history: ConversationMessage[], text: string): Msg[] 
     else out.push({ role, content });
   }
   if (out[0]?.role === "assistant") {
-    const lead = `[Mensagem que você enviou ao familiar]\n${out[0].content as string}`;
+    // What the agent sent can carry the elder's own words (a nudge quotes him): it travels as data, like a tool result.
+    const lead = `<dados>\n[Mensagem que você enviou ao familiar] ${esc(out[0].content as string)}\n</dados>`;
     if (out[1]?.role === "user") {
       out[1].content = `${lead}\n\n${out[1].content as string}`;
       out.shift();
