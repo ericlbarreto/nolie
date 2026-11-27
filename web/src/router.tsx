@@ -9,8 +9,10 @@ const named = <K extends string>(load: () => Promise<Record<K, React.ComponentTy
 const agentePages = () => import("./features/agente/pages");
 
 export const router = createBrowserRouter([
-  { path: "/", lazy: page(() => import("./routes/entrada")) },
-  { path: "/landing", lazy: page(() => import("./routes/landing")) },
+  { path: "/", lazy: page(() => import("./routes/landing")) },
+  /** The previous entrance (intro video), kept for the demo. */
+  { path: "/entrada", lazy: page(() => import("./routes/entrada")) },
+  { path: "/landing", element: <Navigate to="/" replace /> },
   { path: "/pulseira", lazy: page(() => import("./routes/pulseira")) },
   {
     element: <FamilyLayout />,
