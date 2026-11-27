@@ -14,3 +14,6 @@ export function proposalOutcome(error: unknown): string {
   if (error instanceof ApiCodeError && error.code === "expired_or_taken") return "Essa proposta já foi respondida ou expirou.";
   return "Não consegui fazer isso agora.";
 }
+
+/** The API escapes `<` and `>` in labels it builds around model text (React shows text as is, so undo it for display). */
+export const unescapeLabel = (s: string): string => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
