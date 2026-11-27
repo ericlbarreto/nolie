@@ -81,14 +81,14 @@ describe("router: clarification answers", () => {
     expect(s.resolved).toEqual([{ eventId: "e1", choice: { medication_id: "m2" } }]);
     expect(s.sent).toEqual(["Anotei: Metformina 850 mg. Vou seguir com o pedido."]);
     expect(s.turns).toHaveLength(0);
-    expect(await s.store.openClarificationFor("c1")).toBeUndefined();
+    expect(await s.store.openClarificationFor("c1", T0)).toBeUndefined();
   });
 
   it("asks for the name on 'Outro' and resolves with the typed name", async () => {
     const s = await setup();
     await s.say("3");
     expect(s.sent).toEqual(["Qual é o nome do remédio?"]);
-    expect((await s.store.openClarificationFor("c1"))!.awaitingName).toBe(true);
+    expect((await s.store.openClarificationFor("c1", T0))!.awaitingName).toBe(true);
     await s.say("Sinvastatina");
     expect(s.resolved).toEqual([{ eventId: "e1", choice: { medication_name: "Sinvastatina" } }]);
     expect(s.sent[1]).toBe("Anotei: Sinvastatina. Vou seguir com o pedido.");
@@ -100,14 +100,14 @@ describe("router: clarification answers", () => {
     await s.say("Como ele passou a noite?");
     expect(s.turns).toHaveLength(1);
     expect(s.resolved).toHaveLength(0);
-    expect(await s.store.openClarificationFor("c1")).toBeDefined();
+    expect(await s.store.openClarificationFor("c1", T0)).toBeDefined();
   });
 
   it("says so when someone else already resolved it", async () => {
     const s = await setup({ resolve: async () => "not_waiting" });
     await s.say("1");
     expect(s.sent).toEqual(["Esse recado já foi resolvido por outra pessoa."]);
-    expect(await s.store.openClarificationFor("c1")).toBeUndefined();
+    expect(await s.store.openClarificationFor("c1", T0)).toBeUndefined();
     expect(s.turns).toHaveLength(0);
   });
 });
@@ -151,5 +151,46 @@ describe("router: consultation mode", () => {
     await s.voice();
     expect(s.saved).toHaveLength(0);
     expect(s.turns).toHaveLength(1);
+  });
+});
+
+describe("router: expiry and edge cases", () => {
+  it("does not read a name from a confirm word while a name is awaited, and keeps the clarification", async () => {
+    const s = await setup({ proposal: true });
+    await s.say("3");
+    await s.say("sim");
+    expect(s.created).toEqual(["Ligar para a farmácia"]);
+    expect(s.resolved).toHaveLength(0);
+    expect((await s.store.openClarificationFor("c1", T0))!.awaitingName).toBe(true);
+    await s.say("não sei");
+    expect(s.turns).toHaveLength(1);
+    expect(s.resolved).toHaveLength(0);
+    expect(await s.store.openClarificationFor("c1", T0)).toBeDefined();
+  });
+
+  it("ignores a clarification asked more than 24 h ago: '1' goes to the agent", async () => {
+    const s = await setup();
+    s.setNow(new Date(T0.getTime() + 25 * 3600_000));
+    await s.say("1");
+    expect(s.resolved).toHaveLength(0);
+    expect(s.turns).toHaveLength(1);
+  });
+
+  it("ignores a proposal older than 30 minutes", async () => {
+    const s = await setup({ clarification: false, proposal: true });
+    s.setNow(new Date(T0.getTime() + 31 * MIN));
+    await s.say("sim");
+    expect(s.created).toHaveLength(0);
+    expect(s.turns).toHaveLength(1);
+  });
+
+  it("asks again for an empty transcript in consultation mode, keeps the mode and skips the agent", async () => {
+    const s = await setup({ clarification: false, transcript: "" });
+    await s.say("consulta");
+    await s.voice();
+    expect(s.sent[1]).toBe("Não consegui entender o áudio. Pode mandar de novo?");
+    expect(await s.store.getMode("c1")).toBeDefined();
+    expect(s.saved).toHaveLength(0);
+    expect(s.turns).toHaveLength(0);
   });
 });

@@ -1,4 +1,4 @@
-import { DEFAULT_PREFS, type AgentStore, type Clarification, type Prefs, type Proposal } from "../../src/agent/store.js";
+import { CLARIFICATION_TTL_MS, DEFAULT_PREFS, type AgentStore, type Clarification, type Prefs, type Proposal } from "../../src/agent/store.js";
 
 /** In-memory AgentStore with the same semantics as the Mongo one, for fast engine and router tests. */
 export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Record<string, unknown>>; consultations: Array<{ id: string; personId: string; caregiverId: string; appointmentId: null; transcript: string; createdAt: Date }> } {
@@ -80,8 +80,8 @@ export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Rec
       clarifications.set(key, { ...c, status: "open", awaitingName: false });
       return true;
     },
-    async openClarificationFor(caregiverId) {
-      const open = [...clarifications.values()].filter((c) => c.caregiverId === caregiverId && c.status === "open");
+    async openClarificationFor(caregiverId, now) {
+      const open = [...clarifications.values()].filter((c) => c.caregiverId === caregiverId && c.status === "open" && c.askedAt.getTime() > now.getTime() - CLARIFICATION_TTL_MS);
       open.sort((a, b) => b.askedAt.getTime() - a.askedAt.getTime());
       return open[0] && { ...open[0] };
     },

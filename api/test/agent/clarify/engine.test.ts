@@ -43,9 +43,9 @@ describe("runClarifications", () => {
     expect(s.calls[0]).toMatchObject({ kind: "template", to: MARIA, template: CLARIFY_TEMPLATE, language: "pt_BR" });
     expect(s.calls[0]!.params).toEqual([askText("Faltou o remédio", held.options)]);
     expect(CLARIFY_TEMPLATE).toBe("agente_pergunta");
-    const open = await s.store.openClarificationFor("cg_maria");
+    const open = await s.store.openClarificationFor("cg_maria", NOW);
     expect(open).toMatchObject({ eventId: "e1", personId: "p1", status: "open", awaitingName: false, quote: "Faltou o\nremédio" });
-    expect(await s.store.openClarificationFor("cg_pedro")).toBeUndefined();
+    expect(await s.store.openClarificationFor("cg_pedro", NOW)).toBeUndefined();
   });
   it("uses free text when the 24 h window is open", async () => {
     const s = setup();
@@ -65,7 +65,7 @@ describe("runClarifications", () => {
     const noGateway = setup({ gateway: false });
     await noGateway.store.setPrefs("cg_maria", { whatsapp: true });
     expect(await runClarifications(noGateway.deps)).toEqual({ asked: 0 });
-    expect(await noGateway.store.openClarificationFor("cg_maria")).toBeUndefined();
+    expect(await noGateway.store.openClarificationFor("cg_maria", NOW)).toBeUndefined();
     const off = setup();
     expect(await runClarifications(off.deps)).toEqual({ asked: 0 });
     expect(off.calls).toHaveLength(0);
@@ -75,7 +75,7 @@ describe("runClarifications", () => {
       const s = setup(o);
       await s.store.setPrefs("cg_maria", { whatsapp: true });
       await expect(runClarifications(s.deps)).resolves.toEqual({ asked: 0 });
-      expect(await s.store.openClarificationFor("cg_maria")).toBeUndefined(); // skipped, not left open
+      expect(await s.store.openClarificationFor("cg_maria", NOW)).toBeUndefined(); // skipped, not left open
       expect(s.logs.length).toBeGreaterThan(0);
       expect(s.logs.join(" ")).not.toContain("5589988161225");
       expect(s.logs.join(" ")).not.toContain("Faltou");
@@ -98,6 +98,27 @@ describe("runClarifications", () => {
     await s.store.updateClarification("e1", "cg_maria", { status: "answered" });
     expect(await runClarifications(s.deps)).toEqual({ asked: 1 });
     expect(s.calls).toHaveLength(2);
-    expect((await s.store.openClarificationFor("cg_maria"))!.eventId).toBe("e2");
+    expect((await s.store.openClarificationFor("cg_maria", NOW))!.eventId).toBe("e2");
+  });
+  it("ignores a question older than 24 h, so the checker can be asked again", async () => {
+    const s = setup();
+    await s.store.setPrefs("cg_maria", { whatsapp: true });
+    await s.store.claimClarification({ eventId: "old", personId: "p1", caregiverId: "cg_maria", options: [], quote: "antigo", askedAt: new Date(NOW.getTime() - 25 * 3600_000) });
+    expect(await s.store.openClarificationFor("cg_maria", NOW)).toBeUndefined();
+    expect(await runClarifications(s.deps)).toEqual({ asked: 1 });
+    expect((await s.store.openClarificationFor("cg_maria", NOW))!.eventId).toBe("e1");
+  });
+  it("closes a question whose message was resolved elsewhere and asks the next one in the same pass", async () => {
+    const s = setup();
+    await s.store.setPrefs("cg_maria", { whatsapp: true });
+    await s.store.claimClarification({ eventId: "gone", personId: "p1", caregiverId: "cg_maria", options: [], quote: "resolvido", askedAt: new Date(NOW.getTime() - 3600_000) });
+    expect(await runClarifications(s.deps)).toEqual({ asked: 1 });
+    expect((await s.store.openClarificationFor("cg_maria", NOW))!.eventId).toBe("e1");
+    // Nothing held any more: the open one is closed too.
+    const none = setup({ holds: [] });
+    await none.store.setPrefs("cg_maria", { whatsapp: true });
+    await none.store.claimClarification({ eventId: "gone", personId: "p1", caregiverId: "cg_maria", options: [], quote: "x", askedAt: new Date(NOW.getTime() - 3600_000) });
+    await runClarifications(none.deps);
+    expect(await none.store.openClarificationFor("cg_maria", NOW)).toBeUndefined();
   });
 });

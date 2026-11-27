@@ -41,6 +41,7 @@ const APOLOGY = "Não consegui responder agora. Tente de novo em instantes.";
 const UNSUPPORTED_REPLY = "Por enquanto eu só entendo texto e áudio.";
 const CONFIRM = /^\s*(sim|s|confirmo|pode|ok|isso)\s*[.!]?\s*$/i;
 const CANCEL = /^\s*(n[aã]o|cancela|cancelar)\s*[.!]?\s*$/i;
+const DONT_KNOW = /^\s*n[aã]o sei\s*[.!]?\s*$/i;
 const CONSULTATION = /^\s*consulta\b/i;
 const CONSULTATION_MODE = "consultation";
 const CONSULTATION_MS = 30 * 60_000;
@@ -74,8 +75,10 @@ export function createChannelRouter(o: RouterOptions): { handle(messages: Inboun
   async function answered(text: string, to: string, who: { personId: string; caregiver: ContactRow }): Promise<boolean> {
     const now = o.now();
     const cg = who.caregiver.id;
-    const clar = o.clarify ? await o.store.openClarificationFor(cg) : undefined;
-    if (o.clarify && clar) {
+    const clar = o.clarify ? await o.store.openClarificationFor(cg, now) : undefined;
+    // While a name is awaited, a confirm or cancel word or "não sei" is never a medicine name: it goes on to the next handler.
+    const notAName = !!clar?.awaitingName && (CONFIRM.test(text) || CANCEL.test(text) || DONT_KNOW.test(text));
+    if (o.clarify && clar && !notAName) {
       const choice = parseChoice(text, clar.options, clar.awaitingName);
       if (choice.kind === "other") {
         await o.store.updateClarification(clar.eventId, cg, { awaitingName: true });
@@ -134,13 +137,14 @@ export function createChannelRouter(o: RouterOptions): { handle(messages: Inboun
         return void (await send(to, APOLOGY));
       }
       text = (await o.transcribe(media.data, m.mime ?? media.mime)).trim();
-      if (text && o.consultations && (await activeConsultation(who.caregiver.id))) {
+      const consulting = await activeConsultation(who.caregiver.id);
+      if (text && consulting && o.consultations) {
         await o.consultations.save({ personId: who.personId, caregiverId: who.caregiver.id, transcript: text, at: o.now() });
         await o.store.clearMode(who.caregiver.id);
         await send(to, `Guardei o que foi dito na consulta (${text.split(/\s+/).length} palavras). Pergunte quando quiser, por exemplo: o que o médico disse?`);
         return;
       }
-      if (!text && o.consultations && (await activeConsultation(who.caregiver.id))) return void (await send(to, NO_SPEECH));
+      if (!text && consulting) return void (await send(to, NO_SPEECH));
       if (text) prefix = `Entendi: “${text}”\n\n`;
     }
     if (!text) return void (await send(to, UNSUPPORTED_REPLY));

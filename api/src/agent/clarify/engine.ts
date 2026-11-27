@@ -31,7 +31,6 @@ export async function runClarifications(d: ClarifyDeps): Promise<{ asked: number
   for (const personId of d.personIds()) {
     try {
       const held = await d.clarify.held(personId);
-      if (!held.length) continue;
       const caregivers = await d.directory.caregivers(personId);
       let checker: (typeof caregivers)[number] | undefined;
       for (const cg of caregivers) {
@@ -39,11 +38,16 @@ export async function runClarifications(d: ClarifyDeps): Promise<{ asked: number
         if ((await d.store.getPrefs(cg.id)).whatsapp) { checker = cg; break; }
       }
       if (!checker) continue;
+      // A question whose message is no longer held was resolved elsewhere (the one-time link, another person): close it.
+      const heldIds = new Set(held.map((h) => h.eventId));
+      for (let open = await d.store.openClarificationFor(checker.id, now); open && !heldIds.has(open.eventId); open = await d.store.openClarificationFor(checker.id, now)) {
+        await d.store.updateClarification(open.eventId, checker.id, { status: "skipped" });
+      }
       for (const h of held) {
         let claimed = false;
         try {
           // One question at a time: an answer such as "1" must mean exactly one open question.
-          if (await d.store.openClarificationFor(checker.id)) break;
+          if (await d.store.openClarificationFor(checker.id, now)) break;
           if (!(await d.store.claimClarification({ eventId: h.eventId, personId, caregiverId: checker.id, options: h.options, quote: h.quote, askedAt: now }))) continue;
           claimed = true;
           const text = askText(h.quote, h.options);

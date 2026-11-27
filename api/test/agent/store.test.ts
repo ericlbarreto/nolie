@@ -80,23 +80,27 @@ suite("agent store", () => {
 });
 
 /** The same contract for the Mongo store and the in-memory fake the other tests use. */
+const NOW = new Date("2026-11-27T14:00:00Z");
 async function clarificationContract(store: AgentStore) {
   const base = { eventId: "e1", personId: "p1", caregiverId: "cg_maria", options: [{ id: "m1", name: "Losartana", dose: "50 mg" }], quote: "Faltou o remédio", askedAt: new Date("2026-11-27T12:00:00Z") };
-  expect(await store.openClarificationFor("cg_maria")).toBeUndefined();
+  expect(await store.openClarificationFor("cg_maria", NOW)).toBeUndefined();
   expect(await store.claimClarification(base)).toBe(true);
   expect(await store.claimClarification(base)).toBe(false);
   expect(await store.claimClarification({ ...base, caregiverId: "cg_pedro" })).toBe(true);
-  expect(await store.openClarificationFor("cg_maria")).toEqual({ ...base, status: "open", awaitingName: false });
-  expect(await store.openClarificationFor("cg_ana")).toBeUndefined();
+  expect(await store.openClarificationFor("cg_maria", NOW)).toEqual({ ...base, status: "open", awaitingName: false });
+  expect(await store.openClarificationFor("cg_ana", NOW)).toBeUndefined();
   await store.claimClarification({ ...base, eventId: "e2", quote: "Esqueci", askedAt: new Date("2026-11-27T13:00:00Z") });
-  expect((await store.openClarificationFor("cg_maria"))?.eventId).toBe("e2");
+  expect((await store.openClarificationFor("cg_maria", NOW))?.eventId).toBe("e2");
   await store.updateClarification("e2", "cg_maria", { awaitingName: true });
-  expect((await store.openClarificationFor("cg_maria"))?.awaitingName).toBe(true);
+  expect((await store.openClarificationFor("cg_maria", NOW))?.awaitingName).toBe(true);
   await store.updateClarification("e2", "cg_maria", { status: "answered" });
-  expect((await store.openClarificationFor("cg_maria"))?.eventId).toBe("e1");
+  expect((await store.openClarificationFor("cg_maria", NOW))?.eventId).toBe("e1");
   await store.updateClarification("e1", "cg_maria", { status: "skipped" });
-  expect(await store.openClarificationFor("cg_maria")).toBeUndefined();
-  expect((await store.openClarificationFor("cg_pedro"))?.eventId).toBe("e1");
+  expect(await store.openClarificationFor("cg_maria", NOW)).toBeUndefined();
+  expect((await store.openClarificationFor("cg_pedro", NOW))?.eventId).toBe("e1");
+  // Older than 24 h: no longer open.
+  expect((await store.openClarificationFor("cg_pedro", new Date("2026-11-28T12:00:01Z")))).toBeUndefined();
+  expect((await store.openClarificationFor("cg_pedro", new Date("2026-11-28T11:59:00Z")))?.eventId).toBe("e1");
 }
 
 describe("clarifications", () => {

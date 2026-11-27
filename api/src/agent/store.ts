@@ -44,8 +44,8 @@ export interface AgentStore {
   takeProposal(id: string, caregiverId: string, to: "done" | "cancelled", now: Date): Promise<Proposal | undefined>;
   /** True the first time this (event, caregiver) is claimed; false for a repeat. */
   claimClarification(c: Omit<Clarification, "status" | "awaitingName">): Promise<boolean>;
-  /** The newest clarification of this caregiver that is still open. */
-  openClarificationFor(caregiverId: string): Promise<Clarification | undefined>;
+  /** The newest clarification of this caregiver that is still open and was asked less than 24 h before `now`. */
+  openClarificationFor(caregiverId: string, now: Date): Promise<Clarification | undefined>;
   updateClarification(eventId: string, caregiverId: string, patch: Partial<Pick<Clarification, "status" | "awaitingName">>): Promise<void>;
   /** Puts the caregiver in a mode (for example "consultation") until `expiresAt`; replaces any earlier mode. */
   setMode(caregiverId: string, mode: string, expiresAt: Date): Promise<void>;
@@ -61,6 +61,8 @@ export interface AgentStore {
 }
 
 const PREFIX = "agent_";
+/** An unanswered question stops counting as open after this long. */
+export const CLARIFICATION_TTL_MS = 24 * 3600_000;
 const SEVEN_DAYS_S = 7 * 24 * 3600;
 
 const isDuplicateKey = (e: unknown): boolean => (e as { code?: number })?.code === 11000;
@@ -169,8 +171,8 @@ export async function createAgentStore(db: Db): Promise<AgentStore> {
         throw e;
       }
     },
-    async openClarificationFor(caregiverId) {
-      return toClarification(await clarifications.findOne({ caregiver_id: caregiverId, status: "open" }, { sort: { asked_at: -1 } }));
+    async openClarificationFor(caregiverId, now) {
+      return toClarification(await clarifications.findOne({ caregiver_id: caregiverId, status: "open", asked_at: { $gt: new Date(now.getTime() - CLARIFICATION_TTL_MS) } }, { sort: { asked_at: -1 } }));
     },
     async updateClarification(eventId, caregiverId, patch) {
       const set: Partial<ClarificationDoc> = {};
