@@ -19,7 +19,7 @@ const OPTIONS = [
 const contact = (id: string, name: string, phone: string): ContactRow =>
   ({ id, elder_id: "p1", name, phone, role: "filha", is_checker: true, checker_order: 1 });
 
-async function setup(o: { resolve?: ClarifyPort["resolve"]; clarification?: boolean; proposal?: boolean; transcript?: string } = {}) {
+async function setup(o: { resolve?: ClarifyPort["resolve"]; clarification?: boolean; proposal?: boolean; shown?: boolean; transcript?: string } = {}) {
   let clock = T0;
   const turns: Turn[] = [];
   const agent: FamilyAgent = {
@@ -58,7 +58,11 @@ async function setup(o: { resolve?: ClarifyPort["resolve"]; clarification?: bool
   const port: WritePort = { async createTask(_p, text) { created.push(text); }, async claimTask() { return true; }, async markDone() { return true; } };
   const saved: Array<{ personId: string; caregiverId: string; transcript: string; at: Date }> = [];
   if (o.clarification !== false) await store.claimClarification({ eventId: "e1", personId: "p1", caregiverId: "c1", options: OPTIONS, quote: "faltou o remédio", askedAt: T0 });
-  if (o.proposal) await store.createProposal({ personId: "p1", caregiverId: "c1", kind: "create_task", payload: { text: "Ligar para a farmácia" }, label: "Criar a tarefa “Ligar para a farmácia”", createdAt: T0, expiresAt: new Date(T0.getTime() + 30 * MIN) });
+  if (o.proposal) {
+    const p = await store.createProposal({ personId: "p1", caregiverId: "c1", kind: "create_task", payload: { text: "Ligar para a farmácia" }, label: "Criar a tarefa “Ligar para a farmácia”", createdAt: T0, expiresAt: new Date(T0.getTime() + 30 * MIN) });
+    // The proposal was shown to the caregiver in this conversation (the confirm block of the latest agent message), unless the test says otherwise.
+    if (o.shown !== false) rows.push({ id: "conv1", elder_id: "p1", caregiver_id: "c1", title: "Nova conversa", created_at: T0.toISOString(), updated_at: T0.toISOString(), messages: [{ id: "a1", from: "agent", at: T0.toISOString(), paragraphs: ["Posso criar?"], blocks: [{ type: "confirm", proposal_id: p.id, label: "criar a tarefa" }] }] });
+  }
   const log = vi.fn();
   const router = createChannelRouter({
     agent, gateway, store, directory, conversations, personIds: () => ["p1"],
@@ -71,7 +75,7 @@ async function setup(o: { resolve?: ClarifyPort["resolve"]; clarification?: bool
   let n = 0;
   const say = (body: string) => router.handle([{ id: `m${++n}`, from: "558988161225", at: T0.toISOString(), kind: "text", text: body } as InboundMessage]);
   const voice = () => router.handle([{ id: `m${++n}`, from: "558988161225", at: T0.toISOString(), kind: "audio", mediaId: "media1", mime: "audio/ogg" } as InboundMessage]);
-  return { say, voice, turns, sent, store, resolved, created, saved, log, setNow: (d: Date) => { clock = d; } };
+  return { say, voice, get rowsRef() { return rows[0]!; }, rows, turns, sent, store, resolved, created, saved, log, setNow: (d: Date) => { clock = d; } };
 }
 
 describe("router: clarification answers", () => {
@@ -113,6 +117,28 @@ describe("router: clarification answers", () => {
 });
 
 describe("router: proposals", () => {
+  it("does not confirm a proposal the caregiver was not just shown here: 'sim' goes to the agent", async () => {
+    const web = await setup({ clarification: false, proposal: true, shown: false }); // made on the web, not in this conversation
+    await web.say("sim");
+    expect(web.created).toHaveLength(0);
+    expect(web.turns).toHaveLength(1);
+    expect(web.turns[0]!.text).toBe("sim");
+
+    const other = await setup({ clarification: false, proposal: true });
+    other.rowsRef.messages.push({ id: "a2", from: "agent", at: T0.toISOString(), paragraphs: ["Quer que eu mostre um gráfico?"] }); // a later message without the block
+    await other.say("sim");
+    expect(other.created).toHaveLength(0);
+    expect(other.turns).toHaveLength(1);
+  });
+
+  it("does not take 'pode' or 'isso' as a confirmation", async () => {
+    const s = await setup({ clarification: false, proposal: true });
+    await s.say("pode");
+    await s.say("isso");
+    expect(s.created).toHaveLength(0);
+    expect(s.turns).toHaveLength(2);
+  });
+
   it("confirms once with 'sim', then a second 'sim' goes to the agent; 'não' cancels", async () => {
     const s = await setup({ clarification: false, proposal: true });
     await s.say("sim");

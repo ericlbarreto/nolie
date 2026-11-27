@@ -39,7 +39,7 @@ export interface RouterOptions {
 const UNKNOWN_REPLY = "Não reconheço este número. Peça a quem cuida de quem você acompanha para incluir você no Nolie.";
 const APOLOGY = "Não consegui responder agora. Tente de novo em instantes.";
 const UNSUPPORTED_REPLY = "Por enquanto eu só entendo texto e áudio.";
-const CONFIRM = /^\s*(sim|s|confirmo|pode|ok|isso)\s*[.!]?\s*$/i;
+const CONFIRM = /^\s*(sim|s|confirmo|ok)\s*[.!]?\s*$/i;
 const CANCEL = /^\s*(n[aã]o|cancela|cancelar)\s*[.!]?\s*$/i;
 const DONT_KNOW = /^\s*n[aã]o sei\s*[.!]?\s*$/i;
 const CONSULTATION = /^\s*consulta\b/i;
@@ -100,7 +100,10 @@ export function createChannelRouter(o: RouterOptions): { handle(messages: Inboun
     }
     if (o.proposals && (CONFIRM.test(text) || CANCEL.test(text))) {
       const open = await o.store.openProposalFor(cg, now);
-      if (open) {
+      // Only the proposal the caregiver was just shown in this conversation: a bare "sim" may answer something else.
+      const conversation = open ? await o.conversations.open(who.personId, cg, now) : undefined;
+      const last = conversation?.messages.filter((m) => m.from === "agent").pop();
+      if (open && last?.blocks?.some((b) => b.type === "confirm" && b.proposal_id === open.id)) {
         const confirm = CONFIRM.test(text);
         const res = await o.proposals.execute(open.id, cg, confirm ? "confirm" : "cancel");
         await send(to, !res.ok ? "Não consegui fazer isso agora." : confirm ? `Feito: ${res.label}.` : "Tudo bem, cancelei.");
