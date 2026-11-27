@@ -25,7 +25,7 @@ async function boot() {
   const repository = new InMemoryRepository();
   await seedDemoData(repository);
   const clock = new Date("2026-11-15T17:00:00Z");
-  const steps = [use("propose_create_task", { text: TASK }), text("Posso criar a tarefa. Aguardo a sua confirmação.")];
+  const steps: CompleteResponse[] = [use("propose_create_task", { text: TASK }), text("Posso criar a tarefa. Aguardo a sua confirmação.")];
   let call = 0;
   const complete: Complete = async () => steps[call++] ?? text("ok");
   const config = loadConfig({ OSM: "0", COMMIT_WINDOW_S: "10" } as NodeJS.ProcessEnv);
@@ -41,7 +41,7 @@ async function boot() {
   };
   const tasks = async () => ((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/tasks` })).json() as { items?: { text: string }[] | undefined } | { text: string }[]);
   const has = async () => JSON.stringify(await tasks()).includes(TASK);
-  return { app, post, propose, has };
+  return { app, post, propose, has, steps };
 }
 
 suite("agent proposals over HTTP", () => {
@@ -70,6 +70,23 @@ suite("agent proposals over HTTP", () => {
     expect((await post(`${url}/confirm`, { caregiver_id: "cg_maria" })).statusCode).toBe(409);
     expect(await has()).toBe(false);
     expect((await post(`/api/persons/${PERSON}/agent/proposals/prop_nope/confirm`, { caregiver_id: "cg_maria" })).statusCode).toBe(404);
+    await app.close();
+  });
+  it("refuses to claim a task another caregiver already owns, and leaves the owner as it was", async () => {
+    const { app, post, propose, steps } = await boot();
+    const id = await propose();
+    await post(`/api/persons/${PERSON}/agent/proposals/${id}/confirm`, { caregiver_id: "cg_maria" });
+    const list = (await app.inject({ method: "GET", url: `/api/persons/${PERSON}/tasks` })).json() as { items: { id: string; title: string }[] };
+    const task = list.items.find((t) => t.title.includes(TASK))!;
+    expect((await post(`/api/persons/${PERSON}/tasks/${task.id}/claim`, { caregiver_id: "cg_pedro" })).statusCode).toBe(200);
+    steps.push(use("propose_claim_task", { task_id: task.id }), text("Aguardo a sua confirmação."));
+    const r = await post(chat, { caregiver_id: "cg_maria", text: "Eu fico com a tarefa da farmácia" });
+    const claim = r.json().messages[1].blocks.find((b: { type: string }) => b.type === "confirm").proposal_id as string;
+    const res = await post(`/api/persons/${PERSON}/agent/proposals/${claim}/confirm`, { caregiver_id: "cg_maria" });
+    expect(res.json()).toMatchObject({ error: "failed" });
+    const after = (await app.inject({ method: "GET", url: `/api/persons/${PERSON}/tasks/${task.id}` })).json();
+    expect(JSON.stringify(after)).toContain("cg_pedro");
+    expect(JSON.stringify(after)).not.toContain("cg_maria");
     await app.close();
   });
 });

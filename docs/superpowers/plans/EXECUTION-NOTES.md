@@ -87,7 +87,7 @@ Plan C
 - The engine interval is not guarded against overlap; `agent-nudge-check --send` ignores the policy; Meta's `error.message` is echoed by `agent-templates`.
 
 Plan D
-- `claimTask` overwrites an existing owner (`markDone` refuses it): to be refused in the final fix wave.
+- `claimTask` now refuses a task already owned by another caregiver, like `markDone` (final fix wave). The panel's own `/claim` and `/assign` routes still overwrite the owner.
 - Missing tests: 404 cross-person proposal, 401 and 400 on the proposal routes, concurrent take, port refusals, 422 `no_speech`, the 25 MB limit, a throwing transcriber.
 - The proposal routes answer 404 when the port is absent, before the membership check.
 - `consultation_notes` can drop older notes without saying so and can split a surrogate pair; `GET` lists since the epoch with no limit.

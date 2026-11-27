@@ -107,6 +107,7 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
     async claimTask(personId, taskId, caregiverId) {
       const t = await store.getTodo(taskId);
       if (!t || t.elder_id !== personId || t.done) return false;
+      if (t.owner_kind === "person" && t.owner_id && t.owner_id !== caregiverId) return false; // already someone else's
       const ok = await store.patchTodo(taskId, { owner_kind: "person", owner_id: caregiverId, owner_since: deps.now().toISOString(), owner_via: "agent" });
       if (ok) notify(personId);
       return ok;
