@@ -270,7 +270,7 @@ The family chat (`/agent/conversations`) answers through the **agent core**, a m
 - **Tests:** the agent takes a `complete` override (`overrides.complete`), so tests script the model and never touch the network.
 - **Settings:** `AGENT_MODEL` picks the model (falls back to `LLM_MODEL`, then the default in `api/src/voice/config.ts`).
 - **Web:** the chat bubble draws a `chart` block as a plain SVG bar chart (`web/src/features/agente/chart-block.tsx`); unknown block types are ignored.
-- **Next:** proactivity (the agent starting a message) follows in Plan C.
+- **Proactivity:** the agent starting a message is described under "Proactivity" below.
 
 ### The WhatsApp channel (`api/src/agent/channels/whatsapp`)
 
@@ -286,3 +286,32 @@ A caregiver can talk to the same agent on WhatsApp. It reaches the same core and
 - **Serialization.** Inbound batches are handled one after the other in this process (a promise chain), so two messages from one caregiver never race on the same conversation. The queue is in memory: a restart drops what was waiting.
 - **Caveat: one claim before processing.** Each message id is claimed once (`agent_inbound`, kept 7 days) before it is processed, so Meta's repeated deliveries answer once. The cost: if the process dies after the claim and before the answer, Meta's retry is ignored and that message is never answered.
 - **Manual check.** `pnpm --filter @nolie/api agent-whatsapp-check` (see `api/README.md`).
+
+### Proactivity (`api/src/agent/proactive`)
+
+The agent can speak first. Everything is **off by default** (`AGENT_PROACTIVE=0`). It states facts only; nothing reads anything into what the person said.
+
+- **Triggers** (`triggers.ts`, pure `detect(data, now)`):
+  - *Recurring report*: the same pain (with its body part), symptom or cough appears 3 or more times in the last 7 days. One nudge per label per 7-day bucket. Events held for review (`held` and `pending`) do not count.
+  - *Medicine pending*: a `medication_out` event at least 24 h old whose task is still open. One nudge per task; it says who owns it, or "sem responsável".
+  - *Weekly summary*: Sunday at 18:00 in São Paulo, with the factual weekly text. One per day.
+- **Text** (`compose.ts`): fixed pt-BR sentences built from the facts. No model is called.
+- **Policy** (`policy.ts`, pure `decide`): quiet hours 22:00 to 07:00 São Paulo (nothing is sent, it is tried again later, not given up), at most 3 nudges per caregiver per day, and the global switch. Urgent matters never go through nudges; they stay with the alert flow.
+- **Opt-in.** Per caregiver preferences: `feed` (default on) and `whatsapp` (default off). WhatsApp also needs the caregiver's `consents_whatsapp` not to be `false` and the WhatsApp gateway to be running (`AGENT_WHATSAPP=1` with its allow-list).
+- **Delivery** (`engine.ts`, `feed.ts`). The nudge is added to the caregiver's conversation titled "Novidades do agente" (created at the first nudge). On WhatsApp it goes as free text when the caregiver wrote to the agent in the last 24 h, otherwise as the template `agente_novidade` (the text, on one line, is the only parameter). Each nudge is claimed with a unique record in `agent_nudges` (`caregiver|kind|key`) before anything is sent, so several workers never send it twice; the record keeps the text, the channels and the result of each. A failed channel is logged without phones or bodies and never stops the others. The engine runs from the voice worker loop.
+- **A reply continues the conversation.** The feed conversation is updated by every nudge, so a WhatsApp reply within 24 h lands in it and the agent sees the nudge in its history.
+- **Settings.**
+
+  | Name | Default | Meaning |
+  |---|---|---|
+  | `AGENT_PROACTIVE` | `0` | `1` turns the engine on |
+  | `AGENT_QUIET_START`, `AGENT_QUIET_END` | `22`, `7` | Quiet hours, São Paulo hour (0 to 23) |
+  | `AGENT_MAX_NUDGES_PER_DAY` | `3` | Per caregiver |
+  | `AGENT_PROACTIVE_EVERY_S` | `60` | How often the worker runs the engine |
+
+- **Preferences routes** (same bearer guard as the others):
+  - `GET /api/persons/:personId/agent/preferences?caregiver_id=cg_1` answers `{"feed": true, "whatsapp": false}`.
+  - `PUT /api/persons/:personId/agent/preferences` with `{"caregiver_id": "cg_1", "whatsapp": true}` changes only the fields sent and answers the result. `400 invalid_request` for a bad body, `400 unknown_caregiver` when the caregiver does not belong to the person.
+- **Template.** `agente_novidade`, language `pt_BR`, category `UTILITY`, body "Nolie informa: {{1}} Se quiser, responda esta mensagem para conversar com o agente." (the variable is neither first nor last, as Meta requires). Create it with `pnpm --filter @nolie/api agent-templates --create` (dry run without the flag) and wait for the approval.
+- **Two deviations from the spec (section 9).** (1) "Appointment ahead" is not rebuilt: the voice policy `remindUpcomingAppointments` already messages the family before an appointment and a second message would duplicate it. (2) "After an incident" is deferred: it needs an incident port the agent does not have yet. The dedupe key is also simpler than the spec's event-id sets (a label and week for reports, the task id for medicine, the day for the weekly).
+- **Manual checks.** `agent-nudge-check` shows what the engine would say for a synthetic week and, with `--send`, sends the first text to `TEST_TO` only (see `api/README.md`).

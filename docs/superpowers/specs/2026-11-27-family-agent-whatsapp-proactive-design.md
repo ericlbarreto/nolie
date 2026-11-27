@@ -126,10 +126,10 @@ The agent speaks first, from **deterministic triggers on facts**, never on inter
 | Trigger | Fires when | Example (pt-BR, facts only) |
 |---|---|---|
 | Recurring report | the same symptom, pain (with body part) or topic appears ≥ 3 times in 7 days | "Seu José falou de dor no abdômen 3 vezes nesta semana: 12/11 “…”, 14/11 “…”." |
-| Appointment ahead | an appointment in the next 24 h (the checklist exists today) with notes attached | "Amanhã tem consulta com a Dra. X às 15h. Ele falou de tontura 2 vezes desde a última consulta." |
+| Appointment ahead | **not rebuilt**: the voice policy `remindUpcomingAppointments` already messages the family before an appointment (a second message would duplicate it) | (existing reminder) |
 | Medicine running out | a `medication_out` event with no done task after N hours | "O remédio da pressão foi dado como acabando ontem e a tarefa ainda está sem responsável." |
 | Weekly summary | every Sunday 18:00 (São Paulo) | The factual weekly text (the notifier exists since P7). |
-| After an incident | 2 h after an incident was resolved | "Hoje cedo houve um alerta de queda, encerrado como falso alarme. Quer ver o que foi registrado?" |
+| After an incident | **later**: needs an incident port the agent does not have yet; not in Plan C | "Hoje cedo houve um alerta de queda, encerrado como falso alarme. Quer ver o que foi registrado?" |
 
 **Engine** (`api/src/agent/proactive/`), run by the existing worker loop:
 1. `detect(person, now)` of each trigger returns candidates `{kind, key, facts, audience}` (no side effects).

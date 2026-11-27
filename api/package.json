@@ -10,6 +10,8 @@
     "fake": "tsx tools/fake-wristband.ts",
     "fake-listener": "tsx tools/fake-listener.ts",
     "agent-whatsapp-check": "tsx tools/agent-whatsapp-check.ts",
+    "agent-templates": "tsx tools/agent-templates.ts",
+    "agent-nudge-check": "tsx tools/agent-nudge-check.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
