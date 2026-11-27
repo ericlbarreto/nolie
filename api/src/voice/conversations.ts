@@ -48,7 +48,7 @@ const FUNC = new Set(["esta", "isso", "mais", "como", "muito", "essa", "esse", "
 /** Same word or same stem: the first 4 letters match, or a 3-letter quote word that is a content word starts a 4-letter question word ("caiu" finds "caí"). */
 const sameTopic = (k: string, w: string) => (w.length >= 4 ? k.slice(0, 4) === w.slice(0, 4) : w.length === 3 && !FUNC.has(w) && k.length === 4 && k.startsWith(w));
 /** The recorded quotes that share a content word or stem with the question. */
-const quotesAbout = (q: string, ms: AgentContext["messages"]) => {
+export const quotesAbout = (q: string, ms: AgentContext["messages"]) => {
   const words = contentWords(q);
   return ms.filter((m) => (plain(m.quote).match(/\p{L}{3,}/gu) ?? []).filter((w) => !FUNC.has(w) && !STOP.has(w)).some((w) => words.some((k) => sameTopic(k, w))));
 };
