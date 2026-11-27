@@ -3,12 +3,14 @@ export interface ChartPoint {
   value: number;
 }
 
-/** What an agent reply can carry besides its paragraphs. Only a bar chart for now. */
-export type Block = { type: "chart"; kind: "bars"; title: string; unit: string; points: ChartPoint[] };
+/** What an agent reply can carry besides its paragraphs: a bar chart, or a proposed action waiting for the caregiver to confirm. */
+export type Block =
+  | { type: "chart"; kind: "bars"; title: string; unit: string; points: ChartPoint[] }
+  | { type: "confirm"; proposal_id: string; label: string };
 
 export const MAX_CHART_POINTS = 31;
 
-export function chartBlock(o: { title: string; unit: string; points: ChartPoint[] }): Block {
+export function chartBlock(o: { title: string; unit: string; points: ChartPoint[] }): Extract<Block, { type: "chart" }> {
   return {
     type: "chart",
     kind: "bars",

@@ -18,9 +18,18 @@ export interface ToolResult {
   text: string;
   blocks?: Block[];
 }
+export type ProposalKind = "create_task" | "claim_task" | "task_done";
+export interface Proposal {
+  kind: ProposalKind;
+  payload: Record<string, string>;
+  label: string;
+}
 export interface ToolEnv {
   data: AgentData;
   now: Date;
+  caregiverId?: string;
+  /** Records a proposal for the caregiver to confirm. Nothing is done until then. Absent = the agent cannot propose. */
+  propose?: (p: Proposal) => Promise<{ id: string }>;
 }
 export interface Tool extends ToolSpec {
   run(input: unknown, env: ToolEnv): Promise<ToolResult>;
@@ -163,3 +172,57 @@ const show_chart: Tool = {
 };
 
 export const TOOLS: Tool[] = [recent_messages, open_tasks, upcoming_appointments, week_summary, medications, show_chart];
+
+const NOT_DONE_YET = "Proposta criada: o familiar precisa confirmar. Ainda não foi feito.";
+
+async function proposed(env: ToolEnv, p: Proposal): Promise<ToolResult> {
+  if (!env.propose) throw new Error("propose_unavailable");
+  const { id } = await env.propose(p);
+  return { text: NOT_DONE_YET, blocks: [{ type: "confirm", proposal_id: id, label: p.label }] };
+}
+
+const TaskId = z.object({ task_id: z.string().trim().min(1).max(80) });
+const taskSchema = { type: "object", properties: { task_id: { type: "string", description: "O id da tarefa (veja open_tasks)." } }, required: ["task_id"], additionalProperties: false };
+
+async function openTask(env: ToolEnv, id: string) {
+  const task = (await env.data.todos()).find((t) => t.id === id && !t.done);
+  if (!task) throw new Error("task_not_found");
+  return task;
+}
+
+const propose_create_task: Tool = {
+  name: "propose_create_task",
+  description: "Propõe criar uma tarefa para a família. Nada é criado até o familiar confirmar; depois de chamar, diga que está esperando a confirmação.",
+  input_schema: { type: "object", properties: { text: { type: "string", maxLength: 120, description: "A tarefa, em poucas palavras." } }, required: ["text"], additionalProperties: false },
+  async run(input, env) {
+    const text = esc(z.object({ text: z.string().trim().min(1).max(120) }).parse(input ?? {}).text);
+    return proposed(env, { kind: "create_task", payload: { text }, label: `criar a tarefa “${text}”` });
+  },
+};
+
+const propose_claim_task: Tool = {
+  name: "propose_claim_task",
+  description: "Propõe que o familiar fique com uma tarefa em aberto. Nada muda até ele confirmar; depois de chamar, diga que está esperando a confirmação.",
+  input_schema: taskSchema,
+  async run(input, env) {
+    const { task_id } = TaskId.parse(input ?? {});
+    const task = await openTask(env, task_id);
+    return proposed(env, { kind: "claim_task", payload: { task_id }, label: `ficar com a tarefa “${esc(task.text)}”` });
+  },
+};
+
+const propose_task_done: Tool = {
+  name: "propose_task_done",
+  description: "Propõe marcar uma tarefa em aberto como feita. Nada muda até o familiar confirmar; depois de chamar, diga que está esperando a confirmação.",
+  input_schema: taskSchema,
+  async run(input, env) {
+    const { task_id } = TaskId.parse(input ?? {});
+    const task = await openTask(env, task_id);
+    return proposed(env, { kind: "task_done", payload: { task_id }, label: `marcar como feita a tarefa “${esc(task.text)}”` });
+  },
+};
+
+const PROPOSE_TOOLS: Tool[] = [propose_create_task, propose_claim_task, propose_task_done];
+
+/** The tools for one turn: the read tools, plus the propose tools when there is somewhere to send a proposal. */
+export const toolsFor = (env: ToolEnv): Tool[] => (env.propose ? [...TOOLS, ...PROPOSE_TOOLS] : TOOLS);

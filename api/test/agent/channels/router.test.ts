@@ -80,7 +80,7 @@ describe("channel router", () => {
     const s = setup();
     const body = "Como o Seu José passou a noite? Quero saber tudo sobre o sono e a pressão dele";
     await s.router.handle([text("m1", body)]);
-    expect(s.turns).toEqual([{ personId: "p1", text: body, history: [] }]);
+    expect(s.turns).toEqual([{ personId: "p1", text: body, history: [], caregiverId: "c1" }]);
     expect(s.sent).toEqual([{ to: MARIA, text: "Resposta." }]);
     const c = s.conversationsList[0]!;
     expect(c.caregiver_id).toBe("c1");

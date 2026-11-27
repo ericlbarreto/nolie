@@ -49,7 +49,7 @@ export function registerConversationRoutes(host: FastifyInstance, o: Conversatio
     /** Stores the question and the agent's answer, and returns the conversation as stored. */
     async function ask(personId: string, c: ConversationRow, text: string) {
       const at = deps.now().toISOString();
-      const turn = await agent.reply({ personId, text, history: c.messages });
+      const turn = await agent.reply({ personId, text, history: c.messages, caregiverId: c.caregiver_id });
       const title = c.messages.some((m) => m.from === "user") ? undefined : clip(text, 40);
       await store.appendConversationMessages(personId, c.id, [
         { id: newId("msg"), from: "user", at, text },
