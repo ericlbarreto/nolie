@@ -21,7 +21,7 @@ describe("propose tools", () => {
     proposals.length = 0;
     const r = await tool("propose_create_task").run({ text: "Marcar o exame de sangue" }, env());
     expect(proposals).toEqual([{ kind: "create_task", payload: { text: "Marcar o exame de sangue" }, label: "criar a tarefa “Marcar o exame de sangue”" }]);
-    expect(r.blocks).toEqual([{ type: "confirm", proposal_id: "prop_1", label: "criar a tarefa “Marcar o exame de sangue”" }]);
+    expect(r.blocks).toEqual([{ type: "confirm", proposal_id: "prop_1", label: "criar a tarefa “Marcar o exame de sangue”", kind: "create_task" }]);
     expect(r.text).toContain("Ainda não foi feito");
   });
   it("proposes to take an open task, naming it", async () => {

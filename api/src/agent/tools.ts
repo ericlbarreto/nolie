@@ -203,7 +203,7 @@ const NOT_DONE_YET = "Proposta criada: o familiar precisa confirmar. Ainda não 
 async function proposed(env: ToolEnv, p: Proposal): Promise<ToolResult> {
   if (!env.propose) throw new Error("propose_unavailable");
   const { id } = await env.propose(p);
-  return { text: NOT_DONE_YET, blocks: [{ type: "confirm", proposal_id: id, label: p.label }] };
+  return { text: NOT_DONE_YET, blocks: [{ type: "confirm", proposal_id: id, label: p.label, kind: p.kind }] };
 }
 
 const TaskId = z.object({ task_id: z.string().trim().min(1).max(80) });

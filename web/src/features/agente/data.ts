@@ -240,6 +240,7 @@ export interface ConfirmBlock {
   type: "confirm";
   proposal_id: string;
   label: string;
+  kind?: "create_task" | "claim_task" | "task_done";
 }
 
 export type AgentBlock = ChartBlock | ConfirmBlock;

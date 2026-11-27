@@ -80,6 +80,12 @@ export function toMessages(history: ConversationMessage[], text: string): Msg[] 
   return out;
 }
 
+/** Titles and labels are model text too, but only the model-authored ones: chart title/unit and a create_task label (it embeds the text the model wrote). Claim/done labels merely quote an existing task. */
+export function unsafeBlockText(blocks: Block[]): boolean {
+  const text = blocks.flatMap((b) => (b.type === "chart" ? [b.title, b.unit] : b.kind === undefined || b.kind === "create_task" ? [b.label] : []));
+  return text.some(violatesSafety);
+}
+
 export function createFamilyAgent(o: FamilyAgentOptions): FamilyAgent {
   return {
     async reply(turn) {
@@ -93,9 +99,7 @@ export function createFamilyAgent(o: FamilyAgentOptions): FamilyAgent {
           const paragraphs = paragraphsOf(result.text);
           if (!paragraphs.length) throw new Error("agent_empty");
           if (paragraphs.some(violatesSafety)) throw new Error("agent_unsafe");
-          // Titles and labels are model text too (a proposal label becomes a task on confirm).
-          const blockText = result.blocks.flatMap((b) => (b.type === "chart" ? [b.title, b.unit] : [b.label]));
-          if (blockText.some(violatesSafety)) throw new Error("agent_unsafe");
+          if (unsafeBlockText(result.blocks)) throw new Error("agent_unsafe");
           return { paragraphs, blocks: result.blocks, source: "agent" };
         } catch (error) {
           o.log?.(`agent: falling back to rules (${error instanceof Error ? error.message : String(error)})`);

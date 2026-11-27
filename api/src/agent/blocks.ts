@@ -6,7 +6,7 @@ export interface ChartPoint {
 /** What an agent reply can carry besides its paragraphs: a bar chart, or a proposed action waiting for the caregiver to confirm. */
 export type Block =
   | { type: "chart"; kind: "bars"; title: string; unit: string; points: ChartPoint[] }
-  | { type: "confirm"; proposal_id: string; label: string };
+  | { type: "confirm"; proposal_id: string; label: string; kind?: "create_task" | "claim_task" | "task_done" };
 
 export const MAX_CHART_POINTS = 31;
 
