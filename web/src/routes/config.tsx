@@ -2,16 +2,18 @@ import { useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router";
 import { ApiError, API_URL, CAREGIVER_ID } from "../lib/api";
 import { GoogleCard } from "../features/google/google-card";
+import { HomeForm } from "../features/settings/home-form";
 import { ProfileForm } from "../features/settings/profile-form";
 import { useProfile } from "../features/settings/profile";
 
-type Tab = "perfil" | "apps";
+type Tab = "perfil" | "casa" | "apps";
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "perfil", label: "Perfil", hint: "Nome, e-mail e telefone" },
+  { id: "casa", label: "Endereço", hint: "Casa de quem você cuida" },
   { id: "apps", label: "Apps", hint: "Google Agenda" },
 ];
 
-/** `/config/:userId`: the caregiver's settings. Tab Perfil (edit the profile) and tab Apps (the Google Agenda card). */
+/** `/config/:userId`: the caregiver's settings. Tab Perfil (edit the profile), tab Casa (the home address) and tab Apps (the Google Agenda card). */
 export default function Config() {
   const { userId } = useParams();
   if (!userId) return <Navigate to={`/config/${CAREGIVER_ID}`} replace />;
@@ -21,7 +23,7 @@ export default function Config() {
 function ConfigFor({ userId }: { userId: string }) {
   const [params, setParams] = useSearchParams();
   // Coming back from the Google sign-in (`?google=...`) opens the Apps tab with the result.
-  const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "apps" || params.has("google") ? "apps" : "perfil"));
+  const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "casa" ? "casa" : params.get("tab") === "apps" || params.has("google") ? "apps" : "perfil"));
   const profile = useProfile(userId);
 
   const choose = (t: Tab) => { setTab(t); const next = new URLSearchParams(params); next.set("tab", t); next.delete("google"); next.delete("code"); next.delete("elder"); setParams(next, { replace: true }); };
@@ -72,6 +74,14 @@ function ConfigFor({ userId }: { userId: string }) {
                   <p className="text-[14px] leading-5 text-ink-muted">Nome e telefone valem também para os avisos de queda e da família.</p>
                 </div>
                 {profile.data ? <ProfileForm key={profile.data.caregiver_id} profile={profile.data} /> : <p className="text-[13px] leading-5 text-ink-muted">{profile.isError ? "Sem conexão com o servidor." : "Carregando…"}</p>}
+              </>
+            ) : tab === "casa" ? (
+              <>
+                <div className="flex flex-col gap-0.5">
+                  <h2 className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-ink">Endereço</h2>
+                  <p className="text-[14px] leading-5 text-ink-muted">A casa de quem você cuida. É um só: vale para as farmácias perto e para o aviso de queda.</p>
+                </div>
+                <HomeForm />
               </>
             ) : (
               <>
