@@ -1,7 +1,8 @@
+import { AGENT_WHATSAPP, agentWhatsAppLink } from "../../lib/api";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { LogoMark } from "../../components/brand";
+import { LogoMark, WhatsAppIcon } from "../../components/brand";
 import { easeOutSoft } from "../../components/motion";
 import { canSend } from "./chat-live";
 import { ChartBlockView } from "./chart-block";
@@ -113,7 +114,7 @@ function Panel({
       role="dialog"
       aria-modal="true"
       aria-labelledby="chat-title"
-      className="relative flex h-full w-full overflow-clip bg-bg md:rounded-[20px]"
+      className="relative flex h-full w-full overflow-clip bg-bg md:rounded-lg"
     >
       <div inert={confirming ? true : undefined} className="flex min-w-0 grow">
         <History
@@ -305,24 +306,40 @@ function Chat({
           >
             <BackIcon />
           </button>
-          <span className="flex size-[36px] shrink-0 items-center justify-center rounded-[10px] bg-ink">
+          <span className="flex size-[36px] shrink-0 items-center justify-center rounded-md bg-ink">
             <LogoMark size={22} color="#FFFFFF" />
           </span>
           <div className="flex min-w-0 flex-col gap-px">
-            <h2 id="chat-title" className="truncate text-lg leading-[28px] font-bold text-ink">
+            <h2 id="chat-title" className="truncate text-lg leading-[28px] font-semibold text-ink">
               {conversation?.title ?? "Conversar com o agente"}
             </h2>
-            <p className="text-xs leading-4 text-ink-muted">Agente da família · sobre o Seu José</p>
+            <p className="text-xs leading-4 text-ink-muted">Agente da família · o mesmo do WhatsApp</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Fechar"
-          className="flex size-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-paper transition-colors duration-200 hover:bg-primary-soft"
-        >
-          <CloseIcon />
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {AGENT_WHATSAPP && (
+            <a
+              href={agentWhatsAppLink()}
+              target="_blank"
+              rel="noreferrer"
+              title="Continuar no WhatsApp"
+              className="hidden items-center gap-1.5 rounded-full bg-paper px-3 py-2 text-[13px] leading-4 font-medium text-ink transition-colors hover:bg-primary-soft sm:flex"
+            >
+              <span className="text-[#1F8F4E]">
+                <WhatsAppIcon size={16} />
+              </span>
+              Prefere o WhatsApp?
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar"
+            className="flex size-[40px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-paper transition-colors duration-200 hover:bg-primary-soft"
+          >
+            <CloseIcon />
+          </button>
+        </div>
       </header>
 
       <div ref={scrollRef} className="flex grow basis-0 flex-col gap-4 overflow-y-auto p-4 md:p-6" aria-live="polite">
@@ -514,7 +531,7 @@ function ConfirmDelete({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={reduce ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.98 }}
         transition={{ duration: 0.3, ease: easeOutSoft }}
-        className="relative flex w-[440px] max-w-full flex-col gap-4 rounded-[20px] bg-bg p-6 md:p-[28px]"
+        className="relative flex w-[440px] max-w-full flex-col gap-4 rounded-lg bg-bg p-6 md:p-[28px]"
       >
         <h2 id="delete-title" className="text-xl leading-tight font-black text-ink">
           Excluir "{conversation.title}"

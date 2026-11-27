@@ -3,15 +3,17 @@ import { useLocation, useNavigate } from "react-router";
 import { Stagger, StaggerItem } from "../components/motion";
 import { Insights } from "../features/agente/insights";
 import { ConversationsCard, WhoDoesWhat } from "../features/agente/lateral";
-import { NeedsSomeoneHome, RecadosHome, SummaryStrip } from "../features/agente/home-cards";
+import { NeedsSomeoneHome, RecadosHome } from "../features/agente/home-cards";
+import { WhatsAppButton, WhatsAppCard } from "../features/agente/whatsapp";
+import { AGENT_WHATSAPP } from "../lib/api";
 import { useAgenteUi } from "../features/agente/provider";
 import { recadoWeight } from "../features/agente/priority";
 import { taskStatus, useAgente } from "../features/agente/state";
 import { ChatIcon } from "../features/agente/ui";
 
 /**
- * Agente home. Read top to bottom: the day in one sentence and four numbers, then what needs a person (3 cards),
- * then today's recados (3 rows), then the week. The full lists and every item's page are one click away.
+ * Agente home. The day in one sentence, then what needs a person, today's recados and the week. On the side, the
+ * way in to the agent itself: WhatsApp first (where the family already talks), the chat here second.
  */
 export default function Agente() {
   const { state } = useAgente();
@@ -47,38 +49,35 @@ export default function Agente() {
       : "Esta semana o Seu José mandou 7 recados. Disse 3 vezes que estava tonto, remarcou a consulta e avisou que o remédio da pressão está acabando.";
 
   return (
-    <Stagger gap={0.08}>
+    <Stagger gap={0.08} className="pb-12">
       <StaggerItem>
-        <header className="flex flex-col gap-6 px-5 pt-7 pb-5 md:flex-row md:items-end md:justify-between md:gap-12 md:px-16 md:pt-[36px] md:pb-6">
-          <div className="flex max-w-[820px] flex-col gap-[10px]">
-            {live.enabled && (
-              <p role="status" className={`text-xs leading-4 font-medium ${live.error && !live.loaded ? "text-pending" : "text-resolved"}`}>
-                {live.loaded ? "● Dados reais do servidor, ao vivo" : live.error ? "● Sem conexão com o servidor: mostrando dados de exemplo" : "● Conectando ao servidor…"}
+        <header className="flex flex-col gap-5 px-5 pt-6 pb-6 md:flex-row md:items-end md:justify-between md:gap-12 md:px-16 md:pt-8">
+          <div className="flex max-w-[820px] flex-col gap-[6px]">
+            {live.enabled && !live.loaded && (
+              <p role="status" className={`text-[13px] leading-4 font-medium ${live.error ? "text-pending" : "text-ink-muted"}`}>
+                {live.error ? "Sem conexão com o servidor: mostrando dados de exemplo." : "Conectando ao servidor…"}
               </p>
             )}
-            <h1 className="text-2xl leading-[38px] font-semibold tracking-[-0.025em] text-ink">Agente da família</h1>
-            <p className="text-base leading-[26px] text-ink-muted">{sentence}</p>
+            <h1 className="text-xl leading-[115%] font-semibold tracking-[-0.02em] text-ink md:text-2xl md:leading-[38px] md:tracking-[-0.025em]">Agente da família</h1>
+            <p className="text-[15px] leading-[24px] text-ink-muted md:text-base md:leading-[26px]">{sentence}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => openChat()}
-            aria-haspopup="dialog"
-            className="flex shrink-0 cursor-pointer items-center justify-center gap-[10px] rounded-[10px] bg-ink px-[22px] py-[14px] text-[16px] leading-5 font-medium whitespace-nowrap text-white transition-colors duration-200 hover:bg-primary-strong"
-          >
-            <ChatIcon />
-            Conversar com o agente
-          </button>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <WhatsAppButton text="Oi! Como está o Seu José hoje?" />
+            <button
+              type="button"
+              onClick={() => openChat()}
+              aria-haspopup="dialog"
+              className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-md bg-ink px-[18px] py-[11px] text-sm leading-5 font-medium whitespace-nowrap text-white transition-colors duration-200 hover:bg-primary-strong"
+            >
+              <ChatIcon />
+              {AGENT_WHATSAPP ? "Conversar aqui" : "Conversar com o agente"}
+            </button>
+          </div>
         </header>
       </StaggerItem>
 
-      <StaggerItem>
-        <div className="px-5 pb-6 md:px-16">
-          <SummaryStrip />
-        </div>
-      </StaggerItem>
-
-      <div className="flex flex-col items-start gap-7 px-5 pb-12 md:px-16 lg:flex-row lg:gap-12">
-        <div className="flex w-full min-w-0 flex-col gap-7 lg:grow-[2] lg:basis-0">
+      <div className="flex flex-col items-start gap-10 px-5 md:px-16 lg:flex-row lg:gap-14">
+        <div className="flex w-full min-w-0 flex-col gap-10 lg:grow-[2] lg:basis-0">
           <StaggerItem>
             <NeedsSomeoneHome />
           </StaggerItem>
@@ -86,15 +85,18 @@ export default function Agente() {
             <RecadosHome />
           </StaggerItem>
           <StaggerItem>
-            <Insights onSeeRecados={() => navigate("/agente/recados")} />
+            <Insights onSeeRecados={() => navigate("/agente/recados?vista=semana")} />
           </StaggerItem>
         </div>
-        <div className="flex w-full min-w-0 flex-col gap-[20px] lg:grow lg:basis-0">
+        <div className="flex w-full min-w-0 flex-col gap-8 lg:sticky lg:top-6 lg:grow lg:basis-0">
           <StaggerItem>
-            <WhoDoesWhat />
+            <WhatsAppCard onChat={() => openChat()} />
           </StaggerItem>
           <StaggerItem>
             <ConversationsCard onOpen={openChat} />
+          </StaggerItem>
+          <StaggerItem>
+            <WhoDoesWhat />
           </StaggerItem>
         </div>
       </div>

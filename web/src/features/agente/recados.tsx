@@ -1,43 +1,9 @@
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Link } from "react-router";
+import { motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import type { Recado, Task } from "./data";
 import { personById, taskStatus, useAgente } from "./state";
 
 export type RecadosView = "hoje" | "semana";
-
-export function Recados({ view, onView }: { view: RecadosView; onView: (v: RecadosView) => void }) {
-  const reduce = useReducedMotion();
-  return (
-    <section
-      id="recados"
-      aria-labelledby="recados-title"
-      className="flex scroll-mt-6 flex-col rounded-[16px] bg-[#F6F5F8] p-5 md:p-[28px]"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-[14px]">
-        <div className="flex flex-col gap-[2px]">
-          <h2 id="recados-title" className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-ink">
-            Recados
-          </h2>
-          <p className="text-[14px] leading-5 text-ink-muted">O que o Seu José contou à pulseira e o que o agente fez.</p>
-        </div>
-        <ViewToggle view={view} onView={onView} />
-      </div>
-
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={view}
-          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6 }}
-          transition={{ duration: 0.28, ease: easeOutSoft }}
-        >
-          {view === "hoje" ? <TodayList /> : <WeekView />}
-        </motion.div>
-      </AnimatePresence>
-    </section>
-  );
-}
 
 export function ViewToggle({ view, onView }: { view: RecadosView; onView: (v: RecadosView) => void }) {
   const opts: { id: RecadosView; label: string }[] = [
@@ -105,50 +71,6 @@ export function recadoStatus(r: Recado, tasks: Task[]): { text: string; tone: "i
 }
 
 export const toneClass = { ink: "text-ink", pending: "text-pending", resolved: "text-resolved" };
-
-function TodayList() {
-  const { state } = useAgente();
-  return (
-    <ul>
-      {state.recados.length === 0 && <li className="py-[18px] text-sm text-ink-muted">Nenhum recado hoje.</li>}
-      {state.recados.map((r, i) => {
-        const s = recadoStatus(r, state.tasks);
-        return (
-          <li
-            key={r.id}
-            className={`flex flex-wrap gap-x-[20px] gap-y-2 py-[18px] md:flex-nowrap ${
-              i === 0 ? "border-t border-ink" : "border-t border-rule"
-            } ${i === state.recados.length - 1 ? "border-b border-b-rule" : ""}`}
-          >
-            <p className="w-[52px] shrink-0 text-sm leading-[22px] font-semibold text-ink">{r.time}</p>
-            <div className="flex min-w-0 grow basis-0 flex-col gap-1">
-              <p className="text-[16px] leading-[22px] font-medium text-ink">{r.quote}</p>
-              <p className="text-sm leading-[22px] text-ink-muted">{r.action}</p>
-              {r.proof && <Proof proof={r.proof} />}
-            </div>
-            <div className="flex shrink-0 basis-full items-baseline gap-2 pl-[72px] md:w-[150px] md:basis-auto md:flex-col md:items-end md:gap-[2px] md:pl-0">
-              <p className="text-xs leading-[18px] text-ink-muted">{r.category}</p>
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.p
-                  key={s.text}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.25 }}
-                  className={`text-[14px] leading-5 font-medium md:text-right ${toneClass[s.tone]} transition-colors`}
-                >
-                  {r.status === "Aguardando conferência" && !r.taskId ? (
-                    <Link to={`/agente/recados/${encodeURIComponent(r.id)}`} className="underline underline-offset-4">{s.text}: conferir</Link>
-                  ) : s.text}
-                </motion.p>
-              </AnimatePresence>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
 
 export function WeekView() {
   const { state } = useAgente();

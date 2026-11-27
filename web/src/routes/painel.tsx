@@ -190,9 +190,9 @@ function demoItems(today: string): TimelineItem[] {
   }).filter((i) => i.kind === "recado" || i.open);
 }
 const DEMO_NUMBERS: WeekNumber[] = [
-  { id: "sintomas", value: 3, label: "sintomas relatados", tone: "ink", cta: "Ver mais", to: "/agente", details: [{ id: "a", text: "tontura", count: 3 }] },
-  { id: "quedas", value: 1, label: "alerta de queda", tone: "urgent", cta: "Ver mais", to: "/agente", details: [] },
-  { id: "insights", value: 2, label: "insights do agente", tone: "ink", cta: "Ver mais", to: "/agente", details: [{ id: "a", text: "tontura", count: 3 }, { id: "b", text: "remédio acabando", count: 1 }] },
+  { id: "sintomas", value: 3, label: "sintomas relatados", tone: "ink", cta: "Ver mais", to: "/agente#insights", details: [{ id: "a", text: "tontura", count: 3 }] },
+  { id: "quedas", value: 1, label: "alerta de queda", tone: "urgent", details: [] },
+  { id: "insights", value: 2, label: "insights do agente", tone: "ink", cta: "Ver mais", to: "/agente#insights", details: [{ id: "a", text: "tontura", count: 3 }, { id: "b", text: "remédio acabando", count: 1 }] },
   { id: "conferir", value: 2, label: "ações esperando alguém confirmar", tone: "pending", cta: "Confirmar", to: "/agente/recados", details: [{ id: "a", text: '"Remédio da pressão acabando"' }, { id: "b", text: '"Consulta na quinta"' }] },
 ];
 

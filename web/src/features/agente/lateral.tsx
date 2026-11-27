@@ -4,6 +4,7 @@ import { people } from "./data";
 import { viewer } from "./people";
 import { liveEnabled, useLiveMembers, type LiveMember } from "./live";
 import { useAgente, workload, workloadLine } from "./state";
+import { SeeMore } from "./see-more";
 import { Initial } from "./ui";
 
 export function WhoDoesWhat() {
@@ -11,9 +12,9 @@ export function WhoDoesWhat() {
   if (liveEnabled && live.members) return <LiveWhoDoesWhat members={live.members} unassigned={live.unassigned} inGroup={live.inGroup} />;
   if (liveEnabled && !live.error)
     return (
-      <section aria-labelledby="quem-title" className="flex flex-col rounded-[14px] bg-[#F6F5F8] p-6">
+      <section aria-labelledby="quem-title" className="flex flex-col border-t border-rule pt-6">
         <h2 id="quem-title" className="pb-3 text-[20px] leading-[26px] font-semibold tracking-[-0.015em] text-ink">Quem cuida do quê</h2>
-        <p className="border-t border-[#E4E1E8] pt-3 text-xs leading-[18px] text-ink-muted">Carregando…</p>
+        <p className="border-t border-rule pt-3 text-xs leading-[18px] text-ink-muted">Carregando…</p>
       </section>
     );
   return <DemoWhoDoesWhat />;
@@ -23,12 +24,12 @@ export function WhoDoesWhat() {
 function LiveWhoDoesWhat({ members, unassigned, inGroup }: { members: LiveMember[]; unassigned: number; inGroup: number }) {
   const waiting = [unassigned ? `${unassigned} sem responsável` : "", inGroup ? `${inGroup} ${inGroup === 1 ? "perguntada" : "perguntadas"} no grupo` : ""].filter(Boolean).join(" · ");
   return (
-    <section aria-labelledby="quem-title" className="flex flex-col rounded-[14px] bg-[#F6F5F8] p-6">
+    <section aria-labelledby="quem-title" className="flex flex-col border-t border-rule pt-6">
       <h2 id="quem-title" className="pb-3 text-[20px] leading-[26px] font-semibold tracking-[-0.015em] text-ink">
         Quem cuida do quê
       </h2>
       {members.length === 0 ? (
-        <p className="border-t border-[#E4E1E8] pt-3 text-xs leading-[18px] text-ink-muted">Nenhum cuidador cadastrado.</p>
+        <p className="border-t border-rule pt-3 text-xs leading-[18px] text-ink-muted">Nenhum cuidador cadastrado.</p>
       ) : (
         <ul>
           {members.map((m, i) => {
@@ -37,7 +38,7 @@ function LiveWhoDoesWhat({ members, unassigned, inGroup }: { members: LiveMember
             return (
               <li
                 key={m.caregiverId}
-                className={`flex items-center gap-3 border-t border-[#E4E1E8] ${i === members.length - 1 ? "pt-3" : "py-3"}`}
+                className={`flex items-center gap-3 border-t border-rule ${i === members.length - 1 ? "pt-3" : "py-3"}`}
               >
                 <Initial letter={m.name.charAt(0).toUpperCase()} tone={m.isViewer ? "primary" : "neutral"} />
                 <div className="flex min-w-0 grow basis-0 flex-col">
@@ -73,7 +74,7 @@ function LiveWhoDoesWhat({ members, unassigned, inGroup }: { members: LiveMember
 function DemoWhoDoesWhat() {
   const { state } = useAgente();
   return (
-    <section aria-labelledby="quem-title" className="flex flex-col rounded-[14px] bg-[#F6F5F8] p-6">
+    <section aria-labelledby="quem-title" className="flex flex-col border-t border-rule pt-6">
       <h2 id="quem-title" className="pb-3 text-[20px] leading-[26px] font-semibold tracking-[-0.015em] text-ink">
         Quem cuida do quê
       </h2>
@@ -84,7 +85,7 @@ function DemoWhoDoesWhat() {
           return (
             <li
               key={p.id}
-              className={`flex items-center gap-3 border-t border-[#E4E1E8] ${i === people.length - 1 ? "pt-3" : "py-3"}`}
+              className={`flex items-center gap-3 border-t border-rule ${i === people.length - 1 ? "pt-3" : "py-3"}`}
             >
               <Initial letter={p.initial} tone={p.id === viewer() ? "primary" : "neutral"} />
               <div className="flex min-w-0 grow basis-0 flex-col">
@@ -129,18 +130,12 @@ export function ConversationsCard({ onOpen }: { onOpen: (id?: string) => void })
   const { state } = useAgente();
   const list = state.conversations.slice(0, 3);
   return (
-    <section aria-labelledby="conversas-title" className="flex flex-col rounded-[14px] border border-rule p-6">
+    <section aria-labelledby="conversas-title" className="flex flex-col border-t border-rule pt-6">
       <div className="flex items-baseline justify-between gap-4 pb-3">
         <h2 id="conversas-title" className="text-[20px] leading-[26px] font-semibold tracking-[-0.015em] text-ink">
           Conversas com o agente
         </h2>
-        <button
-          type="button"
-          onClick={() => onOpen()}
-          className="shrink-0 cursor-pointer rounded-sm text-[14px] leading-5 font-medium text-ink underline-offset-4 hover:underline"
-        >
-          Ver todas
-        </button>
+        <SeeMore onClick={() => onOpen()}>Ver todas</SeeMore>
       </div>
       {list.length === 0 ? (
         <p className="border-t border-rule pt-3 text-xs leading-[18px] text-ink-muted">Nenhuma conversa ainda.</p>

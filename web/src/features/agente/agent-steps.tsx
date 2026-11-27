@@ -76,7 +76,7 @@ export function AgentSteps({ eventId, compact = false }: { eventId: string | nul
   // The planner also logs the tools it skipped ("calendar" ignorada...): useful in the logs, noise for the family.
   const notes = d.plan.notes.filter((n) => !/\bignorad[ao]\b/i.test(n));
   return (
-    <section aria-labelledby="agent-steps-title" className="flex flex-col gap-5 rounded-[16px] border border-rule bg-white p-5 md:p-7" data-testid="agent-steps">
+    <section aria-labelledby="agent-steps-title" className="flex flex-col gap-5 rounded-lg border border-rule bg-white p-5 md:p-7" data-testid="agent-steps">
       <h2 id="agent-steps-title" className="text-[18px] leading-6 font-semibold tracking-[-0.01em] text-ink">Passo a passo do agente</h2>
 
       {!compact && d.transcript && (
@@ -87,7 +87,7 @@ export function AgentSteps({ eventId, compact = false }: { eventId: string | nul
       )}
 
       {!compact && lines.length > 0 && (
-        <dl className="flex flex-col gap-2 rounded-[12px] bg-[#F6F5F8] px-4 py-3 text-[14px] leading-5">
+        <dl className="flex flex-col gap-2 rounded-[12px] bg-paper px-4 py-3 text-[14px] leading-5">
           {lines.map((l) => (
             <div key={l.k} className="flex justify-between gap-4"><dt className="text-ink-muted">{l.k}</dt><dd className="text-right font-medium text-ink">{l.v}</dd></div>
           ))}

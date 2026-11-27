@@ -153,3 +153,12 @@ export async function apiPostRaw<T>(path: string, body: Blob, contentType: strin
   const text = await res.text().catch(() => "");
   try { return JSON.parse(text) as T; } catch { return {} as T; }
 }
+
+/** The agent's WhatsApp number, digits only (e.g. 5511999990000). Unset hides the "Abrir no WhatsApp" buttons. */
+export const AGENT_WHATSAPP = ((import.meta.env.VITE_AGENT_WHATSAPP as string | undefined) ?? "").replace(/\D/g, "") || undefined;
+
+/** A wa.me link to the agent, with an optional first message. */
+export function agentWhatsAppLink(text?: string): string | undefined {
+  if (!AGENT_WHATSAPP) return undefined;
+  return `https://wa.me/${AGENT_WHATSAPP}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
+}
