@@ -19,10 +19,11 @@ afterAll(async () => { await mongoose.disconnect(); await mongod?.stop(); });
 const MARIA = "+5589988161225";
 const ANSWER = "Seu José dormiu bem esta semana.";
 
-function fakeGateway() {
+function fakeGateway(failFirst = false) {
+  let calls = 0;
   const texts: { to: string; text: string }[] = [];
   const gateway: WhatsAppGateway = {
-    async sendText(to, text) { texts.push({ to, text }); return { ok: true, id: `wamid.${texts.length}` }; },
+    async sendText(to, text) { if (failFirst && calls++ === 0) throw new Error("gateway down"); texts.push({ to, text }); return { ok: true, id: `wamid.${texts.length}` }; },
     async sendTemplate() { return { ok: true, id: "t" }; },
     async downloadMedia() { return { ok: false, error: "none" }; },
     sent: () => texts.length,
@@ -30,7 +31,8 @@ function fakeGateway() {
   return { gateway, texts };
 }
 
-async function boot() {
+async function boot(o: { failFirst?: boolean } = {}) {
+  const logs: string[] = [];
   await mongoose.disconnect();
   await mongoose.connect(mongod!.getUri(`t_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true });
   const repository = new InMemoryRepository();
@@ -45,12 +47,12 @@ async function boot() {
     if (n === 1) await new Promise((r) => setTimeout(r, 150));
     return { stop_reason: "end_turn", content: [{ type: "text", text: n === 1 ? ANSWER : "Segunda resposta." }] };
   };
-  const { gateway, texts } = fakeGateway();
+  const { gateway, texts } = fakeGateway(o.failFirst);
   const config = loadConfig({ OSM: "0", COMMIT_WINDOW_S: "10" } as NodeJS.ProcessEnv);
   const app = await buildApp({
     repository, clock: () => clock, webOrigin: "http://localhost:5173",
     webhooks: { whatsapp: { appSecret: "s", verifyToken: "verify-123" } },
-    voice: { config: config.voice, db: mongoose.connection.db!, demoPersonId: DEMO_PERSON_ID, overrides: { prices: demoPrices(() => clock), pharmacies: demoPharmacies, extractFn: null, planner: undefined, complete, gateway } },
+    voice: { config: config.voice, db: mongoose.connection.db!, demoPersonId: DEMO_PERSON_ID, log: (m) => logs.push(m), overrides: { prices: demoPrices(() => clock), pharmacies: demoPharmacies, extractFn: null, planner: undefined, complete, gateway } },
   });
   const deliver = (payload: unknown, signature?: string) => {
     const raw = JSON.stringify(payload);
@@ -59,7 +61,7 @@ async function boot() {
       headers: { "content-type": "application/json", "x-hub-signature-256": signature ?? metaSignature("s", raw) },
     });
   };
-  return { app, texts, deliver, requests };
+  return { app, texts, deliver, requests, logs };
 }
 
 const payload = (id: string, body: string) => ({
@@ -114,6 +116,20 @@ suite("WhatsApp: o webhook assinado chega ao agente", () => {
     expect(requests).toHaveLength(2);
     expect(JSON.stringify(requests[1]!.messages)).toContain("Primeira pergunta");
     expect(JSON.stringify(requests[1]!.messages)).toContain(ANSWER);
+    await app.close();
+  });
+
+  it("keeps answering after a delivery whose turn failed, and logs the failure", async () => {
+    const { app, texts, deliver, logs } = await boot({ failFirst: true });
+    expect((await deliver(payload("wamid.D1", "Vai falhar"))).statusCode).toBe(200);
+    await settle(texts, 1); // the apology, since the first send threw
+    expect(texts).toHaveLength(1);
+    expect((await deliver(payload("wamid.D2", "E agora?"))).statusCode).toBe(200);
+    await settle(texts, 2);
+    expect(texts).toHaveLength(2);
+    expect(texts[1]!.text).toContain("Segunda resposta.");
+    expect(logs.some((l) => l.includes("whatsapp-router: Error"))).toBe(true);
+    expect(logs.join("\n")).not.toContain("Vai falhar");
     await app.close();
   });
 });

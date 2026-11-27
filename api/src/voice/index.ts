@@ -105,7 +105,9 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
     });
     // One delivery at a time: two overlapping webhooks must not race on the same conversation.
     let chain: Promise<void> = Promise.resolve();
-    inbound = (messages) => (chain = chain.then(() => router.handle(messages).catch(() => undefined)));
+    inbound = (messages) => (chain = chain.then(async () => {
+      try { await router.handle(messages); } catch (e) { o.log?.(`whatsapp inbound failed: ${e instanceof Error ? e.message : "error"}`); }
+    }));
   }
   if (o.config.devTools) registerLab(app, { personId: o.demoPersonId ?? "person_seu_jose", webUrl: o.webOrigin });
 

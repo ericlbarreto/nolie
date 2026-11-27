@@ -163,7 +163,12 @@ export function registerWebhookRoutes(
             }
           }
         }
-        const inbound = parseInbound(payload);
+        let inbound: InboundMessage[] = [];
+        try {
+          inbound = parseInbound(payload);
+        } catch (error) {
+          app.log.error({ err: error }, "whatsapp inbound payload could not be read");
+        }
         if (inbound.length && whatsapp.onMessages) {
           // answer Meta at once; the agent can take seconds
           void whatsapp.onMessages(inbound).catch((error) => app.log.error({ err: error }, "whatsapp inbound failed"));
