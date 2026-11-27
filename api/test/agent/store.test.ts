@@ -57,4 +57,23 @@ suite("agent store", () => {
     expect(await store.setPrefs("cg_maria", { feed: false })).toEqual({ feed: false, whatsapp: true });
     expect(await store.getPrefs("cg_maria")).toEqual({ feed: false, whatsapp: true });
   });
+  it("keeps proposals: newest open one, expiry, one atomic take, same caregiver only", async () => {
+    const store = await createAgentStore(client!.db("t_proposals"));
+    const now = new Date("2026-11-27T12:00:00Z");
+    const mk = (text: string, at: Date) => store.createProposal({ personId: "p1", caregiverId: "cg_maria", kind: "create_task", payload: { text }, label: `criar a tarefa “${text}”`, createdAt: at, expiresAt: new Date(at.getTime() + 30 * 60_000) });
+    const a = await mk("a", now);
+    expect(a.id).toMatch(/^prop_[0-9a-f]{10}$/);
+    expect(a.status).toBe("open");
+    const b = await mk("b", new Date(now.getTime() + 1000));
+    expect((await store.openProposalFor("cg_maria", new Date(now.getTime() + 2000)))?.id).toBe(b.id);
+    expect(await store.openProposalFor("cg_pedro", now)).toBeUndefined();
+    expect(await store.openProposalFor("cg_maria", new Date(now.getTime() + 31 * 60_000 + 1000))).toBeUndefined();
+    expect((await store.getProposal(a.id))?.payload).toEqual({ text: "a" });
+    expect(await store.getProposal("prop_nope")).toBeUndefined();
+    expect(await store.takeProposal(a.id, "cg_pedro", "done", now)).toBeUndefined();
+    expect((await store.takeProposal(a.id, "cg_maria", "done", now))?.status).toBe("done");
+    expect(await store.takeProposal(a.id, "cg_maria", "done", now)).toBeUndefined();
+    expect(await store.takeProposal(b.id, "cg_maria", "cancelled", new Date(now.getTime() + 31 * 60_000 + 1000))).toBeUndefined();
+    expect((await store.takeProposal(b.id, "cg_maria", "cancelled", new Date(now.getTime() + 2000)))?.status).toBe("cancelled");
+  });
 });

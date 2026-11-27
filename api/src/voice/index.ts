@@ -16,6 +16,7 @@ import { createAgentStore } from "../agent/store.js";
 import { runProactive, type EngineDeps } from "../agent/proactive/engine.js";
 import { storeFeed } from "../agent/proactive/feed.js";
 import type { PolicyConfig } from "../agent/proactive/policy.js";
+import type { WritePort } from "../agent/proposals.js";
 import { registerAgentRoutes } from "../agent/routes.js";
 import { registerConversationRoutes } from "./conversation-routes.js";
 import { repositoryDirectory } from "./directory.js";
@@ -24,7 +25,7 @@ import { registerLab } from "./lab.js";
 import { registerPersonRoutes } from "./person-routes.js";
 import { registerVoiceRoutes, type VoiceRoutesOptions } from "./routes.js";
 import { seedVoiceDemo } from "./seed.js";
-import { Store } from "./store.js";
+import { newId, Store } from "./store.js";
 import { startWorker, type WorkerHandle } from "./worker.js";
 
 export interface VoiceHandle {
@@ -63,6 +64,8 @@ export interface VoiceOptions {
 
 /** Live updates reach the dashboards at most every 250 ms per person, however many things changed. */
 const LIVE_DEBOUNCE_MS = 250;
+/** A proposal can be confirmed for 30 minutes. */
+const PROPOSAL_TTL_MS = 30 * 60_000;
 
 /**
  * Plugs the active-listening module into the API: its own routes (`/api/voice/...`), the routes the web app reads
@@ -90,7 +93,30 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
   });
   registerPersonRoutes(app, { deps, directory, demoToken: o.demoToken });
   const model: Complete | undefined = o.overrides?.complete ?? (answerer ? undefined : o.config.anthropicKey ? claudeComplete({ apiKey: o.config.anthropicKey, model: o.config.agentModel }) : undefined);
+  const agentStore = await createAgentStore(o.db);
+  const port: WritePort = {
+    async createTask(personId, text) {
+      await store.insertTodo({ id: newId("todo"), elder_id: personId, text, kind: "agent", source_event_id: null, created_at: deps.now().toISOString() });
+      notify(personId);
+    },
+    async claimTask(personId, taskId, caregiverId) {
+      const t = await store.getTodo(taskId);
+      if (!t || t.elder_id !== personId || t.done) return false;
+      const ok = await store.patchTodo(taskId, { owner_kind: "person", owner_id: caregiverId, owner_since: deps.now().toISOString(), owner_via: "agent" });
+      if (ok) notify(personId);
+      return ok;
+    },
+    async markDone(personId, taskId, caregiverId) {
+      const t = await store.getTodo(taskId);
+      if (!t || t.elder_id !== personId || t.done) return false;
+      if (t.owner_kind === "person" && t.owner_id && t.owner_id !== caregiverId) return false;
+      const ok = await store.patchTodo(taskId, { done: true, done_by: caregiverId, done_at: deps.now().toISOString() });
+      if (ok) notify(personId);
+      return ok;
+    },
+  };
   const agent = createFamilyAgent({
+    propose: (personId, caregiverId, p) => { const at = deps.now(); return agentStore.createProposal({ personId, caregiverId, ...p, createdAt: at, expiresAt: new Date(at.getTime() + PROPOSAL_TTL_MS) }); },
     complete: model,
     data: (personId) => storeAgentData({ store, directory, personId, now: deps.now }),
     fallback: answerer ?? rulesAnswerer,
@@ -99,8 +125,7 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
     log: o.log,
   });
   registerConversationRoutes(app, { deps, directory, demoToken: o.demoToken, agent });
-  const agentStore = await createAgentStore(o.db);
-  registerAgentRoutes(app, { store: agentStore, directory, demoToken: o.demoToken });
+  registerAgentRoutes(app, { store: agentStore, directory, demoToken: o.demoToken, port, now: deps.now });
   let inbound: VoiceHandle["inbound"];
   const gateway = o.overrides?.gateway ?? o.whatsapp?.gateway;
   if (gateway) {

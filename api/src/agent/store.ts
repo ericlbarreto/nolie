@@ -1,10 +1,18 @@
+import { randomBytes } from "node:crypto";
 import type mongoose from "mongoose";
+import type { ProposalKind } from "./tools.js";
 
 // The MongoDB driver comes through mongoose (already a dependency of the API), like the voice store.
 type Db = mongoose.mongo.Db;
 
 export interface Prefs { feed: boolean; whatsapp: boolean }
 export const DEFAULT_PREFS: Prefs = { feed: true, whatsapp: false };
+
+/** An action the agent offered a caregiver; it runs only when that caregiver confirms it. */
+export interface Proposal {
+  id: string; personId: string; caregiverId: string; kind: ProposalKind; payload: Record<string, string>; label: string;
+  status: "open" | "done" | "cancelled"; createdAt: Date; expiresAt: Date;
+}
 
 export interface AgentStore {
   /** True the first time a WhatsApp message id is seen (idempotency); false for a repeat. */
@@ -20,12 +28,25 @@ export interface AgentStore {
   countNudgesToday(caregiverId: string, day: string): Promise<number>;
   getPrefs(caregiverId: string): Promise<Prefs>;
   setPrefs(caregiverId: string, patch: Partial<Prefs>): Promise<Prefs>;
+  createProposal(p: Omit<Proposal, "id" | "status">): Promise<Proposal>;
+  getProposal(id: string): Promise<Proposal | undefined>;
+  /** The newest open proposal of this caregiver that has not expired. */
+  openProposalFor(caregiverId: string, now: Date): Promise<Proposal | undefined>;
+  /** Atomic: open -> `to`, only for the same caregiver and before expiry; undefined otherwise (taken, expired, or not theirs). */
+  takeProposal(id: string, caregiverId: string, to: "done" | "cancelled", now: Date): Promise<Proposal | undefined>;
 }
 
 const PREFIX = "agent_";
 const SEVEN_DAYS_S = 7 * 24 * 3600;
 
 const isDuplicateKey = (e: unknown): boolean => (e as { code?: number })?.code === 11000;
+
+interface ProposalDoc {
+  _id: string; person_id: string; caregiver_id: string; kind: ProposalKind; payload: Record<string, string>; label: string;
+  status: Proposal["status"]; created_at: Date; expires_at: Date;
+}
+const toProposal = (d: ProposalDoc | null): Proposal | undefined =>
+  d ? { id: d._id, personId: d.person_id, caregiverId: d.caregiver_id, kind: d.kind, payload: d.payload, label: d.label, status: d.status, createdAt: d.created_at, expiresAt: d.expires_at } : undefined;
 
 /** The agent's own collections (prefix `agent_`), next to the voice and incident ones in the same database. */
 export async function createAgentStore(db: Db): Promise<AgentStore> {
@@ -34,6 +55,8 @@ export async function createAgentStore(db: Db): Promise<AgentStore> {
   const windows = db.collection<{ _id: string; last_inbound_at: Date }>(`${PREFIX}windows`);
   const nudges = db.collection<{ _id: string; caregiver_id: string; person_id: string; kind: string; day: string; at: Date }>(`${PREFIX}nudges`);
   const prefs = db.collection<{ _id: string; feed?: boolean; whatsapp?: boolean }>(`${PREFIX}prefs`);
+  const proposals = db.collection<ProposalDoc>(`${PREFIX}proposals`);
+  await proposals.createIndex({ caregiver_id: 1, status: 1, created_at: -1 });
   await nudges.createIndex({ caregiver_id: 1, day: 1 });
   await inbound.createIndex({ at: 1 }, { expireAfterSeconds: SEVEN_DAYS_S });
   return {
@@ -86,6 +109,20 @@ export async function createAgentStore(db: Db): Promise<AgentStore> {
       await prefs.updateOne({ _id: caregiverId }, { $set: patch }, { upsert: true });
       const p = await prefs.findOne({ _id: caregiverId });
       return { feed: p?.feed ?? DEFAULT_PREFS.feed, whatsapp: p?.whatsapp ?? DEFAULT_PREFS.whatsapp };
+    },
+    async createProposal(p) {
+      const id = `prop_${randomBytes(5).toString("hex")}`;
+      await proposals.insertOne({ _id: id, person_id: p.personId, caregiver_id: p.caregiverId, kind: p.kind, payload: p.payload, label: p.label, status: "open", created_at: p.createdAt, expires_at: p.expiresAt });
+      return { ...p, id, status: "open" };
+    },
+    async getProposal(id) {
+      return toProposal(await proposals.findOne({ _id: id }));
+    },
+    async openProposalFor(caregiverId, now) {
+      return toProposal(await proposals.findOne({ caregiver_id: caregiverId, status: "open", expires_at: { $gt: now } }, { sort: { created_at: -1 } }));
+    },
+    async takeProposal(id, caregiverId, to, now) {
+      return toProposal(await proposals.findOneAndUpdate({ _id: id, caregiver_id: caregiverId, status: "open", expires_at: { $gt: now } }, { $set: { status: to } }, { returnDocument: "after" }));
     },
   };
 }

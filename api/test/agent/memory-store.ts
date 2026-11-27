@@ -1,4 +1,4 @@
-import { DEFAULT_PREFS, type AgentStore, type Prefs } from "../../src/agent/store.js";
+import { DEFAULT_PREFS, type AgentStore, type Prefs, type Proposal } from "../../src/agent/store.js";
 
 /** In-memory AgentStore with the same semantics as the Mongo one, for fast engine and router tests. */
 export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Record<string, unknown>> } {
@@ -7,6 +7,8 @@ export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Rec
   const windows = new Map<string, Date>();
   const nudges = new Map<string, Record<string, unknown>>();
   const prefs = new Map<string, Prefs>();
+  const proposals = new Map<string, Proposal>();
+  let seq = 0;
   return {
     nudges,
     async claimInbound(messageId) {
@@ -46,6 +48,27 @@ export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Rec
       const next = { ...DEFAULT_PREFS, ...prefs.get(caregiverId), ...patch };
       prefs.set(caregiverId, next);
       return { ...next };
+    },
+    async createProposal(p) {
+      const id = `prop_${(++seq).toString(16).padStart(10, "0")}`;
+      const made: Proposal = { ...p, id, status: "open" };
+      proposals.set(id, made);
+      return { ...made };
+    },
+    async getProposal(id) {
+      const p = proposals.get(id);
+      return p && { ...p };
+    },
+    async openProposalFor(caregiverId, now) {
+      const open = [...proposals.values()].filter((p) => p.caregiverId === caregiverId && p.status === "open" && p.expiresAt > now);
+      open.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      return open[0] && { ...open[0] };
+    },
+    async takeProposal(id, caregiverId, to, now) {
+      const p = proposals.get(id);
+      if (!p || p.caregiverId !== caregiverId || p.status !== "open" || p.expiresAt <= now) return undefined;
+      p.status = to;
+      return { ...p };
     },
   };
 }
