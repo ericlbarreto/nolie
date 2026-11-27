@@ -162,7 +162,7 @@ export function spParts(at: Date): { ymd: string; hour: number; weekday: number 
 ```ts
   if (out[0]?.role === "assistant") out[0] = { role: "user", content: `[Mensagem que você enviou ao familiar]\n${out[0].content as string}` };
 ```
-  (the following code already merges a consecutive user message into it).
+  and then MERGE it into the next user message when one follows (the merged text is `[Mensagem que você enviou ao familiar]\n<agent text>\n\n<user text>`); only when no user message follows does it stay as the single user context line. The existing code does not merge a user message into it by itself: two adjacent user turns would result, so the merge is explicit.
 - [ ] **Step 4: Run all `test/agent` tests, typecheck.**
 - [ ] **Step 5: Commit** `git commit -m "feat(agent): keep a leading agent message as context; São Paulo clock parts"`
 

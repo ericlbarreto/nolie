@@ -52,3 +52,43 @@ Decision (Eric): the system must not name a room, because nothing in the product
 - **Twilio call**: a trial refuses inline `Twiml` and any parameter beyond `To`, `From`, `Url`, `StatusCallback`. The adapter sends `Url` and Twilio fetches the script at `POST /api/webhooks/twilio/voice/twiml`. The trial proxy (`TwilioProxy`) sends no `X-Twilio-Signature`, so `TWILIO_ALLOW_UNSIGNED=1` (default `0`, trial/demo only) accepts requests with no signature; a wrong signature is still refused. After an upgrade, leave it at `0`.
 - **WhatsApp**: the Twilio trial accepts only pre-defined content, so the alert uses the Meta Cloud API (approved template `queda_detectada`). A Twilio WhatsApp adapter (`TWILIO_WHATSAPP_FROM`, free text) exists for a paid account; Meta wins when both are configured.
 - Tried against the real Meta test number and the real Twilio trial: the WhatsApp message was delivered and read (receipts arrived signed); the call rang and the script was served. Pressing 1 (`gather`) was not confirmed.
+
+## Family agent (A to D): deviations and open items
+
+Branch `feat/agent-core`, built from plans A to D under `docs/superpowers/plans/2026-11-27-*`. The plan texts were corrected where they were wrong (C task 2 `toMessages` merge; D tasks 2 to 4).
+
+- **Known failing test:** `test/voice/wiring.test.ts` "sobe junto" (the elder's city is null). It fails without our changes too.
+- **Prerequisite:** `feat/agente-live-insights` conflicts with `main` in `api/src/voice/person-routes.ts` and `web/src/features/agente/pages.tsx`; resolve that before this branch can be merged.
+- **Browser checks not done:** the chart block, the confirm buttons and the manual acceptance (held medicine question answered with "1", "sim" on a proposal, "consulta" plus a voice note) have not been run in a browser or on a real phone.
+- **Meta constraints:** the test number only reaches an allow-list (`AGENT_WHATSAPP_ALLOW_TO`); the templates `agente_novidade` and `agente_pergunta` must be created (`agent-templates --create`) and approved; the app is shared with the other WhatsApp features. Unrelated to `TWILIO`.
+
+Deferred minors (from the SDD ledgers, not fixed):
+
+Plan A
+- Two blank lines left in `voice/conversations.ts`; `chartBlock` does not guard NaN; `lastDays(days<=0)` throws (unreachable).
+- `todosOf` cap of 200 is hard-coded; `show_chart` title reuses the escaped topic (shows `&lt;`); `week_summary` escaping flattens newlines.
+- `runLoop` does not strip a literal `</dados>`; the deadline is checked only between rounds; a failing tool's error is not logged.
+- If the fallback throws, `agent.reply` rejects (no last-resort static answer).
+- `claudeAnswerer` is no longer the fallback with a key; lint was not run.
+- Chart labels may touch at 10 to 14 points; bar width goes negative above about 80 points; `isChart` does not validate point shapes.
+
+Plan B
+- `maskPhone` shows one extra digit for non-+55 numbers (always pass E.164).
+- A sub-millisecond positive timestamp still gives 1970.
+- Untested gateway paths: refund on Meta refusal, slot kept on network error, https-only, content-length early reject; a surrogate pair can be cut at 1500.
+- An empty transcript gets the "só entendo texto e áudio" reply; whitespace-only text reaches the agent.
+- `server.ts` logs "agent whatsapp: on" even when the channel is inert; the inbound chain logs `e.message` while the router logs only the name.
+
+Plan C
+- Untested: `recordNudge` outcome, `touchWindow` never moving back, held `medication_out`, bucket-boundary key change, empty week text.
+- Two `medication_out` linked to one task give two candidates with one key; labels are not case-normalized.
+- `oneLine` can split a surrogate pair; quiet hours with start equal to end mean none (undocumented).
+- The daily cap and the claim are not atomic across workers (soft cap); a throw in `recordNudge` after delivery leaves the nudge claimed and uncounted.
+- The engine interval is not guarded against overlap; `agent-nudge-check --send` ignores the policy; Meta's `error.message` is echoed by `agent-templates`.
+
+Plan D
+- `claimTask` overwrites an existing owner (`markDone` refuses it): to be refused in the final fix wave.
+- Missing tests: 404 cross-person proposal, 401 and 400 on the proposal routes, concurrent take, port refusals, 422 `no_speech`, the 25 MB limit, a throwing transcriber.
+- The proposal routes answer 404 when the port is absent, before the membership check.
+- `consultation_notes` can drop older notes without saying so and can split a surrogate pair; `GET` lists since the epoch with no limit.
+- `agent-templates` dry-run prints a JSON array of two payloads; `confirmEvent` returning false is untested in the port.

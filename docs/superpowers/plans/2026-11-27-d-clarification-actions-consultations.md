@@ -107,6 +107,8 @@ describe("propose tools", () => {
 
 ### Task 2: Proposals store, executor and routes
 
+> **As built:** the `create_task` proposal payload keeps the raw trimmed text (it becomes the task title); only the label shown to the family and the text the model sees are escaped.
+
 **Files:** Modify `api/src/agent/store.ts`; Create `api/src/agent/proposals.ts`; Modify `api/src/agent/routes.ts` (Plan C) to add the proposal routes; Tests `api/test/agent/store.test.ts` (append, Mongo), `api/test/agent/proposals.test.ts` (executor with fakes).
 
 **Interfaces:**
@@ -147,6 +149,8 @@ export async function executeProposal(store: AgentStore, port: WritePort, id: st
 ---
 
 ### Task 3: Clarification: parse the answer and ask the checkers
+
+> **As built:** an open clarification expires after 24 h (`openClarificationFor(caregiverId, now)`), and the engine closes (`skipped`) an open one whose message is no longer held (resolved through the link or elsewhere). Only one clarification at a time is asked per checker, and a failed send marks the question `skipped`.
 
 **Files:** Create `api/src/agent/clarify/choice.ts`, `api/src/agent/clarify/port.ts`, `api/src/agent/clarify/engine.ts`; Modify `api/src/agent/store.ts`; Tests `api/test/agent/clarify/choice.test.ts`, `api/test/agent/clarify/engine.test.ts`, store test (Mongo).
 
@@ -252,6 +256,8 @@ export function askText(quote: string, options: Option[]): string {
 ---
 
 ### Task 4: The router: answers, confirmations and consultation mode
+
+> **As built:** the same rules apply (24 h expiry, close when no longer held, one question at a time per checker). Task 4 also wires the clarify port and engine into `api/src/voice/index.ts` (the router gets `clarify`; `runClarifications` joins the worker `extra` jobs whenever a WhatsApp gateway exists).
 
 **Files:** Modify `api/src/agent/channels/whatsapp/router.ts`, `api/src/agent/store.ts` (modes); Test `api/test/agent/channels/router-actions.test.ts`.
 
