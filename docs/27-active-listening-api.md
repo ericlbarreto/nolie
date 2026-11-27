@@ -279,3 +279,95 @@ The decisions of the stand-alone phase (each had its own record, written in Port
 | T21 | A medicine doubt goes to **all caregivers on WhatsApp** asking "Qual remédio é?"; only a caregiver answers | The person's "Certo" cannot identify a drug |
 | T22 | **Google Agenda by OAuth** ("Conectar com o Google") with the minimal scope and a calendar of its own; the service account stays as "Avançado"; the event carries only title and time | The caregiver connects in a few clicks; no health data in a third party |
 | T23 | **The module lives inside the API** (`api/src/voice`), not as a separate service | See section 3 |
+
+## 13. The family agent (`api/src/agent`)
+
+The family chat (`/agent/conversations`) answers through the **agent core**, a module that does not depend on the web app, Meta or Twilio. Spec: `docs/superpowers/specs/2026-11-27-family-agent-whatsapp-proactive-design.md`.
+
+- **How it answers:** a model with read tools, the **last 8 messages** as history, optional **chart blocks** (an agent message may carry `blocks`, today one `chart` of kind `bars`), and the **shared safety filter** (no diagnosis or advice reaches the family). Without a model key, or on any failure, the chat **falls back to the rules** as before.
+- **Tools:** seven read tools over recorded data (`recent_messages`, `open_tasks`, `upcoming_appointments`, `week_summary`, `medications`, `show_chart`, `consultation_notes`) and three propose tools; see "The tools of the agent" below.
+- **Tests:** the agent takes a `complete` override (`overrides.complete`), so tests script the model and never touch the network.
+- **Settings:** `AGENT_MODEL` picks the model (falls back to `LLM_MODEL`, then the default in `api/src/voice/config.ts`).
+- **Web:** the chat bubble draws a `chart` block as a plain SVG bar chart (`web/src/features/agente/chart-block.tsx`); unknown block types are ignored.
+- **Proactivity:** the agent starting a message is described under "Proactivity" below.
+
+### The WhatsApp channel (`api/src/agent/channels/whatsapp`)
+
+A caregiver can talk to the same agent on WhatsApp. It reaches the same core and the answer is stored in the same conversation the web chat lists.
+
+- **Inbound.** Meta calls `POST /api/webhooks/whatsapp` (signature checked, as for receipts). The webhook answers at once and handles the messages in the background. `inbound.ts` reads `entry[].changes[].value.messages[]` and never throws: text, voice notes (`audio`), buttons (`button` and `interactive` button replies) and everything else as `unsupported` (the answer is "Por enquanto eu só entendo texto e áudio."). A voice note is downloaded through the gateway and transcribed with the same speech-to-text choice as the voice routes; the answer starts with "Entendi: “…”".
+- **Identity by phone.** The sender is matched to a caregiver of a person this deployment serves. The match uses `phoneKey`: digits only, and for a Brazilian mobile (55, area code, 9, eight digits) the extra ninth digit is dropped, because WhatsApp often delivers the number without it. The reply goes to the number on file. An unknown sender learns nothing except one fixed line ("Não reconheço este número..."), at most once per hour per sender. A caregiver who did not consent to WhatsApp (`consents_whatsapp === false`) gets no answer.
+- **Conversation continuity.** The caregiver's conversation updated in the last 24 h is reused (same collection as the web chat, so it shows in the list); older than that, a new one starts. The title of a new one is the first 40 characters of the first message. The agent sees the last 8 messages as history.
+- **Rendering.** Paragraphs as text; a chart block becomes a short series ("rótulo valor, ...") plus a link to the web chart when a web URL is known.
+- **Allow-list and caps (`gateway.ts`).** The gateway sends only to numbers in `AGENT_WHATSAPP_ALLOW_TO` (compared by `phoneKey`; mandatory while the Meta test number is used), at most 50 messages per process, text cut to 1500 characters, phones masked in every log line and error, never a body in a log. A refused or failed send never throws.
+- **Settings.** `AGENT_WHATSAPP=1` turns the channel on and `AGENT_WHATSAPP_ALLOW_TO` is a comma list of E.164 numbers. The server starts the gateway only with `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and a non-empty allow-list; otherwise it logs "agent whatsapp: off (... is missing)". `WHATSAPP_API_VERSION` picks the Graph version. Receiving needs more: the webhook route exists only with `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN`, and the agent runs only with the voice module (`MONGODB_URI`, `VOICE_ENABLED` not 0). When the gateway starts but one of these is missing, the server logs a warning that names it (no inbound message can arrive without the two webhook settings; the channel is inert without the module) and keeps the gateway for outbound sends.
+- **Receipts are unchanged.** Delivered and read receipts still go to the incident timeline as before; the same webhook now also hands inbound messages to the agent.
+- **Serialization.** Inbound batches are handled one after the other in this process (a promise chain), so two messages from one caregiver never race on the same conversation. The queue is in memory: a restart drops what was waiting.
+- **Caveat: one claim before processing.** Each message id is claimed once (`agent_inbound`, kept 7 days) before it is processed, so Meta's repeated deliveries answer once. The cost: if the process dies after the claim and before the answer, Meta's retry is ignored and that message is never answered.
+- **Manual check.** `pnpm --filter @nolie/api agent-whatsapp-check` (see `api/README.md`).
+
+### Proactivity (`api/src/agent/proactive`)
+
+The agent can speak first. Everything is **off by default** (`AGENT_PROACTIVE=0`). It states facts only; nothing reads anything into what the person said.
+
+- **Triggers** (`triggers.ts`, pure `detect(data, now)`):
+  - *Recurring report*: the same pain (with its body part), symptom or cough appears 3 or more times in the last 7 days. The nudge key is the label plus the id of the newest counted event, so the same events never nudge twice and a new event can. Events held for review (`held` and `pending`) do not count.
+  - *Medicine pending*: a `medication_out` event at least 24 h old whose task is still open. One nudge per task; it says who owns it, or "sem responsável".
+  - *Weekly summary*: Sunday at 18:00 in São Paulo, with the factual weekly text. One per day.
+- **Text** (`compose.ts`): fixed pt-BR sentences built from the facts. No model is called.
+- **Policy** (`policy.ts`, pure `decide`): quiet hours 22:00 to 07:00 São Paulo (nothing is sent, it is tried again later, not given up), at most 3 nudges per caregiver per day, and the global switch. Urgent matters never go through nudges; they stay with the alert flow.
+- **Opt-in.** Per caregiver preferences: `feed` (default on) and `whatsapp` (default off). WhatsApp also needs the caregiver's `consents_whatsapp` not to be `false` and the WhatsApp gateway to be running (`AGENT_WHATSAPP=1` with its allow-list).
+- **Delivery** (`engine.ts`, `feed.ts`). The nudge is added to the caregiver's conversation titled "Novidades do agente" (created at the first nudge). On WhatsApp it goes as free text when the caregiver wrote to the agent in the last 24 h, otherwise as the template `agente_novidade` (the text, on one line, is the only parameter). Each nudge is claimed with a unique record in `agent_nudges` (`caregiver|kind|key`) before anything is sent, so several workers never send it twice; the record keeps the text, the channels and the result of each. A failed channel is logged without phones or bodies and never stops the others. The engine runs from the voice worker loop, and so do the clarification jobs: they run only in the embedded worker (`WORKER=embedded`, the default); with `WORKER=external` the proactive and clarification jobs never run.
+- **A reply continues the conversation.** The feed conversation is updated by every nudge, so a WhatsApp reply within 24 h lands in it and the agent sees the nudge in its history. A reply never retitles the feed (WhatsApp and the web chat both keep "Novidades do agente" as its title, so the next nudge finds it).
+- **Settings.**
+
+  | Name | Default | Meaning |
+  |---|---|---|
+  | `AGENT_PROACTIVE` | `0` | `1` turns the engine on |
+  | `AGENT_QUIET_START`, `AGENT_QUIET_END` | `22`, `7` | Quiet hours, São Paulo hour (0 to 23) |
+  | `AGENT_MAX_NUDGES_PER_DAY` | `3` | Per caregiver |
+  | `AGENT_PROACTIVE_EVERY_S` | `60` | How often the worker runs the engine |
+
+- **Preferences routes** (same bearer guard as the others):
+  - `GET /api/persons/:personId/agent/preferences?caregiver_id=cg_1` answers `{"feed": true, "whatsapp": false}`.
+  - `PUT /api/persons/:personId/agent/preferences` with `{"caregiver_id": "cg_1", "whatsapp": true}` changes only the fields sent and answers the result. `400 invalid_request` for a bad body, `400 unknown_caregiver` when the caregiver does not belong to the person.
+- **Template.** `agente_novidade`, language `pt_BR`, category `UTILITY`, body "Nolie informa: {{1}} Se quiser, responda esta mensagem para conversar com o agente." (the variable is neither first nor last, as Meta requires). Create it with `pnpm --filter @nolie/api agent-templates --create` (dry run without the flag) and wait for the approval.
+- **Two deviations from the spec (section 9).** (1) "Appointment ahead" is not rebuilt: the voice policy `remindUpcomingAppointments` already messages the family before an appointment and a second message would duplicate it. (2) "After an incident" is deferred: it needs an incident port the agent does not have yet. The dedupe key is also simpler than the spec's event-id sets (a label and week for reports, the task id for medicine, the day for the weekly).
+- **Manual checks.** `agent-nudge-check` shows what the engine would say for a synthetic week and, with `--send`, sends the first text to `TEST_TO` only (see `api/README.md`).
+
+### Clarification by conversation (`api/src/agent/clarify`)
+
+A medicine message the person said without a clear medicine is **held** (waiting for a checker). Besides the one-time link, the agent can now ask on WhatsApp.
+
+- **Who is asked.** The first checker (`is_checker`) of the person who did not refuse WhatsApp (`consents_whatsapp` not `false`) and turned the WhatsApp preference on. Nobody else is asked. It needs the WhatsApp gateway; without a gateway the pass does nothing and the link is the only path.
+- **When.** `runClarifications` (`engine.ts`) runs from the voice worker every 60 s (job `agente-esclarecimentos`), whenever a WhatsApp gateway exists. It does not depend on `AGENT_PROACTIVE`.
+- **One question at a time.** A held message is asked only when the checker has no other open question. The question is claimed first (a unique record per message and caregiver in `agent_clarifications`), so several workers never ask twice. The text is "Preciso conferir uma coisa: ele disse “...”. Qual remédio é?" with a numbered list of the registered medicines plus "Outro", or "Responda com o nome" when none is registered.
+- **Delivery.** Free text when the checker wrote to the agent in the last 24 h; otherwise the template `agente_pergunta` (the question on one line is the only parameter; `pnpm --filter @nolie/api agent-templates --create` creates it with `agente_novidade`, then wait for Meta's approval). A failed send marks the question `skipped` and logs without phones or text; the link remains the fallback.
+- **Expiry.** An open question counts for 24 h (`openClarificationFor`). On each pass the engine also closes (`skipped`) an open question whose message is no longer held (resolved through the link or by someone else).
+- **The answer.** The checker's next WhatsApp text is read first as the answer (`choice.ts`): a number picks a medicine, the last number ("Outro") asks "Qual é o nome do remédio?" and the next short text (up to 40 characters, no question mark) is taken as the name; a medicine name also works. A confirm word ("sim"), a cancel word ("não") or "não sei" is never taken as a name; anything that is not an answer goes on to the next handler (proposals, consultation, agent).
+- **Same code as the link.** `createClarifyPort` (`port.ts`) resolves like `POST /v1/check/:token/medication`: one atomic claim of the pending event, then the same confirm, reverted if the confirm fails. A message already resolved gets "Esse recado já foi resolvido por outra pessoa."
+
+### Confirmable actions (`api/src/agent/proposals.ts`)
+
+The agent may propose three actions, never run them. Tools: `propose_create_task` (text up to 120 characters), `propose_claim_task` and `propose_task_done` (a `task_id` of an open task, else the tool fails). The tool records a proposal and the reply carries a `confirm` block `{ type: "confirm", proposal_id, label }`; the model is told it is not done yet. A turn without a caregiver id has no propose tools.
+
+- **Rules.** A proposal lasts **30 minutes**, belongs to **the caregiver who asked** (only that caregiver can take it), and is taken **once** (an atomic open to done or cancelled). A second answer, another caregiver or a late one gets `expired_or_taken`.
+- **Execution.** `executeProposal` calls the write port wired in `voice/index.ts`: create a task (`kind: "agent"`; the title is the trimmed raw text, only the label shown to the family is escaped), claim a task for the caregiver, or mark it done.
+- **On WhatsApp.** With an open proposal, "sim" (also "s", "confirmo", "ok") confirms and "não" (also "nao", "cancela", "cancelar") cancels; the answer is "Feito: ..." or "Tudo bem, cancelei.". This only applies when the proposal is the one the caregiver was just shown in the conversation WhatsApp would continue: the latest agent message of that conversation must carry the proposal's confirm block. A proposal made on the web, or one followed by another agent message, is not confirmed by a bare "sim" (the text goes to the agent); use the buttons on the web. Without an open proposal those words go to the agent.
+- **HTTP** (same bearer guard): `POST /api/persons/:personId/agent/proposals/:proposalId/confirm` and `.../cancel`, body `{"caregiver_id": "cg_1"}`. Answers `200 {ok, label, done}`, `400 unknown_caregiver`, `404 not_found`, `409 expired_or_taken` or `409 failed`.
+- **Web.** The chat draws a `confirm` block as two buttons that call these routes.
+
+### Consultation notes (`api/src/agent/consultations.ts`)
+
+A caregiver can record what a doctor said. **Only the text is kept; the audio is never stored.**
+
+- **Consent rule.** Nothing is transcribed or stored without consent. On the web, the upload needs `consent=1` (else `400 consent_required`). On WhatsApp the caregiver says "consulta" or "consulta: ..." (a leading "consulta" followed by ":" or a dash; "Consulta de amanhã é que horas?" is an ordinary question and goes to the agent); the agent asks whether the elder and the doctor consented and starts a **30-minute consultation mode**; the next voice note in that window is transcribed and saved, and the mode ends. The agent does not check the answer: on WhatsApp the consent is implicit in sending the audio after the consent question (nothing is asked to be typed as "sim"); only the web upload has an explicit `consent=1`. A voice note with no speech gets "Não consegui entender o áudio" and the mode stays.
+- **Routes** (bearer guard, `caregiver_id` in the query and must belong to the person):
+  - `POST /api/persons/:personId/consultations?caregiver_id=cg_1&consent=1` with the audio as the body (`Content-Type: audio/...`, at most 25 MB). It is transcribed in memory; answers `201 {id, length}`, `422 no_speech`, `400 audio_required`.
+  - `GET /api/persons/:personId/consultations?caregiver_id=cg_1` lists `{id, at, title, length}` (no transcript, newest first); `title` is the nearest appointment within 12 hours of the note, else `null`.
+  - `DELETE /api/persons/:personId/consultations/:cid?caregiver_id=cg_1` answers `{ok: true}` or `404 not_found`.
+- **Asking.** The tool `consultation_notes` (`days` 1 to 90, default 30) returns the notes newest first with date, appointment title and the literal text, cut to **1500 characters in total** per answer. The agent quotes it and does not interpret.
+
+### The tools of the agent
+
+Seven read tools: `recent_messages`, `open_tasks`, `upcoming_appointments`, `week_summary`, `medications`, `show_chart`, `consultation_notes`. Three propose tools (only when a caregiver is known): `propose_create_task`, `propose_claim_task`, `propose_task_done`.

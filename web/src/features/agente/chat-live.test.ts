@@ -12,6 +12,16 @@ const base: ApiConversation = {
 const now = new Date("2026-11-23T20:00:00Z");
 
 describe("toConversation", () => {
+  it("keeps the chart that came with an agent answer and ignores unknown blocks", () => {
+    const chart = { type: "chart", kind: "bars", title: "Dor por dia", unit: "vezes", points: [{ label: "21/11", value: 1 }] } as const;
+    const c = toConversation({ ...base, messages: [{ id: "m2", from: "agent", at: "2026-11-23T18:00:02Z", paragraphs: ["Veja."], blocks: [chart, { type: "image" } as never] }] }, now);
+    expect(c.messages).toEqual([{ id: "m2", from: "agent", paragraphs: ["Veja."], blocks: [chart] }]);
+  });
+  it("keeps a confirm block and still drops unknown block types", () => {
+    const confirm = { type: "confirm", proposal_id: "prop_1", label: "criar a tarefa" } as const;
+    const c = toConversation({ ...base, messages: [{ id: "m2", from: "agent", at: "2026-11-23T18:00:02Z", paragraphs: ["Posso?"], blocks: [confirm, { type: "image" } as never] }] }, now);
+    expect(c.messages).toEqual([{ id: "m2", from: "agent", paragraphs: ["Posso?"], blocks: [confirm] }]);
+  });
   it("groups today's conversation and formats the time in São Paulo", () => {
     const c = toConversation(base, now);
     expect(c.day).toBe("Hoje");

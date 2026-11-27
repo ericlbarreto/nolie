@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { randomBytes } from "node:crypto";
 import type { Autonomy, Doctor } from "./tools.js";
 import type { Sealed } from "./secrets.js";
+import type { Block } from "../agent/blocks.js";
 
 // The MongoDB driver comes through mongoose (already a dependency of the API), so the module shares the
 // API's connection and driver version instead of adding a second copy.
@@ -110,7 +111,7 @@ export interface TodoRow {
   done_at?: string | null;
 }
 /** One message of a conversation with the family agent: the caregiver's `text`, or the agent's `paragraphs`. */
-export interface ConversationMessage { id: string; from: "user" | "agent"; at: string; text?: string; paragraphs?: string[] }
+export interface ConversationMessage { id: string; from: "user" | "agent"; at: string; text?: string; paragraphs?: string[]; /** A chart or other rich content that came with the agent's answer. */ blocks?: Block[] }
 export interface ConversationRow { id: string; elder_id: string; caregiver_id: string; title: string; created_at: string; updated_at: string; messages: ConversationMessage[] }
 export interface OutboxRow { id: string; elder_id: string; action_id: string | null; to_name: string; to_phone: string; text: string; status: string; provider_id: string | null; created_at: string }
 

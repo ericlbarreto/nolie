@@ -30,7 +30,7 @@ describe("buildProviders", () => {
     const full = buildProviders(
       loadConfig({ WHATSAPP_ACCESS_TOKEN: "T", WHATSAPP_PHONE_NUMBER_ID: "1055", WHATSAPP_APP_SECRET: "s", WHATSAPP_VERIFY_TOKEN: "verify-123" }),
     );
-    expect(full.webhooks.whatsapp).toEqual({ appSecret: "s", verifyToken: "verify-123" });
+    expect(full.webhooks.whatsapp).toEqual({ appSecret: "s", verifyToken: "verify-123", phoneNumberId: "1055" });
   });
 
   it("uses Twilio for WhatsApp when the Twilio sender is set, and Meta wins when both are set", () => {

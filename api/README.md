@@ -50,7 +50,14 @@ Read only in `src/config.ts`. An empty value counts as not set.
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | unset | Real phone call. All three plus `PUBLIC_BASE_URL`, or the call stays simulated |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | unset | Real WhatsApp message. Both, or the message stays simulated |
 | `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | unset | Needed for the delivered and read receipts webhook (the token has at least 8 characters) |
+| `AGENT_WHATSAPP` | `0` | `1` turns on the family agent on WhatsApp. The gateway starts only with `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and `AGENT_WHATSAPP_ALLOW_TO` (else the server logs "agent whatsapp: off"). To receive messages it also needs `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` (webhook) and the active-listening module (`MONGODB_URI`); without them the server logs a warning naming what is missing |
+| `AGENT_WHATSAPP_ALLOW_TO` | empty | Comma list of E.164 numbers the agent may write to. Anything else is refused |
 | `WHATSAPP_API_VERSION` | `v21.0` | Graph API version |
+| `WHATSAPP_BUSINESS_ACCOUNT_ID` | unset | WABA id, used only by `agent-templates --create` |
+| `AGENT_PROACTIVE` | `0` | `1` lets the agent start messages (recurring report, stale medicine task, weekly summary) |
+| `AGENT_QUIET_START`, `AGENT_QUIET_END` | `22`, `7` | Quiet hours (São Paulo hour); nothing is sent then |
+| `AGENT_MAX_NUDGES_PER_DAY` | `3` | Cap per caregiver |
+| `AGENT_PROACTIVE_EVERY_S` | `60` | Seconds between engine runs |
 | `WHATSAPP_TEMPLATE_FALL`, `WHATSAPP_TEMPLATE_SYMPTOM`, `WHATSAPP_TEMPLATE_WEEKLY` | `queda_detectada`, `sintoma_detectado`, `resumo_semanal` | Names of the approved templates |
 | `INTERNAL_TOKEN` | unset | Secret (at least 8 characters) for the internal notification routes. Unset = those routes do not exist |
 | `VOICE_ENABLED` | on when `MONGODB_URI` is set | `0` turns the active-listening module off even with a database |
@@ -97,6 +104,43 @@ By default every channel is simulated. A real channel turns on only when its set
 - **Symptom alert and weekly summary**: `POST /api/internal/notifications/symptom` and `POST /api/internal/notifications/weekly-summary`, with `Authorization: Bearer <INTERNAL_TOKEN>`. They go to caregivers who list WhatsApp as a channel.
 - Twilio and Meta call back to `PUBLIC_BASE_URL`, so the server needs a public https address (for a demo, a tunnel such as ngrok). Every webhook checks the provider's signature.
 - Put the settings in `api/.env.real` (git-ignored by `.env.*`) and load them with `set -a; source api/.env.real; set +a`. Never commit tokens.
+
+- **Family agent on WhatsApp** (`AGENT_WHATSAPP=1`): a caregiver's text or voice note gets an answer from the same agent as the web chat, in the same conversation. Details: [`../docs/27-active-listening-api.md`](../docs/27-active-listening-api.md), section 13.
+- **Proactive agent** (`AGENT_PROACTIVE=1`): the agent posts facts-only nudges (the same pain 3 or more times in 7 days, a medicine task open for 24 h or more, the Sunday 18:00 summary) into the caregiver's "Novidades do agente" conversation, and to WhatsApp for caregivers who opted in (default off; free text inside the 24 h window, else the template `agente_novidade`). Never in quiet hours (22:00 to 07:00 São Paulo), at most 3 a day per caregiver, once per fact. Preferences: `GET` and `PUT /api/persons/:personId/agent/preferences` (`{"caregiver_id": "cg_1", "whatsapp": true}`). Deviations from the spec: "appointment ahead" is left to the existing voice policy and "after an incident" is deferred. Details: [`../docs/27-active-listening-api.md`](../docs/27-active-listening-api.md), section 13.
+
+- **Clarification by conversation**: a held medicine message is asked of the first checker with WhatsApp consent and the WhatsApp preference on, one question at a time, free text inside the 24 h window or the template `agente_pergunta` (create it with `agent-templates --create`, then wait for approval). The question expires after 24 h or when the message is resolved elsewhere; a number or name reply resolves it through the same code as the one-time link, which stays as the fallback. The worker runs it every 60 s whenever a WhatsApp gateway exists.
+- **Confirmable actions**: the agent proposes (`propose_create_task`, `propose_claim_task`, `propose_task_done`) and nothing runs until the same caregiver confirms, once, within 30 minutes: "sim" or "não" on WhatsApp (only for the proposal just shown in that conversation), or `POST /api/persons/:personId/agent/proposals/:proposalId/confirm|cancel` with `{"caregiver_id": "cg_1"}`.
+- **Consultation notes**: "consulta" or "consulta: ..." on WhatsApp, then a voice note within 30 minutes (the agent asks about consent first); or `POST /api/persons/:personId/consultations?caregiver_id=cg_1&consent=1` with the audio as the body (up to 25 MB). Only the text is kept, never the audio. `GET` (list) and `DELETE .../:cid` take `?caregiver_id=`. The tool `consultation_notes` quotes at most 1500 characters per answer. Seven read tools and three propose tools in all. Details: [`../docs/27-active-listening-api.md`](../docs/27-active-listening-api.md), section 13.
+
+### Check the WhatsApp channel by hand
+
+Dry run (reads the sender number from Meta, sends nothing; without credentials it says so and exits 0):
+
+```bash
+set -a; source api/.env.real; set +a
+pnpm --filter @nolie/api agent-whatsapp-check
+```
+
+To send ONE test message (prefix `[TESTE]`, allow-list of `TEST_TO` alone, cap of one), put the number in `TEST_TO` and add `--send`. This messages a real phone:
+
+```bash
+TEST_TO=+5511999999999 pnpm --filter @nolie/api agent-whatsapp-check --send
+```
+
+Exit codes: 0 ok, 1 a check or the send failed, 2 `--send` without `TEST_TO`. Then start the API with `AGENT_WHATSAPP=1` and `AGENT_WHATSAPP_ALLOW_TO=<the same number>` behind the tunnel and answer from that phone.
+
+### Check the proactive agent by hand
+
+Both tools are dry runs by default and make no request without a flag.
+
+```bash
+pnpm --filter @nolie/api agent-templates                  # prints the template payload
+pnpm --filter @nolie/api agent-templates --create         # creates it at Meta (needs WHATSAPP_ACCESS_TOKEN and WHATSAPP_BUSINESS_ACCOUNT_ID); then wait for approval
+pnpm --filter @nolie/api agent-nudge-check --now 2026-11-23T15:00:00Z          # what would be said for a synthetic week, and the policy decision
+TEST_TO=+5511999999999 pnpm --filter @nolie/api agent-nudge-check --send       # sends the first text to that one phone, prefix [TESTE]
+```
+
+Exit codes: 0 ok, 1 Meta refused or the send failed, 2 `--create` or `--send` without credentials (or without `TEST_TO`).
 
 Step by step: [`../docs/superpowers/plans/2026-11-21-p7-real-channels.md`](../docs/superpowers/plans/2026-11-21-p7-real-channels.md), Task 8.
 

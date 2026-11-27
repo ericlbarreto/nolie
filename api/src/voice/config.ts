@@ -46,6 +46,7 @@ export interface VoiceConfig {
   anthropicKey?: string;
   openaiKey?: string;
   llmModel: string;
+  agentModel: string;
   /** Opcional: cada adaptador tem o seu padrao (deepgram nova-3, elevenlabs scribe_v1, openai gpt-4o-transcribe). */
   sttModel?: string;
   /** Development: also send each audio to the OTHER recogniser and log both texts (text only; the audio is still never kept). */
@@ -94,6 +95,7 @@ export function loadVoiceConfig(env: NodeJS.ProcessEnv = process.env, host: { po
     anthropicKey,
     openaiKey,
     llmModel: env.LLM_MODEL ?? "claude-haiku-5-5",
+    agentModel: env.AGENT_MODEL ?? env.LLM_MODEL ?? "claude-haiku-5-5",
     sttModel: env.STT_MODEL || undefined,
     sttCompare: env.STT_COMPARE === "1",
   };

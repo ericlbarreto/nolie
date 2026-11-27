@@ -2,7 +2,25 @@ import type { FastifyInstance } from "fastify";
 import type { Repository } from "../db/repository.js";
 import type { EventBus } from "../services/bus.js";
 import type { VoiceConfig } from "./config.js";
-import { claudeAnswerer, rulesAnswerer, type Answerer } from "./conversations.js";
+import { buildAgentContext, rulesAnswerer, type Answerer } from "./conversations.js";
+import { createFamilyAgent } from "../agent/agent.js";
+import { claudeComplete } from "../agent/claude.js";
+import { storeAgentData } from "../agent/data.js";
+import type { Complete } from "../agent/loop.js";
+import { createChannelRouter } from "../agent/channels/whatsapp/router.js";
+import { storeConversations } from "../agent/channels/whatsapp/conversation-port.js";
+import { transcriberFromConfig } from "../agent/channels/whatsapp/stt.js";
+import type { WhatsAppGateway } from "../agent/channels/whatsapp/gateway.js";
+import type { InboundMessage } from "../agent/channels/whatsapp/inbound.js";
+import { createAgentStore } from "../agent/store.js";
+import { runProactive, type EngineDeps } from "../agent/proactive/engine.js";
+import { storeFeed } from "../agent/proactive/feed.js";
+import type { PolicyConfig } from "../agent/proactive/policy.js";
+import { executeProposal, type WritePort } from "../agent/proposals.js";
+import { createClarifyPort } from "../agent/clarify/port.js";
+import { runClarifications, type ClarifyDeps } from "../agent/clarify/engine.js";
+import { registerAgentRoutes } from "../agent/routes.js";
+import { LINK_WINDOW_MS, linkAppointments, registerConsultationRoutes } from "../agent/consultations.js";
 import { registerConversationRoutes } from "./conversation-routes.js";
 import { repositoryDirectory } from "./directory.js";
 import type { Deps } from "./engine.js";
@@ -10,12 +28,18 @@ import { registerLab } from "./lab.js";
 import { registerPersonRoutes } from "./person-routes.js";
 import { registerVoiceRoutes, type VoiceRoutesOptions } from "./routes.js";
 import { seedVoiceDemo } from "./seed.js";
-import { Store } from "./store.js";
+import { newId, Store } from "./store.js";
 import { startWorker, type WorkerHandle } from "./worker.js";
 
 export interface VoiceHandle {
   deps: Deps;
   store: Store;
+  /** Hands WhatsApp messages to the agent (only when the channel is on). */
+  inbound?: (messages: InboundMessage[]) => Promise<void>;
+  /** The proactive engine, for tests to run one pass (present when the agent options configure it). */
+  proactive?: { run: () => ReturnType<typeof runProactive> };
+  /** The clarification pass (asks a checker which medicine), for tests to run one pass (present when a WhatsApp gateway exists). */
+  clarify?: { run: () => ReturnType<typeof runClarifications> };
   /** Stops the embedded worker (the API calls it on close). */
   stop(): Promise<void>;
 }
@@ -36,13 +60,19 @@ export interface VoiceOptions {
   clock?: () => Date;
   /** Start the embedded worker. The server turns it on; tests drive the worker themselves. */
   startWorker?: boolean;
+  /** The WhatsApp channel of the agent: with a gateway, messages that arrive are answered. */
+  whatsapp?: { gateway?: WhatsAppGateway };
+  /** The proactive agent: off unless `enabled`. `everyS` is how often the worker runs it. */
+  agent?: { proactive?: PolicyConfig & { everyS: number } };
   log?: (message: string) => void;
   /** Test doubles for the providers (speech, prices, pharmacies, planner, Google...). */
-  overrides?: Partial<Pick<VoiceRoutesOptions, "notifier" | "prices" | "pharmacies" | "transcriber" | "speaker" | "extractFn" | "planner" | "google" | "googleFactory" | "googleOAuth">> & { /** The family agent's answers (conversations). Default: Claude when a key is set, else the rules. */ answerer?: Answerer };
+  overrides?: Partial<Pick<VoiceRoutesOptions, "notifier" | "prices" | "pharmacies" | "transcriber" | "speaker" | "extractFn" | "planner" | "google" | "googleFactory" | "googleOAuth">> & { /** The family agent's answers (conversations). Default: Claude when a key is set, else the rules. */ answerer?: Answerer; /** The model of the family agent (tools). Default: Claude when a key is set. */ complete?: Complete; /** Test double for the WhatsApp gateway. */ gateway?: WhatsAppGateway; /** Test double for the speech-to-text of a WhatsApp voice note. */ transcribe?: (audio: Buffer, mime: string) => Promise<string> };
 }
 
 /** Live updates reach the dashboards at most every 250 ms per person, however many things changed. */
 const LIVE_DEBOUNCE_MS = 250;
+/** A proposal can be confirmed for 30 minutes. */
+const PROPOSAL_TTL_MS = 30 * 60_000;
 
 /**
  * Plugs the active-listening module into the API: its own routes (`/api/voice/...`), the routes the web app reads
@@ -63,19 +93,104 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
     }, LIVE_DEBOUNCE_MS));
   };
 
-  const { answerer, ...providers } = o.overrides ?? {};
+  const { answerer, complete: _complete, gateway: _gateway, transcribe: _transcribe, ...providers } = o.overrides ?? {};
   const { deps } = registerVoiceRoutes(app, {
     cfg: o.config, store, now: o.clock, demoToken: o.demoToken, notify,
     returnOrigins: o.webOrigin ? [o.webOrigin] : [], ...providers,
   });
   registerPersonRoutes(app, { deps, directory, demoToken: o.demoToken });
-  registerConversationRoutes(app, { deps, directory, demoToken: o.demoToken, answerer: answerer ?? (o.config.anthropicKey ? claudeAnswerer({ apiKey: o.config.anthropicKey, model: o.config.llmModel }) : rulesAnswerer) });
+  const model: Complete | undefined = o.overrides?.complete ?? (answerer ? undefined : o.config.anthropicKey ? claudeComplete({ apiKey: o.config.anthropicKey, model: o.config.agentModel }) : undefined);
+  const agentStore = await createAgentStore(o.db);
+  const port: WritePort = {
+    async createTask(personId, text) {
+      await store.insertTodo({ id: newId("todo"), elder_id: personId, text, kind: "agent", source_event_id: null, created_at: deps.now().toISOString() });
+      notify(personId);
+    },
+    async claimTask(personId, taskId, caregiverId) {
+      const t = await store.getTodo(taskId);
+      if (!t || t.elder_id !== personId || t.done) return false;
+      if (t.owner_kind === "person" && t.owner_id && t.owner_id !== caregiverId) return false; // already someone else's
+      const ok = await store.patchTodo(taskId, { owner_kind: "person", owner_id: caregiverId, owner_since: deps.now().toISOString(), owner_via: "agent" });
+      if (ok) notify(personId);
+      return ok;
+    },
+    async markDone(personId, taskId, caregiverId) {
+      const t = await store.getTodo(taskId);
+      if (!t || t.elder_id !== personId || t.done) return false;
+      if (t.owner_kind === "person" && t.owner_id && t.owner_id !== caregiverId) return false;
+      const ok = await store.patchTodo(taskId, { done: true, done_by: caregiverId, done_at: deps.now().toISOString() });
+      if (ok) notify(personId);
+      return ok;
+    },
+  };
+  const appointmentsFrom = (personId: string, fromIso: string) => store.appointmentsFrom(personId, fromIso);
+  const consultationsOf = async (personId: string, fromIso: string) => {
+    const notes = await agentStore.consultationsSince(personId, fromIso);
+    return notes.length ? linkAppointments(notes, await appointmentsFrom(personId, new Date(Date.parse(fromIso) - LINK_WINDOW_MS).toISOString())) : notes;
+  };
+  const transcriber = transcriberFromConfig(o.config);
+  const transcribe = o.overrides?.transcribe ?? (async (audio: Buffer, mime: string) => transcriber.transcribe(audio, { hints: [], mime }));
+  const agent = createFamilyAgent({
+    propose: (personId, caregiverId, p) => { const at = deps.now(); return agentStore.createProposal({ personId, caregiverId, ...p, createdAt: at, expiresAt: new Date(at.getTime() + PROPOSAL_TTL_MS) }); },
+    complete: model,
+    data: (personId) => storeAgentData({ store, directory, personId, now: deps.now, consultations: consultationsOf }),
+    fallback: answerer ?? rulesAnswerer,
+    fallbackContext: (personId) => buildAgentContext(deps, directory, personId),
+    now: deps.now,
+    log: o.log,
+  });
+  registerConversationRoutes(app, { deps, directory, demoToken: o.demoToken, agent });
+  registerAgentRoutes(app, { store: agentStore, directory, demoToken: o.demoToken, port, now: deps.now });
+  registerConsultationRoutes(app, { store: agentStore, directory, transcribe, appointmentsFrom, demoToken: o.demoToken, now: deps.now });
+  let inbound: VoiceHandle["inbound"];
+  const gateway = o.overrides?.gateway ?? o.whatsapp?.gateway;
+  const clarify = createClarifyPort(deps);
+  if (gateway) {
+    const router = createChannelRouter({
+      agent, gateway, store: agentStore, directory,
+      conversations: storeConversations(store),
+      personIds: () => (o.demoPersonId ? [o.demoPersonId] : []),
+      transcribe,
+      clarify,
+      proposals: { execute: (id, caregiverId, decision) => executeProposal(agentStore, port, id, caregiverId, deps.now(), decision) },
+      consultations: { save: (c) => agentStore.saveConsultation(c) },
+      webUrl: o.webOrigin, now: deps.now, log: o.log,
+    });
+    // One delivery at a time: two overlapping webhooks must not race on the same conversation.
+    let chain: Promise<void> = Promise.resolve();
+    inbound = (messages) => (chain = chain.then(async () => {
+      try { await router.handle(messages); } catch (e) { o.log?.(`whatsapp inbound failed: ${e instanceof Error ? e.message : "error"}`); }
+    }));
+  }
   if (o.config.devTools) registerLab(app, { personId: o.demoPersonId ?? "person_seu_jose", webUrl: o.webOrigin });
 
+  const proactive = o.agent?.proactive;
+  let engine: EngineDeps | undefined;
+  if (proactive) {
+    const { everyS: _everyS, ...policy } = proactive;
+    engine = {
+      personIds: () => (o.demoPersonId ? [o.demoPersonId] : []),
+      data: (personId) => storeAgentData({ store, directory, personId, now: deps.now, consultations: consultationsOf }),
+      directory, store: agentStore, feed: storeFeed(store, notify), gateway, policy, now: deps.now, log: o.log,
+    };
+  }
+  const clarifyDeps: ClarifyDeps | undefined = gateway
+    ? { personIds: () => (o.demoPersonId ? [o.demoPersonId] : []), directory, clarify, store: agentStore, gateway, now: deps.now, log: o.log }
+    : undefined;
+  const runClarify = clarifyDeps ? () => runClarifications(clarifyDeps) : undefined;
+  const runEngine = engine ? () => runProactive(engine) : undefined;
+
   let worker: WorkerHandle | undefined;
-  if (o.startWorker && o.config.workerMode === "embedded") worker = await startWorker(deps, { log: o.log });
+  if (o.startWorker && o.config.workerMode === "embedded") {
+    const extras = [
+      ...(proactive?.enabled && runEngine ? [{ name: "agente-proativo", everyMs: proactive.everyS * 1000, run: runEngine }] : []),
+      ...(runClarify ? [{ name: "agente-esclarecimentos", everyMs: 60_000, run: runClarify }] : []),
+    ];
+    const extra = extras.length ? extras : undefined;
+    worker = await startWorker(deps, { log: o.log, ...(extra ? { extra } : {}) });
+  }
   return {
-    deps, store,
+    deps, store, inbound, ...(runEngine ? { proactive: { run: runEngine } } : {}), ...(runClarify ? { clarify: { run: runClarify } } : {}),
     async stop() {
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();

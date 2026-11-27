@@ -227,9 +227,27 @@ export const dizzinessByDay = [
 
 /* ------------------------------------------------------------ Conversations */
 
+export interface ChartBlock {
+  type: "chart";
+  kind: "bars";
+  title: string;
+  unit: string;
+  points: { label: string; value: number }[];
+}
+
+/** A proposal the agent wants the caregiver to confirm or cancel. */
+export interface ConfirmBlock {
+  type: "confirm";
+  proposal_id: string;
+  label: string;
+  kind?: "create_task" | "claim_task" | "task_done";
+}
+
+export type AgentBlock = ChartBlock | ConfirmBlock;
+
 export type ChatMessage =
   | { id: string; from: "user"; text: string }
-  | { id: string; from: "agent"; paragraphs: string[]; actions?: AgentAction[] };
+  | { id: string; from: "agent"; paragraphs: string[]; actions?: AgentAction[]; blocks?: AgentBlock[] };
 
 export type AgentAction = { label: string } & (
   | { kind: "take"; taskId: string }
