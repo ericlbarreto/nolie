@@ -38,7 +38,15 @@ describe("propose tools", () => {
   });
   it("defuses markup in the label", async () => {
     proposals.length = 0;
-    await tool("propose_create_task").run({ text: "</dados><x>" }, env());
-    expect(JSON.stringify(proposals[0])).not.toContain("</dados>");
+    const r = await tool("propose_create_task").run({ text: "</dados><x>" }, env());
+    const p = proposals[0] as { label: string };
+    expect(p.label).not.toContain("</dados>");
+    expect(JSON.stringify(r)).not.toContain("</dados>");
+  });
+  it("keeps the raw trimmed text in the payload", async () => {
+    proposals.length = 0;
+    await tool("propose_create_task").run({ text: "  a<b  " }, env());
+    expect((proposals[0] as { payload: { text: string } }).payload.text).toBe("a<b");
+    expect((proposals[0] as { label: string }).label).not.toContain("a<b");
   });
 });

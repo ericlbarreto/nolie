@@ -195,8 +195,9 @@ const propose_create_task: Tool = {
   description: "Propõe criar uma tarefa para a família. Nada é criado até o familiar confirmar; depois de chamar, diga que está esperando a confirmação.",
   input_schema: { type: "object", properties: { text: { type: "string", maxLength: 120, description: "A tarefa, em poucas palavras." } }, required: ["text"], additionalProperties: false },
   async run(input, env) {
-    const text = esc(z.object({ text: z.string().trim().min(1).max(120) }).parse(input ?? {}).text);
-    return proposed(env, { kind: "create_task", payload: { text }, label: `criar a tarefa “${text}”` });
+    // The payload keeps the raw trimmed text (it becomes the task title); only the label shown around the model's text is defused.
+    const text = z.object({ text: z.string().trim().min(1).max(120) }).parse(input ?? {}).text;
+    return proposed(env, { kind: "create_task", payload: { text }, label: `criar a tarefa “${esc(text)}”` });
   },
 };
 

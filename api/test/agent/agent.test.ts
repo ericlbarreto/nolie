@@ -37,6 +37,25 @@ describe("family agent", () => {
     expect(r.blocks[0]).toMatchObject({ type: "chart" });
   });
 
+  it("proposes through the sink when a caregiver is asking, and returns the confirm block", async () => {
+    const { complete } = script(use("propose_create_task", { text: "Ligar para a farmácia" }), text("Aguardando a sua confirmação."));
+    const propose = vi.fn(async () => ({ id: "prop_9" }));
+    const agent = createFamilyAgent({ complete, propose, data: () => fakeData(), fallback: async () => ["x"], fallbackContext: async () => ctx, now: () => NOW });
+    const r = await agent.reply({ personId: "p1", caregiverId: "cg_maria", text: "Cria uma tarefa", history: [] });
+    expect(r.source).toBe("agent");
+    expect(r.blocks).toEqual([{ type: "confirm", proposal_id: "prop_9", label: "criar a tarefa “Ligar para a farmácia”" }]);
+    expect(propose).toHaveBeenCalledWith("p1", "cg_maria", { kind: "create_task", payload: { text: "Ligar para a farmácia" }, label: "criar a tarefa “Ligar para a farmácia”" });
+  });
+
+  it("offers no propose tool without a caregiver, so no proposal can exist", async () => {
+    const { complete, requests } = script(text("Certo."));
+    const propose = vi.fn(async () => ({ id: "prop_9" }));
+    const agent = createFamilyAgent({ complete, propose, data: () => fakeData(), fallback: async () => ["x"], fallbackContext: async () => ctx, now: () => NOW });
+    await agent.reply({ personId: "p1", text: "Cria uma tarefa", history: [] });
+    expect(requests[0]!.tools.map((t) => t.name).filter((n) => n.startsWith("propose_"))).toEqual([]);
+    expect(propose).not.toHaveBeenCalled();
+  });
+
   it("sends the previous turns and today's date to the model", async () => {
     const { complete, requests } = script(text("Certo."));
     await agentWith(complete).reply({ personId: "p1", text: "E o remédio?", history });
