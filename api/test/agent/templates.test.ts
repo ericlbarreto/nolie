@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { main as nudgeMain, preview } from "../../tools/agent-nudge-check.js";
-import { buildTemplatePayload, main as templatesMain } from "../../tools/agent-templates.js";
+import { buildClarifyPayload, buildTemplatePayload, main as templatesMain } from "../../tools/agent-templates.js";
 
 describe("buildTemplatePayload", () => {
   const p = buildTemplatePayload();
@@ -18,6 +18,20 @@ describe("buildTemplatePayload", () => {
   });
   it("gives one example value per variable", () => {
     expect(body.example.body_text).toEqual([["Seu José falou de dor 3 vezes nesta semana."]]);
+  });
+});
+
+describe("buildClarifyPayload", () => {
+  const p = buildClarifyPayload();
+  const body = p.components[0]!;
+  it("is the question template Meta expects", () => {
+    expect(p.name).toBe("agente_pergunta");
+    expect(p.language).toBe("pt_BR");
+    expect(p.category).toBe("UTILITY");
+    expect(body.text).toBe("Nolie precisa conferir uma coisa: {{1}} Responda esta mensagem.");
+    expect(body.text.match(/\{\{\d+\}\}/g)).toEqual(["{{1}}"]);
+    expect(body.example.body_text).toHaveLength(1);
+    expect(body.example.body_text[0]).toHaveLength(1);
   });
 });
 

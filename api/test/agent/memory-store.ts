@@ -1,4 +1,4 @@
-import { DEFAULT_PREFS, type AgentStore, type Prefs, type Proposal } from "../../src/agent/store.js";
+import { DEFAULT_PREFS, type AgentStore, type Clarification, type Prefs, type Proposal } from "../../src/agent/store.js";
 
 /** In-memory AgentStore with the same semantics as the Mongo one, for fast engine and router tests. */
 export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Record<string, unknown>> } {
@@ -8,6 +8,7 @@ export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Rec
   const nudges = new Map<string, Record<string, unknown>>();
   const prefs = new Map<string, Prefs>();
   const proposals = new Map<string, Proposal>();
+  const clarifications = new Map<string, Clarification>();
   let seq = 0;
   return {
     nudges,
@@ -69,6 +70,21 @@ export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Rec
       if (!p || p.caregiverId !== caregiverId || p.status !== "open" || p.expiresAt <= now) return undefined;
       p.status = to;
       return { ...p };
+    },
+    async claimClarification(c) {
+      const key = `${c.eventId}|${c.caregiverId}`;
+      if (clarifications.has(key)) return false;
+      clarifications.set(key, { ...c, status: "open", awaitingName: false });
+      return true;
+    },
+    async openClarificationFor(caregiverId) {
+      const open = [...clarifications.values()].filter((c) => c.caregiverId === caregiverId && c.status === "open");
+      open.sort((a, b) => b.askedAt.getTime() - a.askedAt.getTime());
+      return open[0] && { ...open[0] };
+    },
+    async updateClarification(eventId, caregiverId, patch) {
+      const cur = clarifications.get(`${eventId}|${caregiverId}`);
+      if (cur) clarifications.set(`${eventId}|${caregiverId}`, { ...cur, ...patch });
     },
   };
 }

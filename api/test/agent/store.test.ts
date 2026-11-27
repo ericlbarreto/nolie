@@ -1,7 +1,8 @@
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
-import { afterAll, beforeAll, expect, it } from "vitest";
-import { createAgentStore } from "../../src/agent/store.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createAgentStore, type AgentStore } from "../../src/agent/store.js";
+import { createMemoryAgentStore } from "./memory-store.js";
 import { RUN, suite } from "../voice/harness.js";
 
 // The MongoDB driver comes through mongoose, like the voice store (it is not a direct dependency of the API).
@@ -76,4 +77,32 @@ suite("agent store", () => {
     expect(await store.takeProposal(b.id, "cg_maria", "cancelled", new Date(now.getTime() + 31 * 60_000 + 1000))).toBeUndefined();
     expect((await store.takeProposal(b.id, "cg_maria", "cancelled", new Date(now.getTime() + 2000)))?.status).toBe("cancelled");
   });
+});
+
+/** The same contract for the Mongo store and the in-memory fake the other tests use. */
+async function clarificationContract(store: AgentStore) {
+  const base = { eventId: "e1", personId: "p1", caregiverId: "cg_maria", options: [{ id: "m1", name: "Losartana", dose: "50 mg" }], quote: "Faltou o remédio", askedAt: new Date("2026-11-27T12:00:00Z") };
+  expect(await store.openClarificationFor("cg_maria")).toBeUndefined();
+  expect(await store.claimClarification(base)).toBe(true);
+  expect(await store.claimClarification(base)).toBe(false);
+  expect(await store.claimClarification({ ...base, caregiverId: "cg_pedro" })).toBe(true);
+  expect(await store.openClarificationFor("cg_maria")).toEqual({ ...base, status: "open", awaitingName: false });
+  expect(await store.openClarificationFor("cg_ana")).toBeUndefined();
+  await store.claimClarification({ ...base, eventId: "e2", quote: "Esqueci", askedAt: new Date("2026-11-27T13:00:00Z") });
+  expect((await store.openClarificationFor("cg_maria"))?.eventId).toBe("e2");
+  await store.updateClarification("e2", "cg_maria", { awaitingName: true });
+  expect((await store.openClarificationFor("cg_maria"))?.awaitingName).toBe(true);
+  await store.updateClarification("e2", "cg_maria", { status: "answered" });
+  expect((await store.openClarificationFor("cg_maria"))?.eventId).toBe("e1");
+  await store.updateClarification("e1", "cg_maria", { status: "skipped" });
+  expect(await store.openClarificationFor("cg_maria")).toBeUndefined();
+  expect((await store.openClarificationFor("cg_pedro"))?.eventId).toBe("e1");
+}
+
+describe("clarifications", () => {
+  it("in memory", async () => { await clarificationContract(createMemoryAgentStore()); });
+});
+
+suite("agent store clarifications", () => {
+  it("in Mongo", async () => { await clarificationContract(await createAgentStore(client!.db("t_clarify"))); });
 });

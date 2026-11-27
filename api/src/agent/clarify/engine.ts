@@ -1,0 +1,62 @@
+import type { PeopleDirectory } from "../../voice/store.js";
+import type { WhatsAppGateway } from "../channels/whatsapp/gateway.js";
+import { oneLine } from "../proactive/compose.js";
+import type { AgentStore } from "../store.js";
+import { askText } from "./choice.js";
+import type { ClarifyPort } from "./port.js";
+
+export const CLARIFY_TEMPLATE = "agente_pergunta";
+const WINDOW_MS = 24 * 3600_000;
+
+export interface ClarifyDeps {
+  personIds: () => string[];
+  directory: PeopleDirectory;
+  clarify: ClarifyPort;
+  store: AgentStore;
+  gateway?: WhatsAppGateway;
+  now: () => Date;
+  log?: (message: string) => void;
+}
+
+/**
+ * One pass: for each held medicine message, ask the first checker who accepted WhatsApp and turned it on. The
+ * question is claimed (unique per message and caregiver) before it is sent, so several workers never ask twice.
+ * A failed send keeps the claim; the one-time link remains the fallback. Never throws, never logs a phone or a message.
+ */
+export async function runClarifications(d: ClarifyDeps): Promise<{ asked: number }> {
+  const log = d.log ?? (() => {});
+  let asked = 0;
+  if (!d.gateway) return { asked };
+  const now = d.now();
+  for (const personId of d.personIds()) {
+    try {
+      const held = await d.clarify.held(personId);
+      if (!held.length) continue;
+      const caregivers = await d.directory.caregivers(personId);
+      let checker: (typeof caregivers)[number] | undefined;
+      for (const cg of caregivers) {
+        if (!cg.is_checker || cg.consents_whatsapp === false) continue;
+        if ((await d.store.getPrefs(cg.id)).whatsapp) { checker = cg; break; }
+      }
+      if (!checker) continue;
+      for (const h of held) {
+        let claimed = false;
+        try {
+          if (!(await d.store.claimClarification({ eventId: h.eventId, personId, caregiverId: checker.id, options: h.options, quote: h.quote, askedAt: now }))) continue;
+          claimed = true;
+          const text = askText(h.quote, h.options);
+          const last = await d.store.lastInbound(checker.id);
+          const open = !!last && now.getTime() - last.getTime() < WINDOW_MS;
+          const sent = open ? await d.gateway.sendText(checker.phone, text) : await d.gateway.sendTemplate(checker.phone, CLARIFY_TEMPLATE, "pt_BR", [oneLine(text)]);
+          if (sent.ok) asked++;
+          else log(`clarify: whatsapp failed (${sent.error})`);
+        } catch (error) {
+          log(`clarify: ask for ${checker.id} failed${claimed ? " (already claimed, not retried)" : ""} (${error instanceof Error ? error.name : "error"})`);
+        }
+      }
+    } catch (error) {
+      log(`clarify: person ${personId} failed (${error instanceof Error ? error.name : "error"})`);
+    }
+  }
+  return { asked };
+}

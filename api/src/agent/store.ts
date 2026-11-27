@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type mongoose from "mongoose";
+import type { Option } from "./clarify/choice.js";
 import type { ProposalKind } from "./tools.js";
 
 // The MongoDB driver comes through mongoose (already a dependency of the API), like the voice store.
@@ -12,6 +13,12 @@ export const DEFAULT_PREFS: Prefs = { feed: true, whatsapp: false };
 export interface Proposal {
   id: string; personId: string; caregiverId: string; kind: ProposalKind; payload: Record<string, string>; label: string;
   status: "open" | "done" | "cancelled"; createdAt: Date; expiresAt: Date;
+}
+
+/** A question about a held medicine that was put to one caregiver on WhatsApp. */
+export interface Clarification {
+  eventId: string; personId: string; caregiverId: string; options: Option[]; quote: string;
+  status: "open" | "answered" | "skipped"; awaitingName: boolean; askedAt: Date;
 }
 
 export interface AgentStore {
@@ -34,6 +41,11 @@ export interface AgentStore {
   openProposalFor(caregiverId: string, now: Date): Promise<Proposal | undefined>;
   /** Atomic: open -> `to`, only for the same caregiver and before expiry; undefined otherwise (taken, expired, or not theirs). */
   takeProposal(id: string, caregiverId: string, to: "done" | "cancelled", now: Date): Promise<Proposal | undefined>;
+  /** True the first time this (event, caregiver) is claimed; false for a repeat. */
+  claimClarification(c: Omit<Clarification, "status" | "awaitingName">): Promise<boolean>;
+  /** The newest clarification of this caregiver that is still open. */
+  openClarificationFor(caregiverId: string): Promise<Clarification | undefined>;
+  updateClarification(eventId: string, caregiverId: string, patch: Partial<Pick<Clarification, "status" | "awaitingName">>): Promise<void>;
 }
 
 const PREFIX = "agent_";
@@ -48,6 +60,13 @@ interface ProposalDoc {
 const toProposal = (d: ProposalDoc | null): Proposal | undefined =>
   d ? { id: d._id, personId: d.person_id, caregiverId: d.caregiver_id, kind: d.kind, payload: d.payload, label: d.label, status: d.status, createdAt: d.created_at, expiresAt: d.expires_at } : undefined;
 
+interface ClarificationDoc {
+  _id: string; event_id: string; person_id: string; caregiver_id: string; options: Option[]; quote: string;
+  status: Clarification["status"]; awaiting_name: boolean; asked_at: Date;
+}
+const toClarification = (d: ClarificationDoc | null): Clarification | undefined =>
+  d ? { eventId: d.event_id, personId: d.person_id, caregiverId: d.caregiver_id, options: d.options, quote: d.quote, status: d.status, awaitingName: d.awaiting_name, askedAt: d.asked_at } : undefined;
+
 /** The agent's own collections (prefix `agent_`), next to the voice and incident ones in the same database. */
 export async function createAgentStore(db: Db): Promise<AgentStore> {
   const inbound = db.collection<{ _id: string; at: Date }>(`${PREFIX}inbound`);
@@ -56,6 +75,8 @@ export async function createAgentStore(db: Db): Promise<AgentStore> {
   const nudges = db.collection<{ _id: string; caregiver_id: string; person_id: string; kind: string; day: string; at: Date }>(`${PREFIX}nudges`);
   const prefs = db.collection<{ _id: string; feed?: boolean; whatsapp?: boolean }>(`${PREFIX}prefs`);
   const proposals = db.collection<ProposalDoc>(`${PREFIX}proposals`);
+  const clarifications = db.collection<ClarificationDoc>(`${PREFIX}clarifications`);
+  await clarifications.createIndex({ caregiver_id: 1, status: 1, asked_at: -1 });
   await proposals.createIndex({ caregiver_id: 1, status: 1, created_at: -1 });
   await nudges.createIndex({ caregiver_id: 1, day: 1 });
   await inbound.createIndex({ at: 1 }, { expireAfterSeconds: SEVEN_DAYS_S });
@@ -123,6 +144,24 @@ export async function createAgentStore(db: Db): Promise<AgentStore> {
     },
     async takeProposal(id, caregiverId, to, now) {
       return toProposal(await proposals.findOneAndUpdate({ _id: id, caregiver_id: caregiverId, status: "open", expires_at: { $gt: now } }, { $set: { status: to } }, { returnDocument: "after" }));
+    },
+    async claimClarification(c) {
+      try {
+        await clarifications.insertOne({ _id: `${c.eventId}|${c.caregiverId}`, event_id: c.eventId, person_id: c.personId, caregiver_id: c.caregiverId, options: c.options, quote: c.quote, status: "open", awaiting_name: false, asked_at: c.askedAt });
+        return true;
+      } catch (e) {
+        if (isDuplicateKey(e)) return false;
+        throw e;
+      }
+    },
+    async openClarificationFor(caregiverId) {
+      return toClarification(await clarifications.findOne({ caregiver_id: caregiverId, status: "open" }, { sort: { asked_at: -1 } }));
+    },
+    async updateClarification(eventId, caregiverId, patch) {
+      const set: Partial<ClarificationDoc> = {};
+      if (patch.status !== undefined) set.status = patch.status;
+      if (patch.awaitingName !== undefined) set.awaiting_name = patch.awaitingName;
+      if (Object.keys(set).length) await clarifications.updateOne({ _id: `${eventId}|${caregiverId}` }, { $set: set });
     },
   };
 }
