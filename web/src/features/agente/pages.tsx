@@ -8,7 +8,10 @@ import { Proof, ViewToggle, WeekView, recadoStatus, toneClass, type RecadosView 
 import { personById, taskStatus, useAgente } from "./state";
 import { AgentSteps } from "./agent-steps";
 import { CheckCard } from "./check-card";
-import { DarkButton, LineButton } from "./ui";
+import { DarkButton, DrawnCheck, Initial } from "./ui";
+import { CategoryChip } from "./category";
+import { SeeMore } from "./see-more";
+import { Sparkle } from "../../components/brand";
 
 /**
  * The pages behind the home cards: the full lists (`/agente/tarefas`, `/agente/recados`) and the detail page of
@@ -120,93 +123,142 @@ export function RecadosPage() {
 
 /* ------------------------------------------------------------- details */
 
-/** One task in full: what he said, what the agent did, where to buy, the prices, who has it and the steps. */
+/** Where the task stands, as a coloured band with the one action that moves it forward. */
+function OwnerBand({ task }: { task: Task }) {
+  const { dispatch } = useAgente();
+  const status = taskStatus(task);
+  if (task.done) {
+    return (
+      <section aria-label="Situação" className="flex flex-wrap items-center gap-3 rounded-lg bg-resolved-soft px-5 py-4">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-resolved text-white"><DrawnCheck size={16} /></span>
+        <p className="text-base leading-6 font-semibold text-resolved">Feito por {personById(task.done.by).name} · {task.done.when}</p>
+      </section>
+    );
+  }
+  if (status === "owned" && task.owner.kind === "person") {
+    const p = personById(task.owner.person);
+    return (
+      <section aria-label="Situação" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-primary-soft px-5 py-4">
+        <div className="flex items-center gap-3">
+          <Initial letter={p.initial} size={36} tone="primary" />
+          <div className="flex flex-col">
+            <p className="text-base leading-6 font-semibold text-ink">{p.name} cuida disso</p>
+            <p className="text-[13px] leading-[18px] text-ink-muted">{/^às /.test(task.owner.since) ? `assumiu ${task.owner.since}` : task.owner.since === "agora" ? "assumiu agora" : `desde ${task.owner.since}`}{task.owner.via ? ` · ${task.owner.via}` : ""}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <AskMenu taskId={task.id} label="Passar para outra pessoa" />
+          <DarkButton onClick={() => dispatch({ type: "done", taskId: task.id })}>Marcar como feito</DarkButton>
+        </div>
+      </section>
+    );
+  }
+  return (
+    <section aria-label="Situação" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EBCB8B] bg-pending-soft px-5 py-4">
+      <div className="flex items-center gap-3">
+        <span className="dot-ping relative flex size-3 shrink-0 rounded-full bg-pending text-pending" />
+        <div className="flex flex-col">
+          <p className="text-base leading-6 font-semibold text-pending">{status === "group" ? "Perguntado à família, ninguém respondeu ainda" : "Ninguém ficou com isso ainda"}</p>
+          <p className="text-[13px] leading-[18px] text-ink-muted">Assuma você ou peça para alguém da família.</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <DarkButton onClick={() => dispatch({ type: "take", taskId: task.id })}>Eu cuido disso</DarkButton>
+        <AskMenu taskId={task.id} label="Pedir para alguém" withChevron />
+      </div>
+    </section>
+  );
+}
+
+/** What he said, big, as a quote: the reason the task exists. */
+function QuoteBlock({ quote, when, detail }: { quote: string; when: string; detail?: string }) {
+  return (
+    <section aria-labelledby="t-disse" className="relative flex flex-col gap-2 overflow-hidden rounded-lg bg-paper px-6 py-5 pl-7">
+      <span aria-hidden className="absolute top-0 bottom-0 left-0 w-1 bg-primary" />
+      <h2 id="t-disse" className="flex items-center gap-2 text-[13px] leading-4 font-medium text-primary-strong">
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" /></svg>
+        Seu José disse na pulseira · {when}
+      </h2>
+      <p className="text-[22px] leading-[32px] font-medium tracking-[-0.01em] text-ink">{quote}</p>
+      {detail && <p className="text-sm leading-[22px] text-ink-muted">{detail}</p>}
+    </section>
+  );
+}
+
+/** One task in full: where it stands, what he said, the prices and the place, what the agent did, and its history. */
 export function TaskDetailPage() {
   const { taskId } = useParams();
-  const { state, dispatch } = useAgente();
+  const { state } = useAgente();
   const back = { to: "/agente/tarefas", label: "Precisa de alguém" };
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return <NotFound what="essa tarefa" back={back} />;
-  const status = taskStatus(task);
   const recado = state.recados.find((r) => r.taskId === task.id);
 
-  const steps: { when: string; text: string }[] = [{ when: task.requestedAt, text: "O Seu José pediu e o agente criou a tarefa." }];
-  if (task.owner.kind === "person") steps.push({ when: task.owner.since === "agora" ? "agora" : task.owner.since, text: `${personById(task.owner.person).name} assumiu${task.owner.via ? ` ${task.owner.via}` : ""}.` });
-  if (task.owner.kind === "group") steps.push({ when: "", text: "Perguntado no grupo da família. Quem responder primeiro fica com a tarefa." });
-  if (task.done) steps.push({ when: task.done.when, text: `${personById(task.done.by).name} marcou como feito.` });
+  const steps: { when: string; text: string; tone: "ink" | "primary" | "resolved" }[] = [{ when: task.requestedAt, text: "O Seu José pediu e o agente criou a tarefa.", tone: "ink" }];
+  if (task.owner.kind === "person") steps.push({ when: task.owner.since === "agora" ? "agora" : task.owner.since, text: `${personById(task.owner.person).name} assumiu${task.owner.via ? ` ${task.owner.via}` : ""}.`, tone: "primary" });
+  if (task.owner.kind === "group") steps.push({ when: "", text: "Perguntado à família. Quem responder primeiro fica com a tarefa.", tone: "primary" });
+  if (task.done) steps.push({ when: task.done.when, text: `${personById(task.done.by).name} marcou como feito.`, tone: "resolved" });
+  const dot = { ink: "bg-ink", primary: "bg-primary-strong", resolved: "bg-resolved" };
 
   return (
-    <Shell back={back} title={task.title} subtitle={`${task.category} · pedido às ${task.requestedAt}`}>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="flex min-w-0 flex-col gap-6">
-          {task.quote && (
-            <section className={card} aria-labelledby="t-disse">
-              <h2 id="t-disse" className={h2}>O que ele disse</h2>
-              <p className="text-[20px] leading-[30px] font-medium text-ink">{task.quote}</p>
-              {task.detail && <p className="text-sm leading-[22px] text-ink-muted">{task.detail}</p>}
-            </section>
-          )}
+    <Shell back={back} title={task.title} subtitle={<span className="flex flex-wrap items-center gap-2"><CategoryChip category={task.category} /> pedido às {task.requestedAt}</span>}>
+      <div className="flex max-w-[1100px] flex-col gap-6">
+        <OwnerBand task={task} />
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex min-w-0 flex-col gap-6">
+            {task.quote && <QuoteBlock quote={task.quote} when={task.requestedAt} detail={task.detail} />}
 
-          {recado && (
-            <section className={card} aria-labelledby="t-agente">
-              <h2 id="t-agente" className={h2}>O que o agente fez</h2>
-              <p className="text-[15px] leading-6 text-ink">{recado.action}</p>
-              {hasLinks(recado) && <Proof proof={{ ...recado.proof, prices: undefined }} />}
-              <Link to={recadoPath(recado.id)} className="w-fit rounded-sm text-[14px] leading-5 font-medium text-ink underline underline-offset-4">Abrir o recado →</Link>
-            </section>
-          )}
-
-          <AgentSteps eventId={task.eventId} />
-
-          {(task.place || task.prices) && (
-            <section className={card} aria-labelledby="t-comprar">
-              <h2 id="t-comprar" className={h2}>{task.prices ? "Onde comprar" : "Local"}</h2>
-              {task.place && (
-                <div className="flex items-center justify-between gap-4 rounded-md bg-paper px-4 py-[14px]">
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <p className="text-sm leading-5 font-medium text-ink">{task.place.name} · {task.place.distance}</p>
-                    <p className="text-xs leading-[18px] text-ink-muted">{task.place.detail}</p>
+            {(task.place || task.prices) && (
+              <section className={card} aria-labelledby="t-comprar">
+                <h2 id="t-comprar" className={h2}>{task.prices ? "Onde comprar" : "Local"}</h2>
+                {task.place && (
+                  <div className="flex items-center justify-between gap-4 rounded-md bg-paper px-4 py-[14px]">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-primary-strong">
+                        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z" stroke="currentColor" strokeWidth="2" fill="none" /><circle cx="12" cy="9.5" r="2.5" fill="currentColor" /></svg>
+                      </span>
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <p className="text-sm leading-5 font-medium text-ink">{task.place.name} · {task.place.distance}</p>
+                        <p className="text-xs leading-[18px] text-ink-muted">{task.place.detail}</p>
+                      </div>
+                    </div>
+                    <a href={mapsUrl(task.place.mapsQuery)} target="_blank" rel="noreferrer" className="shrink-0 rounded-sm text-[14px] leading-5 font-medium whitespace-nowrap text-primary-strong underline-offset-4 hover:underline">Ver rota →</a>
                   </div>
-                  <a href={mapsUrl(task.place.mapsQuery)} target="_blank" rel="noreferrer" className="shrink-0 rounded-sm text-[14px] leading-5 font-medium whitespace-nowrap text-ink underline-offset-4 hover:underline">Ver rota →</a>
-                </div>
-              )}
-              {task.prices && <PriceOffers prices={task.prices} />}
-            </section>
-          )}
-        </div>
-
-        <aside className="flex flex-col gap-6">
-          <section className={card} aria-labelledby="t-quem">
-            <h2 id="t-quem" className={h2}>Quem cuida</h2>
-            {status === "done" ? <p className="text-[14px] leading-5 font-medium text-resolved">Feito</p> : <OwnerLabel task={task} />}
-            {status !== "done" && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {status === "open" ? (
-                  <>
-                    <DarkButton onClick={() => dispatch({ type: "take", taskId: task.id })}>Eu cuido disso</DarkButton>
-                    <AskMenu taskId={task.id} label="Pedir para alguém" withChevron />
-                  </>
-                ) : (
-                  <>
-                    <AskMenu taskId={task.id} label="Passar para outra pessoa" />
-                    <LineButton onClick={() => dispatch({ type: "done", taskId: task.id })}>Marcar como feito</LineButton>
-                  </>
                 )}
-              </div>
+                {task.prices && <PriceOffers prices={task.prices} />}
+              </section>
             )}
-          </section>
-          <section className={card} aria-labelledby="t-passos">
-            <h2 id="t-passos" className={h2}>Histórico</h2>
-            <ol className="flex flex-col gap-3">
-              {steps.map((s, i) => (
-                <li key={i} className="flex gap-3 text-[14px] leading-5">
-                  <span className="w-[52px] shrink-0 font-semibold text-ink">{s.when}</span>
-                  <span className="text-ink-muted">{s.text}</span>
-                </li>
-              ))}
-            </ol>
-          </section>
-        </aside>
+
+            {recado && (
+              <section className={card} aria-labelledby="t-agente">
+                <h2 id="t-agente" className={`${h2} flex items-center gap-2`}><span className="text-primary-strong"><Sparkle size={16} /></span>O que o agente fez</h2>
+                <p className="text-[15px] leading-6 text-ink">{recado.action}</p>
+                {hasLinks(recado) && <Proof proof={{ ...recado.proof, prices: undefined }} />}
+                <SeeMore to={recadoPath(recado.id)}>Abrir o recado</SeeMore>
+              </section>
+            )}
+
+            <AgentSteps eventId={task.eventId} />
+          </div>
+
+          <aside className="flex flex-col gap-6">
+            <section className={card} aria-labelledby="t-passos">
+              <h2 id="t-passos" className={h2}>Histórico</h2>
+              <ol className="relative flex flex-col gap-4">
+                <span aria-hidden className="absolute top-2 bottom-2 left-[4px] w-px bg-rule" />
+                {steps.map((st, i) => (
+                  <li key={i} className="relative flex gap-3 text-[14px] leading-5">
+                    <span className={`relative mt-1.5 size-2.5 shrink-0 rounded-full ring-4 ring-white ${dot[st.tone]}`} />
+                    <span className="flex flex-col">
+                      {st.when && <span className="font-semibold text-ink">{st.when}</span>}
+                      <span className="text-ink-muted">{st.text}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          </aside>
+        </div>
       </div>
     </Shell>
   );
@@ -226,7 +278,7 @@ export function RecadoDetailPage() {
   const waiting = /aguardando/i.test(recado.status ?? "") || weight >= 2;
 
   return (
-    <Shell back={back} title={recado.quote} subtitle={`${recado.time} · ${recado.category}`}>
+    <Shell back={back} title={recado.quote} subtitle={<span className="flex flex-wrap items-center gap-2"><CategoryChip category={recado.category} /> {recado.time}</span>}>
       <div className="grid max-w-[900px] gap-6">
         <CheckCard eventId={recado.id} quote={recado.quote} />
 

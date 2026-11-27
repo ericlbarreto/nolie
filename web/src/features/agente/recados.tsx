@@ -1,5 +1,6 @@
 import { motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
+import { CategoryChip } from "./category";
 import type { Recado, Task } from "./data";
 import { personById, taskStatus, useAgente } from "./state";
 
@@ -141,13 +142,10 @@ export function WeekView() {
                         many ? `py-[14px] ${last ? "" : "border-b border-primary-soft"}` : "pt-[14px] pb-[18px]"
                       }`}
                     >
-                      <span className="w-[48px] shrink-0 text-base leading-[22px] font-black text-ink md:w-[56px]">{it.time}</span>
+                      <span className="w-[48px] shrink-0 text-base leading-[22px] font-semibold text-ink md:w-[56px]">{it.time}</span>
                       <span className="min-w-0 grow basis-0 text-base leading-[22px] font-semibold text-ink">{it.quote}</span>
-                      <span
-                        className={`shrink-0 text-xs leading-[18px] ${doneBy ? "font-medium text-resolved" : "text-ink-muted"}`}
-                      >
-                        {doneBy ? `Feito por ${doneBy}` : it.category}
-                      </span>
+                      {doneBy && <span className="shrink-0 text-xs leading-[18px] font-medium text-resolved">Feito por {doneBy}</span>}
+                      <CategoryChip category={it.category} />
                     </li>
                   );
                 })}

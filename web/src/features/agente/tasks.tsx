@@ -5,23 +5,27 @@ import { people, type PersonId, type PriceInfo, type Task } from "./data";
 import { personById, useAgente, workload } from "./state";
 import { ChevronDown, Initial, LineButton, PlusIcon } from "./ui";
 import { liveEnabled, useLiveMembers } from "./live";
+import { priceValue } from "./priority";
 import { viewer } from "./people";
 
 /** The offers the agent found, with where they came from, so the family can check them. */
 export function PriceOffers({ prices }: { prices: PriceInfo }) {
   const real = prices.source === "web";
   return (
-    <div className="flex flex-col gap-2 rounded-md bg-white px-4 py-[14px]" data-testid="price-offers">
+    <div className="flex flex-col gap-2" data-testid="price-offers">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="text-sm leading-5 font-medium text-ink">{real ? "Preços encontrados na web" : "Preços de EXEMPLO (não são reais)"}</p>
         <p className="text-xs leading-[18px] text-ink-muted">{real ? `buscado hoje às ${prices.foundAt}` : `exemplo gravado · ${prices.foundAt}`}</p>
       </div>
-      <ul className="flex flex-col divide-y divide-rule">
-        {prices.offers.map((o) => (
-          <li key={o.url} className="flex items-center justify-between gap-3 py-[7px]">
-            <span className="min-w-0 truncate text-sm leading-5 text-ink">{o.store}</span>
+      <ul className="flex flex-col gap-1">
+        {[...prices.offers].sort((a, b) => priceValue(a.price) - priceValue(b.price)).map((o, i) => (
+          <li key={o.url} className={`flex items-center justify-between gap-3 rounded-md px-3 py-2 ${i === 0 ? "bg-resolved-soft" : ""}`}>
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-sm leading-5 text-ink">{o.store}</span>
+              {i === 0 && prices.offers.length > 1 && <span className="shrink-0 rounded-full bg-resolved px-2 py-px text-[12px] leading-4 font-medium text-white">mais barato</span>}
+            </span>
             <span className="flex shrink-0 items-center gap-3">
-              <span className="text-sm leading-5 font-semibold text-ink">{o.price}</span>
+              <span className={`leading-5 font-semibold ${i === 0 ? "text-[17px] text-resolved" : "text-sm text-ink"}`}>{o.price}</span>
               <a href={o.url} target="_blank" rel="noreferrer" className="text-xs leading-[18px] font-medium text-ink underline-offset-4 hover:underline">
                 Ver na loja ↗
               </a>

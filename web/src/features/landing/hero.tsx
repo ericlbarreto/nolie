@@ -165,8 +165,8 @@ export function Hero({ onOpenQr }: { onOpenQr: () => void }) {
             <VoiceChip text="“O remédio da pressão tá acabando.”" className="max-w-[86vw]" />
           </FloatingCard>
           <FloatingCard delay={1.4} from={{ x: 40 }} depth={0.6} px={px} py={py} float={10} className="top-[120px] right-6 hidden w-[340px] md:block lg:top-[200px] lg:right-10">
-            <WhatsAppNotification sender="Família do Seu José">
-              Nolie: Seu José avisou que o remédio da pressão está acabando. Quem compra?
+            <WhatsAppNotification sender="Nolie">
+              Seu José avisou que o remédio da pressão está acabando. Você consegue comprar?
             </WhatsAppNotification>
           </FloatingCard>
           <FloatingCard delay={2.1} from={{ y: 40 }} depth={0.9} px={px} py={py} float={6} className="right-6 bottom-20 hidden w-[280px] md:block lg:right-[120px] lg:bottom-24">
