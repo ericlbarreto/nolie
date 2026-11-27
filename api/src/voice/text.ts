@@ -43,11 +43,35 @@ export function aliasMatches(alias: string, hayNorm: string): boolean {
  * Nome de remedio que o idoso FALOU e que nao esta no cadastro ("paracetamol"). So vira sugestao quando
  * parece um nome (uma palavra, sem "do/da/de/pra"): "o remedio do coracao" e descricao, nao nome.
  */
+/** Words that describe a pill instead of naming it ("o remédio branco"): never a name to search for. */
+const MED_DESCRIPTORS = new Set(["branco", "branca", "azul", "verde", "amarelo", "amarela", "vermelho", "vermelha", "rosa", "laranja", "roxo", "preto", "preta", "grande", "pequeno", "pequena", "redondo", "redonda", "comprido", "comprida", "outro", "outra", "mesmo", "mesma", "novo", "nova", "velho", "velha", "forte", "fraco", "fraca", "bom", "boa", "tal", "negocio", "coisa", "treco", "liquido", "gotas", "xarope", "pomada", "creme"]);
 export function suggestMedName(spoken: string | null | undefined): string | null {
   if (!spoken) return null;
+  if (norm(spoken).split(/[^a-z0-9]+/).some((w) => MED_DESCRIPTORS.has(w))) return null;
   if (/\b(d[aeo]s?|pra|pro|para)\b/.test(norm(spoken))) return null;
   const words = spoken.trim().split(/\s+/).filter((w) => w.length >= 3 && !MED_STOP.has(norm(w)));
   const only = words[0];
   if (words.length !== 1 || !only || !/^[\p{L}]{5,40}$/u.test(only)) return null;
   return only.charAt(0).toUpperCase() + only.slice(1).toLowerCase();
+}
+
+/**
+ * Words the speech recogniser should prefer (Deepgram "keyterm"): the days of the week, as they are written, and the words of the
+ * appointments. Without them the recogniser sometimes glues "quarta feira" into "quartafeira" or writes "5ª feira".
+ */
+export const SPEECH_VOCAB = [
+  "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo",
+  "consulta", "cardiologista", "ortopedista", "exame", "farmácia",
+];
+
+const WEEKDAY_NAME: Record<string, string> = { segunda: "segunda", terca: "terça", "terça": "terça", quarta: "quarta", quinta: "quinta", sexta: "sexta" };
+/**
+ * Writes the days of the week the usual way ("quartafeira", "quarta feira", "Quarta - feira" -> "quarta-feira") so the phrase that is
+ * stored, shown and read by the agent is the one that was said. Only the five "-feira" days: nothing else is touched.
+ */
+export function normalizeTranscript(text: string): string {
+  return text.replace(/\b(segunda|ter[cç]a|quarta|quinta|sexta)\s*-?\s*feiras?\b/gi, (m, d: string) => {
+    const base = WEEKDAY_NAME[d.toLowerCase()] ?? d.toLowerCase();
+    return `${/^[A-ZÀ-Ý]/.test(m) ? base[0]!.toUpperCase() + base.slice(1) : base}-feira${/feiras$/i.test(m) ? "s" : ""}`;
+  });
 }

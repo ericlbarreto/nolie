@@ -121,7 +121,7 @@ main{max-width:1120px;margin:0 auto;padding:22px 20px 40px}
       <button class="btn small" id="saveAddr">Salvar endereço</button>
       <button class="btn ghost small" id="reset">Limpar relatos da demo</button>
     </div>
-    <div class="small muted" style="margin-top:6px">O endereço vai só ao OpenStreetMap, para buscar farmácias. Use um endereço fictício ou público.</div>
+    <div class="small muted" style="margin-top:6px">O endereço serve só para buscar farmácias perto. Use um endereço fictício ou público.</div>
   </div>
   <p class="disclaimer">Dados sintéticos. Não substitui o 192.</p>
 </main>
@@ -184,7 +184,7 @@ function render(){
   if(pq){ const r=pq.a.result; const src=r.source==='web'?'encontradas na web':'EXEMPLO de demonstração (não são preços reais)';
     $('offersNote').textContent=`Pedido: ${pq.ev.details.alias||pq.ev.details.medication_name||'remédio'} · ofertas ${src}${r.found_at?' · '+hhmm(r.found_at):''} · podem mudar; nada foi comprado`;
     $('offers').innerHTML=(r.offers?.length?r.offers.map(o=>`<div class="offer"><div><b style="font-size:14px">${esc(o.store)}</b><div class="small"><a href="${esc(o.url)}" target="_blank" rel="noopener">ver oferta</a></div></div><b>R$ ${Number(o.price_brl).toFixed(2).replace('.',',')}</b></div>`).join(''):`<div class="empty">Sem ofertas de preço${r.price_error?' ('+esc(r.price_error)+')':''}.</div>`)
-      +`<div class="small muted" style="margin-top:10px">Farmácias perto (${r.pharmacies_source==='osm'?'OpenStreetMap':'exemplo'}):</div>`
+      +`<div class="small muted" style="margin-top:10px">Farmácias perto${r.pharmacies_source==='osm'?'':' (exemplo)'}:</div>`
       +((r.pharmacies||[]).map(p=>`<div class="offer"><div><b style="font-size:14px">${esc(p.name)}</b><div class="small muted">${esc(p.address||'')} · ${p.distance_m} m${p.opening_hours?' · '+esc(p.opening_hours):''}${p.phone?' · '+esc(p.phone):''}</div></div>${p.route_url?`<a class="small" href="${esc(p.route_url)}" target="_blank" rel="noopener">Ver rota →</a>`:''}</div>`).join('')||'<div class="small muted">nenhuma encontrada</div>');
   } else { $('offersNote').textContent=''; $('offers').innerHTML='<div class="empty">Diga “o remédio da pressão tá acabando” no relógio.</div>'; }
 

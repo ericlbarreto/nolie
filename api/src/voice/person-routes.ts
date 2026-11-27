@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { bearerAuthorizer } from "../routes/authorize.js";
-import { changed, type Deps } from "./engine.js";
+import { changed, confirmEvent, rejectEvent, retryAction, type Deps } from "./engine.js";
 import type { ActionRow, EventRow, PeopleDirectory, TodoRow } from "./store.js";
 import { weeklySummary } from "./summary.js";
 
@@ -190,6 +190,47 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       return { range, sort: q.sort, from: from.toISOString(), to: to.toISOString(), total: all.length, counts, items: q.limit ? sorted.slice(0, q.limit) : sorted };
     });
 
+    // ---- the caregiver's answer on the screen: "that is what he said" / "that is not it" ----
+    const MED_TYPES = ["medication_out", "medication_missed"];
+    const cleanText = (x?: string) => (x ?? "").replace(/[^\p{L}\p{N} .,%/+-]/gu, "").replace(/\s+/g, " ").trim();
+    /** The same decision the WhatsApp link offers, from the Agente screen. A medicine without a name needs one (typed or the suggested one). */
+    app.post<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId/confirm", async (req, reply) => {
+      const b = z.object({ medication_name: z.string().max(60).optional(), medication_dose: z.string().max(30).optional() }).parse(req.body ?? {});
+      const ev = await store.getEvent(req.params.eventId);
+      if (!ev || ev.elder_id !== req.params.personId) return reply.code(404).send({ error: "message_not_found" });
+      if (ev.status !== "pending") return reply.code(409).send({ error: "already_answered", status: ev.status });
+      if (MED_TYPES.includes(ev.type)) {
+        const typed = cleanText(b.medication_name);
+        const suggested = typeof ev.details.medication_suggested === "string" ? ev.details.medication_suggested : "";
+        const name = typed || (ev.details.medication_name ? "" : suggested);
+        if (name) await store.setEventDetails(ev.id, { medication_name: name, medication_dose: cleanText(b.medication_dose) || null, medication_source: "caregiver_screen" });
+        else if (!ev.details.medication_name) return reply.code(400).send({ error: "medication_required" });
+        else if (cleanText(b.medication_dose)) await store.setEventDetails(ev.id, { medication_dose: cleanText(b.medication_dose) });
+      }
+      await confirmEvent(deps, ev.id, { fromChecker: true, wait: false });
+      return { ok: true };
+    });
+    /** "Não foi isso": nothing runs. */
+    app.post<{ Params: { personId: string; eventId: string } }>("/api/persons/:personId/messages/:eventId/reject", async (req, reply) => {
+      const ev = await store.getEvent(req.params.eventId);
+      if (!ev || ev.elder_id !== req.params.personId) return reply.code(404).send({ error: "message_not_found" });
+      if (ev.status !== "pending") return reply.code(409).send({ error: "already_answered", status: ev.status });
+      await rejectEvent(deps, ev.id);
+      return { ok: true };
+    });
+
+    /** "Tentar de novo" on a step that failed (the day could not be read, Google needed to reconnect, a send failed...). */
+    app.post<{ Params: { personId: string; eventId: string; actionId: string } }>("/api/persons/:personId/messages/:eventId/steps/:actionId/retry", async (req, reply) => {
+      const ev = await store.getEvent(req.params.eventId);
+      if (!ev || ev.elder_id !== req.params.personId) return reply.code(404).send({ error: "message_not_found" });
+      const step = (await store.actionsOfEvent(ev.id)).find((x) => x.id === req.params.actionId);
+      if (!step) return reply.code(404).send({ error: "step_not_found" });
+      if (step.status !== "failed") return reply.code(409).send({ error: "step_not_failed", status: step.status });
+      if (!(await retryAction(deps, step.id))) return reply.code(409).send({ error: "step_busy" });
+      changed(deps, ev.elder_id);
+      return { ok: true };
+    });
+
     // ---- one message, in full: what he said, what was understood, what the agent planned and did ----
     const STEP_LABEL: Record<string, string> = {
       price_quote: "Buscar preços e farmácias perto", todo: "Criar a tarefa", reminder: "Agendar o lembrete", calendar: "Marcar na agenda do Nolie",
@@ -243,7 +284,7 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
         plan: {
           source: plan.source ?? null, model: plan.model ?? null, notes: plan.notes ?? [],
           steps: actions.map((a) => ({
-            kind: a.kind, label: STEP_LABEL[a.kind] ?? a.kind, reason: a.reason ?? null, status: a.status, summary: stepSummary(a),
+            id: a.id, kind: a.kind, label: STEP_LABEL[a.kind] ?? a.kind, reason: a.reason ?? null, status: a.status, summary: stepSummary(a),
             error: a.error ? (ERROR_HINT[a.error.split(":")[0]!.trim()] ?? a.error.slice(0, 120)) : null, needs_caregiver: !!a.needs_caregiver, link: link(a),
           })),
         },
@@ -365,6 +406,35 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
         unassigned: tasks.filter((t) => !t.done && t.owner.kind === "none").length,
         asked_in_group: tasks.filter((t) => !t.done && t.owner.kind === "group").length,
       };
+    });
+
+    // ---- the home address of the person (the settings menu): used to look for pharmacies and shown in a fall report ----
+    const addrText = (max: number) => z.string().transform((x) => x.replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim()).pipe(z.string().min(1).max(max));
+    const HomeBody = z.object({
+      address: addrText(140),                                   // street, number, neighbourhood
+      city: addrText(80),
+      state: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, "UF com 2 letras").optional(),
+      postal_code: z.string().trim().regex(/^\d{5}-?\d{3}$/, "CEP no formato 00000-000").optional(),
+    });
+    const fullAddress = (h: { address: string; city: string; state?: string | null; postal_code?: string | null }) =>
+      `${h.address}, ${h.city}${h.state ? ` - ${h.state}` : ""}${h.postal_code ? `, CEP ${h.postal_code}` : ""}`;
+    const readHome = async (personId: string) => {
+      const e = await store.getElder(personId);
+      return e ? { person_id: personId, name: e.name, address: e.address ?? "", city: e.city ?? "", state: e.state ?? "", postal_code: e.postal_code ?? "" } : undefined;
+    };
+    app.get<{ Params: { personId: string } }>("/api/persons/:personId/home", async (req, reply) => {
+      const h = await readHome(req.params.personId);
+      return h ?? reply.code(404).send({ error: "person_not_found" });
+    });
+    app.put<{ Params: { personId: string } }>("/api/persons/:personId/home", async (req, reply) => {
+      const { personId } = req.params;
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      const b = HomeBody.parse(req.body);
+      const postal = b.postal_code ? b.postal_code.replace(/^(\d{5})-?(\d{3})$/, "$1-$2") : null;
+      await store.updateElder(personId, { address: b.address, city: b.city, state: b.state ?? null, postal_code: postal });
+      await directory.updateHomeAddress?.(personId, fullAddress({ ...b, postal_code: postal })); // one address for the fall report too
+      changed(deps, personId);
+      return { ok: true, home: await readHome(personId) };
     });
 
     // ---- the caregiver's own profile (the settings menu) ----

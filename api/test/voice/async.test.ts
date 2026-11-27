@@ -175,9 +175,23 @@ suite("remedio: o apelido casa pelas palavras-chave (caso real: 'remedio DE pres
   });
 });
 
-import { suggestMedName } from "../../src/voice/text.js";
+import { normalizeTranscript, suggestMedName } from "../../src/voice/text.js";
 import { runDueActions as runActions } from "../../src/voice/engine.js";
 import type { PriceProvider } from "../../src/voice/providers.js";
+
+suite("normalizeTranscript: dias da semana como o transcritor os junta", () => {
+  it("quartafeira / quarta feira / Quarta - feira => quarta-feira", () => {
+    expect(normalizeTranscript("na quartafeira às três")).toBe("na quarta-feira às três");
+    expect(normalizeTranscript("na quarta feira às três")).toBe("na quarta-feira às três");
+    expect(normalizeTranscript("Quarta - feira de manhã")).toBe("Quarta-feira de manhã");
+    expect(normalizeTranscript("sextafeira, quintafeira e terçafeira")).toBe("sexta-feira, quinta-feira e terça-feira");
+    expect(normalizeTranscript("nas segundas-feiras")).toBe("nas segundas-feiras");
+  });
+  it("nao mexe no resto: 'quarta' sozinha, sabado, domingo, numeros", () => {
+    expect(normalizeTranscript("quarta às 15h, sábado e domingo")).toBe("quarta às 15h, sábado e domingo");
+    expect(normalizeTranscript("")).toBe("");
+  });
+});
 
 suite("cenario do Mateus: 'Acabei esquecendo de comprar o paracetamol para vovo tomar a noite'", () => {
   const FRASE = "Acabei esquecendo de comprar o paracetamol para vovô tomar a noite";
@@ -186,15 +200,44 @@ suite("cenario do Mateus: 'Acabei esquecendo de comprar o paracetamol para vovo 
     expect(suggestMedName("o Paracetamol")).toBe("Paracetamol");
     expect(suggestMedName("o remédio do coração")).toBeNull(); // descricao
     expect(suggestMedName("remédio")).toBeNull();
+    expect(suggestMedName("o remédio branco")).toBeNull(); // cor/forma: descreve, nao nomeia
+    expect(suggestMedName("remédio pequeno")).toBeNull();
+    expect(suggestMedName("Novalgina")).toBe("Novalgina");
     expect(suggestMedName(null)).toBeNull();
+  });
+  it("fora do cadastro e com confianca boa: NAO retem; busca o preco pelo nome falado na web", async () => {
+    const queries: unknown[] = [];
+    const prices: PriceProvider = { async search(q) { queries.push(q); return { offers: [{ store: "Loja X", price_brl: 7.9, url: "https://x.test/p" }], source: "web", found_at: "2026-11-15T17:00:00Z" }; } };
+    const store = await h.fresh();
+    const { app, deps } = buildApp({
+      cfg: loadConfig({ OSM: "0", COMMIT_WINDOW_S: "0" }), store, now: () => new Date("2026-11-15T17:00:00Z"), notifier: { async send() { return { ok: true }; } }, prices,
+      extractFn: async () => [{ type: "medication_out", raw_quote: "Preciso comprar Novalgina", confidence: 0.95, urgent: false, medication_text: "Novalgina" }],
+    });
+    const b = (await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "Preciso comprar Novalgina" } })).json();
+    expect(b.needs_confirmation).toBe(false);
+    expect(b.ack.title).toBe("Anotei: Novalgina acabou");
+    expect(b.events[0].details).toMatchObject({ medication_name: "Novalgina", medication_source: "spoken" });
+    await runActions(deps);
+    await settle(store);
+    expect(queries).toEqual([{ drug: "Novalgina", dose: null, city: "São Paulo" }]);
+  });
+  it("descricao sem nome ('o remedio branco') continua retida mesmo com confianca boa", async () => {
+    const store = await h.fresh();
+    const { app } = buildApp({
+      cfg: loadConfig({ OSM: "0" }), store, now: () => new Date("2026-11-15T17:00:00Z"), notifier: { async send() { return { ok: true }; } },
+      extractFn: async () => [{ type: "medication_out", raw_quote: "Acabou o remédio branco", confidence: 0.95, urgent: false, medication_text: "remédio branco" }],
+    });
+    const b = (await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: "Acabou o remédio branco" } })).json();
+    expect(b.needs_confirmation).toBe(true);
+    expect(b.events[0].details.medication_name).toBeUndefined();
   });
   it("o extrator por regras tambem trata como FALTA de remedio (nao 'esqueceu de tomar')", async () => {
     const { post } = await setup();
     const b = (await post(FRASE)).json();
     expect(b.events.map((e: any) => e.type)).toEqual(["medication_out"]);
-    expect(b.needs_confirmation).toBe(true); // fora do cadastro: pergunta qual
+    expect(b.needs_confirmation).toBe(true); // extrator por regras (sem o modelo): nao entrega nome com confianca, entao o cuidador confirma
   });
-  it("fora do cadastro: pergunta no WhatsApp 'e esse remedio?'; o cuidador confirma e o preco do PARACETAMOL e buscado", async () => {
+  it("fora do cadastro e com BAIXA confianca: pergunta no WhatsApp 'e esse remedio?'; o cuidador confirma e o preco do PARACETAMOL e buscado", async () => {
     const queries: unknown[] = [];
     const prices: PriceProvider = { async search(q) { queries.push(q); return { offers: [{ store: "Loja X", price_brl: 7.9, url: "https://x.test/p" }], source: "web", found_at: "2026-11-15T17:00:00Z" }; } };
     let clock = new Date("2026-11-15T17:00:00Z");
@@ -203,7 +246,7 @@ suite("cenario do Mateus: 'Acabei esquecendo de comprar o paracetamol para vovo 
     const notifier: Notifier = { async send(to, text) { sent.push({ to: to.name, text }); return { ok: true }; } };
     const { app, deps } = buildApp({
       cfg: loadConfig({ OSM: "0" }), store, now: () => clock, notifier, prices,
-      extractFn: async () => [{ type: "medication_out", raw_quote: FRASE, confidence: 0.9, urgent: false, medication_text: "paracetamol" }], // o que o Claude devolve
+      extractFn: async () => [{ type: "medication_out", raw_quote: FRASE, confidence: 0.6, urgent: false, medication_text: "paracetamol" }], // o que o Claude devolve
     });
     const b = (await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", payload: { elder_id: DEMO_ELDER_ID, text: FRASE } })).json();
     expect(b.needs_confirmation).toBe(true);

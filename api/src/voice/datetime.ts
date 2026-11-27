@@ -52,9 +52,20 @@ export function resolveWhen(text: string, now: Date): ResolvedWhen {
   const word = n.match(
     /\bas\s+(uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|meio[- ]dia)(?:\s+e\s+(meia|quinze|quarenta e cinco))?/,
   );
+  // "quatro horas da tarde" (the hour spoken in words, with "horas" and no "às"); a length of time ("daqui a duas horas") is not an hour of the day
+  const HW = "uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze";
+  const lengthOfTime = new RegExp(`\\b(daqui a|dentro de|em|ha|durante|por|mais)\\s+(?:${HW})\\s+horas?\\b`);
+  const wordHoras = !word && !lengthOfTime.test(n)
+    ? n.match(new RegExp(`\\b(${HW})\\s+horas?\\b(?:\\s+e\\s+(meia|quinze|quarenta e cinco))?`))
+    : null;
   if (hm) {
     hour = Number(hm[1]);
     minute = hm[2] ? Number(hm[2]) : 0;
+  } else if (wordHoras) {
+    hour = WORD_HOURS[wordHoras[1] ?? ""] ?? null;
+    if (wordHoras[2] === "meia") minute = 30;
+    else if (wordHoras[2] === "quinze") minute = 15;
+    else if (wordHoras[2] === "quarenta e cinco") minute = 45;
   } else if (word) {
     hour = WORD_HOURS[(word[1] ?? "").split(/[- ]/)[0] ?? ""] ?? null;
     if (word[2] === "meia") minute = 30;
@@ -84,7 +95,8 @@ export function resolveWhen(text: string, now: Date): ResolvedWhen {
   else if (/\bamanha\b/.test(n)) addDays = 1;
   else if (/\bhoje\b/.test(n)) addDays = 0;
   else {
-    const dn = n.match(/\b(domingo|segunda|terca|quarta|quinta|sexta|sabado)\b/);
+    // o transcritor pode juntar "quarta-feira" em "quartafeira": o sufixo "feira" e opcional e pode vir colado
+    const dn = n.match(/\b(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:\s?-?\s?feira)?\b/);
     // alguns transcritores escrevem "5º"/"5ª feira" no lugar de "quinta": 2ª=segunda ... 6ª=sexta
     const ord = !dn ? n.match(/\b([2-6])\s*[ºª°]/) : null;
     const ordName = ord ? ["segunda", "terca", "quarta", "quinta", "sexta"][Number(ord[1]) - 2] : null;

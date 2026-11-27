@@ -6,6 +6,24 @@ import { resolveWhen, shortWhen } from "../../src/voice/datetime.js";
 const NOW = new Date("2026-11-15T17:00:00Z");
 
 suite("resolveWhen (America/Sao_Paulo)", () => {
+  it("o transcritor junta 'quarta-feira' em 'quartafeira' (e 'sextafeira'): o dia e lido do mesmo jeito", () => {
+    for (const t of ["Tenho consulta na quartafeira às três da tarde", "na quarta-feira às três da tarde", "quarta feira às três da tarde"]) {
+      expect(resolveWhen(t, NOW).iso, t).toBe("2026-11-18T15:00:00-03:00");
+    }
+    expect(resolveWhen("marcar para sextafeira quatro horas da tarde", NOW).iso).toBe("2026-11-20T16:00:00-03:00");
+  });
+  it("hora falada por extenso com 'horas' e sem 'as': 'quatro horas da tarde'", () => {
+    expect(resolveWhen("Eu preciso marcar meu médico, sextafeira, quatro horas da tarde", NOW).iso).toBe("2026-11-20T16:00:00-03:00");
+    expect(resolveWhen("consulta quinta duas horas da tarde", NOW).iso).toBe("2026-11-19T14:00:00-03:00");
+    expect(resolveWhen("consulta quinta uma hora da tarde", NOW).iso).toBe("2026-11-19T13:00:00-03:00");
+  });
+  it("duracao nao e hora do dia: 'daqui a duas horas' nao vira 2h", () => {
+    expect(resolveWhen("o médico vem daqui a duas horas", NOW).iso).toBeNull();
+    // com um dia na frase a trava e que impede "duas horas" de virar 14h
+    const r = resolveWhen("amanhã o médico liga daqui a duas horas", NOW);
+    expect(r.iso === null || !/T(02|14):00/.test(r.iso)).toBe(true);
+    expect(resolveWhen("amanhã duas horas da tarde", NOW).iso).toBe("2026-11-16T14:00:00-03:00");
+  });
   it("quinta as tres => quinta 15h, hora assumida", () => {
     const r = resolveWhen("Minha consulta ficou pra quinta às três.", NOW);
     expect(r.iso).toBe("2026-11-19T15:00:00-03:00");

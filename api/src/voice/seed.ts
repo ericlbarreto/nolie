@@ -12,4 +12,6 @@ export async function seedVoiceDemo(store: Store, personId: string): Promise<voi
   }
   const elder = await store.getElder(personId);
   if (elder && !elder.address) await store.updateElder(personId, { address: "Rua das Acácias, 120", city: "São Paulo" });
+  // The incident side now registers a home address of its own, so the address above is skipped; the city is still needed to look for pharmacies.
+  else if (elder && !elder.city) await store.updateElder(personId, { city: "São Paulo" });
 }

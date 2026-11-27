@@ -1,7 +1,7 @@
 import type { ActionKind, EventType } from "./contract.js";
 import type { VoiceConfig as Config } from "./config.js";
 import { newId, type ActionRow, type ElderRow, type EventRow, type Store } from "./store.js";
-import { shortWhen } from "./datetime.js";
+import { resolveWhen, shortWhen } from "./datetime.js";
 import { friendlyAlias } from "./text.js";
 import { VOICE_PREFIX } from "./paths.js";
 import type { Notifier, PharmacyProvider, PriceProvider, PriceResult } from "./providers.js";
@@ -36,6 +36,9 @@ export interface Deps {
 }
 
 /** Never lets a failing listener break the pipeline. */
+/** A link to this machine only opens here: it is left out of a message that goes to a phone. */
+const isLocalUrl = (u: string) => /^https?:\/\/(localhost|127\.|0\.0\.0\.0|\[::1\])/i.test(u);
+
 export function changed(deps: Deps, elderId: string): void {
   try { deps.notify?.(elderId); } catch { /* a live-update failure must not affect the work */ }
 }
@@ -130,7 +133,7 @@ function buildFamilyMessage(elder: ElderRow, ev: EventRow, details: Record<strin
       pq.offers.forEach((o, i) => lines.push(`${i + 1}) ${o.store}: R$ ${o.price_brl.toFixed(2).replace(".", ",")} - ${o.url}`));
     } else if (sib("price_quote")) lines.push("Não consegui buscar ofertas de preço agora.");
     if (pq?.pharmacies?.length) {
-      lines.push("Farmácias perto (OpenStreetMap):");
+      lines.push("Farmácias perto:");
       pq.pharmacies.forEach((p) => lines.push(`- ${p.name}${p.address ? `, ${p.address}` : ""} (${p.distance_m} m)${p.route_url ? ` - rota: ${p.route_url}` : ""}`));
     }
     if (todo?.text) lines.push(`Tarefa criada: ${todo.text}.`);
@@ -144,7 +147,7 @@ function buildFamilyMessage(elder: ElderRow, ev: EventRow, details: Record<strin
     if (details.when_iso) {
       // the exam has a day and hour: it went to the agenda
       lines.push(`Nolie: ${elder.name} contou que tem ${String(details.exam_text ?? "um exame")} ${cal?.label ?? shortWhen(String(details.when_iso))}${details.when_assumed ? " (horário assumido: confiram)" : ""}.`, say);
-      if (cal) lines.push(`Na agenda do Nolie: sim${cal.ics ? ` (${baseUrl}${cal.ics})` : ""}.`);
+      if (cal) lines.push(`Na agenda do Nolie: sim${cal.ics && !isLocalUrl(baseUrl) ? ` (${baseUrl}${cal.ics})` : ""}.`);
       if (g) lines.push(`Google Agenda: criado${g.link ? ` - ${g.link}` : ""}.`);
       else if (sib("google_calendar")) lines.push("Google Agenda: não consegui criar o evento.");
     } else {
@@ -156,7 +159,7 @@ function buildFamilyMessage(elder: ElderRow, ev: EventRow, details: Record<strin
     const cal = done("calendar")?.result as { label?: string; ics?: string } | undefined;
     const g = done("google_calendar")?.result as { link?: string } | undefined;
     lines.push(`Nolie: ${elder.name} contou que tem consulta ${cal?.label ?? shortWhen(String(details.when_iso ?? ""))}${details.when_assumed ? " (horário assumido: confiram)" : ""}.`, say);
-    if (cal) lines.push(`Na agenda do Nolie: sim${cal.ics ? ` (${baseUrl}${cal.ics})` : ""}.`);
+    if (cal) lines.push(`Na agenda do Nolie: sim${cal.ics && !isLocalUrl(baseUrl) ? ` (${baseUrl}${cal.ics})` : ""}.`);
     if (g) lines.push(`Google Agenda: criado${g.link ? ` - ${g.link}` : ""}.`);
     else if (sib("google_calendar")) lines.push("Google Agenda: não consegui criar o evento.");
   } else if (ev.type === "appointment_to_schedule") {
@@ -243,6 +246,19 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
   const details = ev.details;
   const elder = (await store.getElder(a.elder_id))!;
 
+  // A day and hour that could not be read when the phrase arrived (or a reader that has improved since) are read again from the
+  // phrase now: this is what makes "Tentar de novo" worth pressing on a "Não consegui entender o dia e a hora" failure.
+  let rereadWhen = false;
+  if ((a.kind === "calendar" || a.kind === "google_calendar") && !details.when_iso) {
+    const u = await store.getUtterance(ev.utterance_id);
+    const w = resolveWhen(String(details.when_text ?? u?.transcript ?? ev.raw_quote), new Date(ev.occurred_at));
+    if (w.iso) {
+      Object.assign(details, { when_iso: w.iso, when_assumed: w.assumed });
+      await store.setEventDetails(ev.id, { when_iso: w.iso, when_assumed: w.assumed });
+      rereadWhen = true;
+    }
+  }
+
   switch (a.kind) {
     case "price_quote": {
       const drug = String(details.medication_name ?? "");
@@ -290,6 +306,10 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
       if (!when) throw new Error("no_datetime");
       const id = newId("appt");
       await store.insertAppointment({ id, elder_id: elder.id, title: ev.type === "exam_to_schedule" ? "Exame" : "Consulta", starts_at: when, source_event_id: ev.id, created_at: iso(now()) });
+      // The plan had no Google step because the date was unknown then: now that it is known, add it (the worker runs it next).
+      if (rereadWhen && (await resolveGoogle(deps, elder))) {
+        await store.insertAction({ id: newId("act"), event_id: ev.id, elder_id: elder.id, kind: "google_calendar", status: "pending", payload: {}, execute_at: iso(now()), check_token: null, created_at: iso(now()), idempotency_key: `${ev.id}:google_calendar`, reason: "Dia e hora lidos de novo: criar também no Google Agenda.", stop_on_failure: false });
+      }
       return { appointment_id: id, starts_at: when, label: shortWhen(when), ics: `${VOICE_PREFIX}/v1/appointments/${id}.ics` };
     }
     case "google_calendar": {

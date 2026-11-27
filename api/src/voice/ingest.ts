@@ -22,10 +22,14 @@ const PART_PHRASE: Record<string, string> = {
 const ACTION_TYPES: EventType[] = ["medication_out", "medication_missed", "exam_to_schedule", "appointment", "appointment_to_schedule"];
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-function resolveMed(meds: MedRow[], medText: string | null | undefined, transcript: string): MedRow | null {
+/**
+ * The registry is only for everyday medicines and for what the person calls them ("o da pressão"). 0 matches = not in the
+ * registry (a spoken name is then searched on the web as it is); 2 or more = ambiguous, held for a caregiver.
+ */
+function resolveMed(meds: MedRow[], medText: string | null | undefined, transcript: string): { med: MedRow | null; ambiguous: boolean } {
   const hay = norm(`${medText ?? ""} ${transcript}`);
   const found = meds.filter((m) => aliasMatches(m.alias, hay) || hay.includes(norm(m.name)));
-  return found.length === 1 ? (found[0] ?? null) : null; // 0 = fora do cadastro; 2+ = ambiguo: em ambos retem para conferencia
+  return { med: found.length === 1 ? (found[0] ?? null) : null, ambiguous: found.length > 1 };
 }
 
 export interface ReceiveResult { utterance_id: string; transcript: string; status: "pending" | "done" }
@@ -90,12 +94,16 @@ export function makeIngest(deps: Deps) {
       let ack = { title: "Anotei", subtitle: "Vai para o resumo da semana." };
 
       if (e.type === "medication_out" || e.type === "medication_missed") {
-        const med = resolveMed(meds, e.medication_text, u.transcript);
+        const { med, ambiguous } = resolveMed(meds, e.medication_text, u.transcript);
         if (med) Object.assign(details, { medication_id: med.id, alias: med.alias, medication_name: med.name, medication_dose: med.dose });
         const sug = med ? null : suggestMedName(e.medication_text);
         if (sug) details.medication_suggested = sug; // o que ele falou e nao esta no cadastro: o cuidador confirma pelo link
-        hold = !med || e.confidence < cfg.minConfidence;
-        const label = med ? friendlyAlias(med.alias) : "remédio";
+        // A clearly spoken name that is not in the registry is searched on the web as spoken (the caregiver can still correct it).
+        // Held only when there is no name at all (a description such as "o remédio branco"), the registry is ambiguous or the extraction is unsure.
+        const spokenName = !med && !ambiguous && sug && e.confidence >= cfg.minConfidence ? sug : null;
+        if (spokenName) Object.assign(details, { medication_name: spokenName, medication_source: "spoken" });
+        hold = (!med && !spokenName) || e.confidence < cfg.minConfidence;
+        const label = med ? friendlyAlias(med.alias) : spokenName ?? "remédio";
         ack = e.type === "medication_out"
           ? hold ? (med ? { title: "Entendi: remédio acabou?", subtitle: "Não tenho certeza. Vou pedir para conferir." }
                         : sug ? { title: clip(`Entendi: ${sug}?`, 40), subtitle: `Vou perguntar para ${checker}.` }
