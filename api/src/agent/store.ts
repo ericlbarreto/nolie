@@ -46,6 +46,13 @@ export interface AgentStore {
   /** The newest clarification of this caregiver that is still open. */
   openClarificationFor(caregiverId: string): Promise<Clarification | undefined>;
   updateClarification(eventId: string, caregiverId: string, patch: Partial<Pick<Clarification, "status" | "awaitingName">>): Promise<void>;
+  /** Puts the caregiver in a mode (for example "consultation") until `expiresAt`; replaces any earlier mode. */
+  setMode(caregiverId: string, mode: string, expiresAt: Date): Promise<void>;
+  /** The caregiver's mode, whether or not it has expired (the caller compares `expiresAt` with its clock). */
+  getMode(caregiverId: string): Promise<{ mode: string; expiresAt: Date } | undefined>;
+  clearMode(caregiverId: string): Promise<void>;
+  /** Keeps the transcript of a consultation (never the audio). Returns its id. */
+  saveConsultation(c: { personId: string; caregiverId: string; transcript: string; at: Date }): Promise<string>;
 }
 
 const PREFIX = "agent_";
@@ -76,6 +83,9 @@ export async function createAgentStore(db: Db): Promise<AgentStore> {
   const prefs = db.collection<{ _id: string; feed?: boolean; whatsapp?: boolean }>(`${PREFIX}prefs`);
   const proposals = db.collection<ProposalDoc>(`${PREFIX}proposals`);
   const clarifications = db.collection<ClarificationDoc>(`${PREFIX}clarifications`);
+  const modes = db.collection<{ _id: string; mode: string; expires_at: Date }>(`${PREFIX}modes`);
+  const consultations = db.collection<{ _id: string; person_id: string; caregiver_id: string; appointment_id: string | null; transcript: string; created_at: Date }>(`${PREFIX}consultations`);
+  await consultations.createIndex({ person_id: 1, created_at: -1 });
   await clarifications.createIndex({ caregiver_id: 1, status: 1, asked_at: -1 });
   await proposals.createIndex({ caregiver_id: 1, status: 1, created_at: -1 });
   await nudges.createIndex({ caregiver_id: 1, day: 1 });
@@ -162,6 +172,21 @@ export async function createAgentStore(db: Db): Promise<AgentStore> {
       if (patch.status !== undefined) set.status = patch.status;
       if (patch.awaitingName !== undefined) set.awaiting_name = patch.awaitingName;
       if (Object.keys(set).length) await clarifications.updateOne({ _id: `${eventId}|${caregiverId}` }, { $set: set });
+    },
+    async setMode(caregiverId, mode, expiresAt) {
+      await modes.updateOne({ _id: caregiverId }, { $set: { mode, expires_at: expiresAt } }, { upsert: true });
+    },
+    async getMode(caregiverId) {
+      const d = await modes.findOne({ _id: caregiverId });
+      return d ? { mode: d.mode, expiresAt: d.expires_at } : undefined;
+    },
+    async clearMode(caregiverId) {
+      await modes.deleteOne({ _id: caregiverId });
+    },
+    async saveConsultation(c) {
+      const id = `cons_${randomBytes(5).toString("hex")}`;
+      await consultations.insertOne({ _id: id, person_id: c.personId, caregiver_id: c.caregiverId, appointment_id: null, transcript: c.transcript, created_at: c.at });
+      return id;
     },
   };
 }

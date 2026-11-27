@@ -1,6 +1,9 @@
 import type { ConversationMessage, ConversationRow, ContactRow, PeopleDirectory } from "../../../voice/store.js";
 import { newId } from "../../../voice/store.js";
 import type { FamilyAgent } from "../../agent.js";
+import { parseChoice } from "../../clarify/choice.js";
+import type { ClarifyPort } from "../../clarify/port.js";
+import type { executeProposal } from "../../proposals.js";
 import type { AgentStore } from "../../store.js";
 import type { WhatsAppGateway } from "./gateway.js";
 import type { InboundMessage } from "./inbound.js";
@@ -22,6 +25,12 @@ export interface RouterOptions {
   /** The people this deployment serves (demo: one). */
   personIds: () => string[];
   transcribe?: (audio: Buffer, mime: string) => Promise<string>;
+  /** Answers to the medicine question; without it the router never treats a text as an answer. */
+  clarify?: ClarifyPort;
+  /** Confirms or cancels the caregiver's open proposal. */
+  proposals?: { execute(id: string, caregiverId: string, decision: "confirm" | "cancel"): ReturnType<typeof executeProposal> };
+  /** Keeps what was said in a consultation (the text only). */
+  consultations?: { save(c: { personId: string; caregiverId: string; transcript: string; at: Date }): Promise<unknown> };
   webUrl?: string;
   now: () => Date;
   log?: (message: string) => void;
@@ -30,6 +39,15 @@ export interface RouterOptions {
 const UNKNOWN_REPLY = "Não reconheço este número. Peça a quem cuida de quem você acompanha para incluir você no Nolie.";
 const APOLOGY = "Não consegui responder agora. Tente de novo em instantes.";
 const UNSUPPORTED_REPLY = "Por enquanto eu só entendo texto e áudio.";
+const CONFIRM = /^\s*(sim|s|confirmo|pode|ok|isso)\s*[.!]?\s*$/i;
+const CANCEL = /^\s*(n[aã]o|cancela|cancelar)\s*[.!]?\s*$/i;
+const CONSULTATION = /^\s*consulta\b/i;
+const CONSULTATION_MODE = "consultation";
+const CONSULTATION_MS = 30 * 60_000;
+const CONSENT_REPLY = "Pode mandar o áudio da consulta. Antes: você tem o consentimento do idoso e do médico para gravar? Se sim, mande o áudio agora. Eu guardo só o texto do que foi dito, nunca o áudio.";
+const NAME_QUESTION = "Qual é o nome do remédio?";
+const ALREADY_RESOLVED = "Esse recado já foi resolvido por outra pessoa.";
+const NO_SPEECH = "Não consegui entender o áudio. Pode mandar de novo?";
 const UNKNOWN_WINDOW_MS = 3_600_000;
 const TITLE_CHARS = 40;
 
@@ -52,13 +70,63 @@ export function createChannelRouter(o: RouterOptions): { handle(messages: Inboun
     if (!res.ok) log(`whatsapp-router: send failed (${maskPhone(to)})`);
   }
 
+  /** Steps 1 to 3 of the order of handling. True when the text was an answer and needs no agent. */
+  async function answered(text: string, to: string, who: { personId: string; caregiver: ContactRow }): Promise<boolean> {
+    const now = o.now();
+    const cg = who.caregiver.id;
+    const clar = o.clarify ? await o.store.openClarificationFor(cg) : undefined;
+    if (o.clarify && clar) {
+      const choice = parseChoice(text, clar.options, clar.awaitingName);
+      if (choice.kind === "other") {
+        await o.store.updateClarification(clar.eventId, cg, { awaitingName: true });
+        await send(to, NAME_QUESTION);
+        return true;
+      }
+      if (choice.kind === "option" || choice.kind === "typed") {
+        const result = await o.clarify.resolve(clar.eventId, choice.kind === "option" ? { medication_id: choice.option.id } : { medication_name: choice.name });
+        if (result === "invalid") {
+          await o.store.updateClarification(clar.eventId, cg, { awaitingName: true });
+          await send(to, NAME_QUESTION);
+          return true;
+        }
+        await o.store.updateClarification(clar.eventId, cg, { status: "answered" });
+        const label = choice.kind === "option" ? `${choice.option.name}${choice.option.dose ? ` ${choice.option.dose}` : ""}` : choice.name;
+        await send(to, result === "ok" ? `Anotei: ${label}. Vou seguir com o pedido.` : ALREADY_RESOLVED);
+        return true;
+      }
+    }
+    if (o.proposals && (CONFIRM.test(text) || CANCEL.test(text))) {
+      const open = await o.store.openProposalFor(cg, now);
+      if (open) {
+        const confirm = CONFIRM.test(text);
+        const res = await o.proposals.execute(open.id, cg, confirm ? "confirm" : "cancel");
+        await send(to, !res.ok ? "Não consegui fazer isso agora." : confirm ? `Feito: ${res.label}.` : "Tudo bem, cancelei.");
+        return true;
+      }
+    }
+    if (o.consultations && CONSULTATION.test(text)) {
+      await o.store.setMode(cg, CONSULTATION_MODE, new Date(now.getTime() + CONSULTATION_MS));
+      await send(to, CONSENT_REPLY);
+      return true;
+    }
+    return false;
+  }
+
+  async function activeConsultation(caregiverId: string): Promise<boolean> {
+    if (!o.consultations) return false;
+    const mode = await o.store.getMode(caregiverId);
+    return !!mode && mode.mode === CONSULTATION_MODE && mode.expiresAt.getTime() > o.now().getTime();
+  }
+
   async function one(m: InboundMessage, who: { personId: string; caregiver: ContactRow }): Promise<void> {
     // The number on file (with the ninth digit), not the spelling WhatsApp delivered.
     const to = toE164(who.caregiver.phone);
     let text: string | undefined;
     let prefix = "";
-    if (m.kind === "text" || m.kind === "button") text = m.text;
-    else if (m.kind === "audio") {
+    if (m.kind === "text" || m.kind === "button") {
+      text = m.text;
+      if (text && (await answered(text, to, who))) return;
+    } else if (m.kind === "audio") {
       if (!o.transcribe || !m.mediaId) return void (await send(to, APOLOGY));
       const media = await o.gateway.downloadMedia(m.mediaId);
       if (!media.ok) {
@@ -66,6 +134,13 @@ export function createChannelRouter(o: RouterOptions): { handle(messages: Inboun
         return void (await send(to, APOLOGY));
       }
       text = (await o.transcribe(media.data, m.mime ?? media.mime)).trim();
+      if (text && o.consultations && (await activeConsultation(who.caregiver.id))) {
+        await o.consultations.save({ personId: who.personId, caregiverId: who.caregiver.id, transcript: text, at: o.now() });
+        await o.store.clearMode(who.caregiver.id);
+        await send(to, `Guardei o que foi dito na consulta (${text.split(/\s+/).length} palavras). Pergunte quando quiser, por exemplo: o que o médico disse?`);
+        return;
+      }
+      if (!text && o.consultations && (await activeConsultation(who.caregiver.id))) return void (await send(to, NO_SPEECH));
       if (text) prefix = `Entendi: “${text}”\n\n`;
     }
     if (!text) return void (await send(to, UNSUPPORTED_REPLY));

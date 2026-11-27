@@ -75,7 +75,7 @@ describe("runClarifications", () => {
       const s = setup(o);
       await s.store.setPrefs("cg_maria", { whatsapp: true });
       await expect(runClarifications(s.deps)).resolves.toEqual({ asked: 0 });
-      expect(await s.store.openClarificationFor("cg_maria")).toBeDefined();
+      expect(await s.store.openClarificationFor("cg_maria")).toBeUndefined(); // skipped, not left open
       expect(s.logs.length).toBeGreaterThan(0);
       expect(s.logs.join(" ")).not.toContain("5589988161225");
       expect(s.logs.join(" ")).not.toContain("Faltou");
@@ -87,5 +87,17 @@ describe("runClarifications", () => {
     const s = setup({ contacts: [contact("cg_pedro", "Pedro", "+5589999990000", { consents_whatsapp: false })] });
     await s.store.setPrefs("cg_pedro", { whatsapp: true });
     expect(await runClarifications(s.deps)).toEqual({ asked: 0 });
+  });
+  it("asks one question at a time: the second held message waits until the first is answered", async () => {
+    const second: HeldMedication = { ...held, eventId: "e2", quote: "Acabou o outro" };
+    const s = setup({ holds: [held, second] });
+    await s.store.setPrefs("cg_maria", { whatsapp: true });
+    expect(await runClarifications(s.deps)).toEqual({ asked: 1 });
+    expect(await runClarifications(s.deps)).toEqual({ asked: 0 });
+    expect(s.calls).toHaveLength(1);
+    await s.store.updateClarification("e1", "cg_maria", { status: "answered" });
+    expect(await runClarifications(s.deps)).toEqual({ asked: 1 });
+    expect(s.calls).toHaveLength(2);
+    expect((await s.store.openClarificationFor("cg_maria"))!.eventId).toBe("e2");
   });
 });

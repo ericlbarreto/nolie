@@ -16,7 +16,9 @@ import { createAgentStore } from "../agent/store.js";
 import { runProactive, type EngineDeps } from "../agent/proactive/engine.js";
 import { storeFeed } from "../agent/proactive/feed.js";
 import type { PolicyConfig } from "../agent/proactive/policy.js";
-import type { WritePort } from "../agent/proposals.js";
+import { executeProposal, type WritePort } from "../agent/proposals.js";
+import { createClarifyPort } from "../agent/clarify/port.js";
+import { runClarifications, type ClarifyDeps } from "../agent/clarify/engine.js";
 import { registerAgentRoutes } from "../agent/routes.js";
 import { registerConversationRoutes } from "./conversation-routes.js";
 import { repositoryDirectory } from "./directory.js";
@@ -35,6 +37,8 @@ export interface VoiceHandle {
   inbound?: (messages: InboundMessage[]) => Promise<void>;
   /** The proactive engine, for tests to run one pass (present when the agent options configure it). */
   proactive?: { run: () => ReturnType<typeof runProactive> };
+  /** The clarification pass (asks a checker which medicine), for tests to run one pass (present when a WhatsApp gateway exists). */
+  clarify?: { run: () => ReturnType<typeof runClarifications> };
   /** Stops the embedded worker (the API calls it on close). */
   stop(): Promise<void>;
 }
@@ -128,6 +132,7 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
   registerAgentRoutes(app, { store: agentStore, directory, demoToken: o.demoToken, port, now: deps.now });
   let inbound: VoiceHandle["inbound"];
   const gateway = o.overrides?.gateway ?? o.whatsapp?.gateway;
+  const clarify = createClarifyPort(deps);
   if (gateway) {
     const transcriber = transcriberFromConfig(o.config);
     const router = createChannelRouter({
@@ -135,6 +140,9 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
       conversations: storeConversations(store),
       personIds: () => (o.demoPersonId ? [o.demoPersonId] : []),
       transcribe: o.overrides?.transcribe ?? (async (audio, mime) => transcriber.transcribe(audio, { hints: [], mime })),
+      clarify,
+      proposals: { execute: (id, caregiverId, decision) => executeProposal(agentStore, port, id, caregiverId, deps.now(), decision) },
+      consultations: { save: (c) => agentStore.saveConsultation(c) },
       webUrl: o.webOrigin, now: deps.now, log: o.log,
     });
     // One delivery at a time: two overlapping webhooks must not race on the same conversation.
@@ -155,15 +163,23 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
       directory, store: agentStore, feed: storeFeed(store, notify), gateway, policy, now: deps.now, log: o.log,
     };
   }
+  const clarifyDeps: ClarifyDeps | undefined = gateway
+    ? { personIds: () => (o.demoPersonId ? [o.demoPersonId] : []), directory, clarify, store: agentStore, gateway, now: deps.now, log: o.log }
+    : undefined;
+  const runClarify = clarifyDeps ? () => runClarifications(clarifyDeps) : undefined;
   const runEngine = engine ? () => runProactive(engine) : undefined;
 
   let worker: WorkerHandle | undefined;
   if (o.startWorker && o.config.workerMode === "embedded") {
-    const extra = proactive?.enabled && runEngine ? [{ name: "agente-proativo", everyMs: proactive.everyS * 1000, run: runEngine }] : undefined;
+    const extras = [
+      ...(proactive?.enabled && runEngine ? [{ name: "agente-proativo", everyMs: proactive.everyS * 1000, run: runEngine }] : []),
+      ...(runClarify ? [{ name: "agente-esclarecimentos", everyMs: 60_000, run: runClarify }] : []),
+    ];
+    const extra = extras.length ? extras : undefined;
     worker = await startWorker(deps, { log: o.log, ...(extra ? { extra } : {}) });
   }
   return {
-    deps, store, inbound, ...(runEngine ? { proactive: { run: runEngine } } : {}),
+    deps, store, inbound, ...(runEngine ? { proactive: { run: runEngine } } : {}), ...(runClarify ? { clarify: { run: runClarify } } : {}),
     async stop() {
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();

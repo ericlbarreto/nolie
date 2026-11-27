@@ -21,7 +21,7 @@ export interface ClarifyDeps {
 /**
  * One pass: for each held medicine message, ask the first checker who accepted WhatsApp and turned it on. The
  * question is claimed (unique per message and caregiver) before it is sent, so several workers never ask twice.
- * A failed send keeps the claim; the one-time link remains the fallback. Never throws, never logs a phone or a message.
+ * A failed send keeps the claim but marks the question skipped (so the next message is never read as an answer to a question the caregiver did not see); the one-time link remains the fallback. One open question per checker at a time. Never throws, never logs a phone or a message.
  */
 export async function runClarifications(d: ClarifyDeps): Promise<{ asked: number }> {
   const log = d.log ?? (() => {});
@@ -42,6 +42,8 @@ export async function runClarifications(d: ClarifyDeps): Promise<{ asked: number
       for (const h of held) {
         let claimed = false;
         try {
+          // One question at a time: an answer such as "1" must mean exactly one open question.
+          if (await d.store.openClarificationFor(checker.id)) break;
           if (!(await d.store.claimClarification({ eventId: h.eventId, personId, caregiverId: checker.id, options: h.options, quote: h.quote, askedAt: now }))) continue;
           claimed = true;
           const text = askText(h.quote, h.options);
@@ -49,8 +51,12 @@ export async function runClarifications(d: ClarifyDeps): Promise<{ asked: number
           const open = !!last && now.getTime() - last.getTime() < WINDOW_MS;
           const sent = open ? await d.gateway.sendText(checker.phone, text) : await d.gateway.sendTemplate(checker.phone, CLARIFY_TEMPLATE, "pt_BR", [oneLine(text)]);
           if (sent.ok) asked++;
-          else log(`clarify: whatsapp failed (${sent.error})`);
+          else {
+            log(`clarify: whatsapp failed (${sent.error})`);
+            await d.store.updateClarification(h.eventId, checker.id, { status: "skipped" });
+          }
         } catch (error) {
+          if (claimed) await d.store.updateClarification(h.eventId, checker.id, { status: "skipped" }).catch(() => {});
           log(`clarify: ask for ${checker.id} failed${claimed ? " (already claimed, not retried)" : ""} (${error instanceof Error ? error.name : "error"})`);
         }
       }

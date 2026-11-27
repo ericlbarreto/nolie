@@ -1,7 +1,7 @@
 import { DEFAULT_PREFS, type AgentStore, type Clarification, type Prefs, type Proposal } from "../../src/agent/store.js";
 
 /** In-memory AgentStore with the same semantics as the Mongo one, for fast engine and router tests. */
-export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Record<string, unknown>> } {
+export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Record<string, unknown>>; consultations: Array<{ id: string; personId: string; caregiverId: string; appointmentId: null; transcript: string; createdAt: Date }> } {
   const inbound = new Set<string>();
   const unknownAt = new Map<string, number>();
   const windows = new Map<string, Date>();
@@ -9,9 +9,12 @@ export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Rec
   const prefs = new Map<string, Prefs>();
   const proposals = new Map<string, Proposal>();
   const clarifications = new Map<string, Clarification>();
+  const modes = new Map<string, { mode: string; expiresAt: Date }>();
+  const consultations: Array<{ id: string; personId: string; caregiverId: string; appointmentId: null; transcript: string; createdAt: Date }> = [];
   let seq = 0;
   return {
     nudges,
+    consultations,
     async claimInbound(messageId) {
       if (inbound.has(messageId)) return false;
       inbound.add(messageId);
@@ -85,6 +88,21 @@ export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Rec
     async updateClarification(eventId, caregiverId, patch) {
       const cur = clarifications.get(`${eventId}|${caregiverId}`);
       if (cur) clarifications.set(`${eventId}|${caregiverId}`, { ...cur, ...patch });
+    },
+    async setMode(caregiverId, mode, expiresAt) {
+      modes.set(caregiverId, { mode, expiresAt });
+    },
+    async getMode(caregiverId) {
+      const m = modes.get(caregiverId);
+      return m && { ...m };
+    },
+    async clearMode(caregiverId) {
+      modes.delete(caregiverId);
+    },
+    async saveConsultation(c) {
+      const id = `cons_${(++seq).toString(16).padStart(10, "0")}`;
+      consultations.push({ id, personId: c.personId, caregiverId: c.caregiverId, appointmentId: null, transcript: c.transcript, createdAt: c.at });
+      return id;
     },
   };
 }
