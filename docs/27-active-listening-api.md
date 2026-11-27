@@ -292,7 +292,7 @@ A caregiver can talk to the same agent on WhatsApp. It reaches the same core and
 The agent can speak first. Everything is **off by default** (`AGENT_PROACTIVE=0`). It states facts only; nothing reads anything into what the person said.
 
 - **Triggers** (`triggers.ts`, pure `detect(data, now)`):
-  - *Recurring report*: the same pain (with its body part), symptom or cough appears 3 or more times in the last 7 days. One nudge per label per 7-day bucket. Events held for review (`held` and `pending`) do not count.
+  - *Recurring report*: the same pain (with its body part), symptom or cough appears 3 or more times in the last 7 days. The nudge key is the label plus the id of the newest counted event, so the same events never nudge twice and a new event can. Events held for review (`held` and `pending`) do not count.
   - *Medicine pending*: a `medication_out` event at least 24 h old whose task is still open. One nudge per task; it says who owns it, or "sem responsável".
   - *Weekly summary*: Sunday at 18:00 in São Paulo, with the factual weekly text. One per day.
 - **Text** (`compose.ts`): fixed pt-BR sentences built from the facts. No model is called.

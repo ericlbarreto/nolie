@@ -9,7 +9,6 @@ export type Candidate =
 
 export const RECURRENCE_MIN = 3;
 const MEDICINE_MIN_HOURS = 24;
-const WEEK_BUCKET_MS = 7 * 86_400_000;
 
 const counted = (e: EventRow) => !(e.held && e.status === "pending");
 
@@ -28,12 +27,11 @@ async function recurring(data: AgentData, now: Date): Promise<Candidate[]> {
     const label = labelOf(e);
     if (label) groups.set(label, [...(groups.get(label) ?? []), e]);
   }
-  const bucket = Math.floor(now.getTime() / WEEK_BUCKET_MS); // one nudge per label per 7-day bucket
   return [...groups.entries()]
     .filter(([, rows]) => rows.length >= RECURRENCE_MIN)
     .map(([label, rows]) => ({
       kind: "recurring" as const,
-      key: `${label}:${bucket}`,
+      key: `${label}:${rows.at(-1)!.id}`, // the newest counted event: the same events never nudge twice, a new one does
       label,
       count: rows.length,
       items: rows.slice(-3).map((r) => ({ day: ddmm(spYmd(r.occurred_at)), quote: r.raw_quote })),

@@ -28,11 +28,14 @@ describe("recurring", () => {
     const symptoms = ["a", "b", "c"].map((id, i) => ev(id, "symptom", "Tô tonto", `2026-11-2${i}T14:00:00Z`, { details: { symptom: "tontura" } }));
     expect((await detect(fakeData({ events: async () => symptoms }), NOW)).find((x) => x.kind === "recurring")).toMatchObject({ label: "tontura", count: 3 });
   });
-  it("repeats at most once per label per week: the key is stable inside the week", async () => {
-    const a = (await detect(fakeData({ events: async () => painEvents }), NOW)).find((x) => x.kind === "recurring")!;
+  it("repeats only when the facts change: the key follows the newest counted event of the label", async () => {
+    const find = async (events: typeof painEvents, now: Date) => (await detect(fakeData({ events: async () => events }), now)).find((x) => x.kind === "recurring")!;
+    const a = await find(painEvents, NOW);
+    expect(a.key).toBe("dor (barriga):e3");
+    expect((await find(painEvents, at("2026-11-26T16:00:00Z"))).key).toBe(a.key); // same events, days later (even across a 7-day bucket): same key
+    expect((await find(painEvents, at("2026-12-02T16:00:00Z"))).key).toBe(a.key);
     const more = [...painEvents, ev("e5", "pain", "Dor de novo", "2026-11-23T10:00:00Z", { details: { body_part: "barriga" } })];
-    const b = (await detect(fakeData({ events: async () => more }), at("2026-11-23T16:00:00Z"))).find((x) => x.kind === "recurring")!;
-    expect(b.key).toBe(a.key);
+    expect((await find(more, at("2026-11-23T16:00:00Z"))).key).toBe("dor (barriga):e5"); // a new event: a new key
   });
 });
 
