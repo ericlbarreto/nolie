@@ -260,3 +260,14 @@ The decisions of the stand-alone phase (each had its own record, written in Port
 | T21 | A medicine doubt goes to **all caregivers on WhatsApp** asking "Qual remédio é?"; only a caregiver answers | The person's "Certo" cannot identify a drug |
 | T22 | **Google Agenda by OAuth** ("Conectar com o Google") with the minimal scope and a calendar of its own; the service account stays as "Avançado"; the event carries only title and time | The caregiver connects in a few clicks; no health data in a third party |
 | T23 | **The module lives inside the API** (`api/src/voice`), not as a separate service | See section 3 |
+
+## 13. The family agent (`api/src/agent`)
+
+The family chat (`/agent/conversations`) answers through the **agent core**, a module that does not depend on the web app, Meta or Twilio. Spec: `docs/superpowers/specs/2026-11-27-family-agent-whatsapp-proactive-design.md`.
+
+- **How it answers:** a model with read tools, the **last 8 messages** as history, optional **chart blocks** (an agent message may carry `blocks`, today one `chart` of kind `bars`), and the **shared safety filter** (no diagnosis or advice reaches the family). Without a model key, or on any failure, the chat **falls back to the rules** as before.
+- **Tools** (read only, over recorded data): `recent_messages`, `open_tasks`, `upcoming_appointments`, `week_summary`, `medications`, and `show_chart` (draws the bar chart).
+- **Tests:** the agent takes a `complete` override (`overrides.complete`), so tests script the model and never touch the network.
+- **Settings:** `AGENT_MODEL` picks the model (falls back to `LLM_MODEL`, then the default in `api/src/voice/config.ts`).
+- **Web:** the chat bubble draws a `chart` block as a plain SVG bar chart (`web/src/features/agente/chart-block.tsx`); unknown block types are ignored.
+- **Next:** the WhatsApp channel and proactivity (the agent starting a message) follow in Plans B and C.

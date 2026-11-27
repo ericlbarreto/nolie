@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { LogoMark } from "../../components/brand";
 import { easeOutSoft } from "../../components/motion";
 import { canSend } from "./chat-live";
+import { ChartBlockView } from "./chart-block";
 import { suggestions, type ChatMessage, type Conversation, type DayGroup } from "./data";
 import { personById, useAgente } from "./state";
 import { useFocusTrap } from "./use-focus-trap";
@@ -411,6 +412,9 @@ function Bubble({ message, onAsk }: { message: ChatMessage; onAsk: (text: string
         <p key={i} className="text-base leading-normal whitespace-pre-wrap text-ink">
           {p}
         </p>
+      ))}
+      {message.blocks?.map((b, i) => (
+        <ChartBlockView key={i} block={b} />
       ))}
       {message.actions && (
         <div className="flex flex-wrap gap-2 pt-1">

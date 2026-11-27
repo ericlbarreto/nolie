@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiDeleteCoded, apiGet, apiPostCoded, API_URL, CAREGIVER_ID, PERSON_ID } from "../../lib/api";
-import type { ChatMessage, Conversation, DayGroup } from "./data";
+import type { ChartBlock, ChatMessage, Conversation, DayGroup } from "./data";
 
 /**
  * The conversations with the family agent on real data (`/agent/conversations`). The server stores the question
  * and the agent's answer; this file maps them to the shapes the chat screens already use.
  */
-export interface ApiChatMessage { id: string; from: "user" | "agent"; at: string; text?: string; paragraphs?: string[] }
+export interface ApiChatMessage { id: string; from: "user" | "agent"; at: string; text?: string; paragraphs?: string[]; blocks?: unknown[] }
 export interface ApiConversation {
   id: string; title: string; created_at: string; updated_at: string; caregiver_id: string; caregiver_name: string;
   /** Present on a single conversation; the list returns summaries (with `preview`) instead. */
@@ -22,13 +22,18 @@ const hm = (d: Date) => {
 /** Whole days between two São Paulo calendar days. */
 const daysBetween = (a: Date, b: Date) => Math.round((Date.parse(dayKey(b)) - Date.parse(dayKey(a))) / 86_400_000);
 
+const isChart = (b: unknown): b is ChartBlock =>
+  typeof b === "object" && b !== null && (b as ChartBlock).type === "chart" && (b as ChartBlock).kind === "bars" && Array.isArray((b as ChartBlock).points);
+
 export function toConversation(c: ApiConversation, now: Date): Conversation {
   const at = new Date(c.updated_at);
   const age = daysBetween(at, now);
   const day: DayGroup = age <= 0 ? "Hoje" : age === 1 ? "Ontem" : "Esta semana";
   const time = `${hm(at)} · ${c.caregiver_name}`;
   const messages: ChatMessage[] = (c.messages ?? []).map((m) =>
-    m.from === "user" ? { id: m.id, from: "user", text: m.text ?? "" } : { id: m.id, from: "agent", paragraphs: m.paragraphs ?? (m.text ? [m.text] : []) },
+    m.from === "user"
+      ? { id: m.id, from: "user", text: m.text ?? "" }
+      : { id: m.id, from: "agent", paragraphs: m.paragraphs ?? (m.text ? [m.text] : []), ...(m.blocks?.some(isChart) ? { blocks: m.blocks.filter(isChart) } : {}) },
   );
   return { id: c.id, title: c.title, day, meta: time, sideMeta: `${day === "Esta semana" ? new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, weekday: "long" }).format(at).replace(/^./, (x) => x.toUpperCase()) : day}, ${time}`, messages };
 }

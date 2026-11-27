@@ -227,9 +227,17 @@ export const dizzinessByDay = [
 
 /* ------------------------------------------------------------ Conversations */
 
+export interface ChartBlock {
+  type: "chart";
+  kind: "bars";
+  title: string;
+  unit: string;
+  points: { label: string; value: number }[];
+}
+
 export type ChatMessage =
   | { id: string; from: "user"; text: string }
-  | { id: string; from: "agent"; paragraphs: string[]; actions?: AgentAction[] };
+  | { id: string; from: "agent"; paragraphs: string[]; actions?: AgentAction[]; blocks?: ChartBlock[] };
 
 export type AgentAction = { label: string } & (
   | { kind: "take"; taskId: string }
