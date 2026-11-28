@@ -6,8 +6,8 @@ import { mapsUrl, type NearbyPharmacy } from "./data";
 import { boundsOf, isLocated, type LatLon } from "./map-points";
 
 /**
- * The home and the pharmacies around it on a light CARTO basemap (OpenStreetMap data), drawn with Leaflet.
- * Only the tile images go to CARTO: they reveal the neighbourhood shown, the same area the pharmacy search already
+ * The home and the pharmacies around it on Esri's light gray basemap (no API key), drawn with Leaflet.
+ * Only the tile images go to Esri: they reveal the neighbourhood shown, the same area the pharmacy search already
  * sent out. Pins are numbered to match the list below the map.
  */
 
@@ -34,7 +34,7 @@ function FitBounds({ points }: { points: LatLon[] }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     const b = boundsOf(points);
-    if (b) map.fitBounds(b, { padding: [36, 36], maxZoom: 17 });
+    if (b) map.fitBounds(b, { padding: [36, 36], maxZoom: 16 });
   }, [map, key]);
   return null;
 }
@@ -47,8 +47,9 @@ export function PharmacyMap({ home, pharmacies }: { home: LatLon; pharmacies: Ne
 
   return (
     <div role="group" aria-label={`Mapa das farmácias perto de casa: ${label}.`} className="relative z-0 h-[220px] overflow-hidden rounded-xl border border-rule isolate sm:h-[260px]">
-      <MapContainer center={[home.lat, home.lon]} zoom={15} maxZoom={17} scrollWheelZoom={false} zoomControl dragging style={{ height: "100%", width: "100%" }}>
-        <TileLayer url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png" attribution="© OpenStreetMap contributors © CARTO" subdomains="abcd" maxZoom={20} />
+      <MapContainer center={[home.lat, home.lon]} zoom={15} maxZoom={16} scrollWheelZoom={false} zoomControl dragging style={{ height: "100%", width: "100%" }}>
+        <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}" attribution="© Esri · © OpenStreetMap" maxZoom={16} />
+        <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}" maxZoom={16} />
         <FitBounds points={points} />
         <Marker position={[home.lat, home.lon]} icon={homeIcon} title="Casa" alt="Casa">
           <Popup>
