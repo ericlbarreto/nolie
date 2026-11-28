@@ -1,7 +1,7 @@
 import type { DeviceEvent } from "@nolie/shared";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WhatsAppGateway } from "../../src/agent/channels/whatsapp/gateway.js";
+import type { WhatsAppClient } from "../../src/alerts/escalation/providers/whatsapp-client.js";
 import type { InboundMessage } from "../../src/agent/channels/whatsapp/inbound.js";
 import { buildApp } from "../../src/app.js";
 import { createFallReplyHandler, parseFallButton } from "../../src/alerts/escalation/fall-replies.js";
@@ -20,12 +20,12 @@ let nowMs: number;
 let incident: Incident;
 let sent: { to: string; text: string }[];
 
-const gateway: WhatsAppGateway = {
-  async sendText(to, text) { sent.push({ to, text }); return { ok: true, id: `wamid.out${sent.length}` }; },
+// The escalation's own WhatsApp client (the one that sent the alert), not the agent gateway.
+const client: WhatsAppClient = {
   async sendTemplate() { return { ok: false, error: "unused" }; },
-  async downloadMedia() { return { ok: false, error: "unused" }; },
-  sent: () => sent.length,
+  async sendText({ to, text }) { sent.push({ to, text }); return { ok: true, id: `wamid.out${sent.length}` }; },
 };
+const send = (to: string, text: string) => client.sendText!({ to, text });
 
 const events = (id: string): DeviceEvent[] => [
   { type: "fall_detected", device_id: DEMO_DEVICE_ID, id: `${id}-1`, impact_g: 8.9 },
@@ -57,7 +57,8 @@ beforeEach(async () => {
   app = await buildApp({
     repository: repo,
     clock: () => new Date(nowMs),
-    whatsappGateway: gateway,
+    // No agent gateway: the WhatsApp agent channel is off.
+    whatsappClient: client,
     webhooks: { whatsapp: { appSecret: APP_SECRET, verifyToken: "verify-token-123" } },
   });
   for (const event of events("f1")) await app.incidents.handleDeviceEvent(event);
@@ -71,7 +72,7 @@ afterEach(async () => {
   await app.close();
 });
 
-const handler = () => createFallReplyHandler({ repo, incidents: app.incidents, gateway });
+const handler = () => createFallReplyHandler({ repo, incidents: app.incidents, send });
 
 describe("fall button ids", () => {
   it("reads ours and nothing else", () => {
@@ -98,11 +99,11 @@ describe("answering a fall from WhatsApp", () => {
     expect(rest).toEqual([]);
     const after = await current();
     expect(after.status).toBe("acknowledged");
-    expect(after.timeline.find((t) => t.kind === "acknowledged")).toMatchObject({ actor: "caregiver", caregiver_id: DEMO_CAREGIVERS.maria });
+    expect(after.timeline.find((t) => t.kind === "acknowledged")).toMatchObject({ actor: "caregiver", caregiver_id: DEMO_CAREGIVERS.maria, data: { via: "whatsapp" } });
     expect(after.escalation!.steps.find((s) => s.order === 3)!.status).toBe("skipped");
     expect(sent).toEqual([
       { to: PHONES.maria, text: "Combinado, avisei a família que você está indo." },
-      { to: PHONES.ana, text: "Maria está indo ver o Seu José." },
+      { to: PHONES.ana, text: "Maria está indo ver Seu José." },
     ]);
   });
 
@@ -110,7 +111,7 @@ describe("answering a fall from WhatsApp", () => {
     await handler().handle([tap(PHONES.ana, "false_alarm")]);
     const after = await current();
     expect(after).toMatchObject({ status: "resolved", resolution: "false_alarm", resolved_by: DEMO_CAREGIVERS.ana });
-    expect(after.timeline.at(-2)).toMatchObject({ kind: "resolved", caregiver_id: DEMO_CAREGIVERS.ana, data: { resolution: "false_alarm" } });
+    expect(after.timeline.at(-2)).toMatchObject({ kind: "resolved", caregiver_id: DEMO_CAREGIVERS.ana, data: { resolution: "false_alarm", via: "whatsapp" } });
     expect(sent).toEqual([
       { to: PHONES.ana, text: "Marquei como alarme falso." },
       { to: PHONES.maria, text: "Ana marcou o alerta como alarme falso." },
@@ -124,6 +125,22 @@ describe("answering a fall from WhatsApp", () => {
       { to: PHONES.maria, text: "Marquei como resolvido." },
       { to: PHONES.ana, text: "Maria marcou o alerta como resolvido." },
     ]);
+  });
+
+  it("uses a neutral name when the person is unknown", async () => {
+    const noPerson = {
+      getIncident: (id: string) => repo.getIncident(id),
+      getCaregiver: (id: string) => repo.getCaregiver(id),
+      listMemberships: (id: string) => repo.listMemberships(id),
+      getPerson: async () => undefined,
+    };
+    await createFallReplyHandler({ repo: noPerson, incidents: app.incidents, send }).handle([tap(PHONES.maria, "going")]);
+    expect(sent.at(-1)).toEqual({ to: PHONES.ana, text: "Maria está indo ver a pessoa." });
+  });
+
+  it("the Painel route records no WhatsApp origin", async () => {
+    await app.incidents.caregiverAction(incident.id, { type: "ack", caregiver_id: DEMO_CAREGIVERS.maria });
+    expect((await current()).timeline.find((t) => t.kind === "acknowledged")!.data).toBeUndefined();
   });
 
   it("never tells a caregiver whose WhatsApp step was not sent", async () => {
@@ -185,8 +202,7 @@ describe("answering a fall from WhatsApp", () => {
 
   it("a gateway failure is logged, never thrown", async () => {
     const logs: string[] = [];
-    const failing: WhatsAppGateway = { ...gateway, async sendText() { throw new Error("boom"); } };
-    const rest = await createFallReplyHandler({ repo, incidents: app.incidents, gateway: failing, log: (m) => logs.push(m) }).handle([tap(PHONES.maria, "going")]);
+    const rest = await createFallReplyHandler({ repo, incidents: app.incidents, send: async () => { throw new Error("boom"); }, log: (m) => logs.push(m) }).handle([tap(PHONES.maria, "going")]);
     expect(rest).toEqual([]);
     expect((await current()).status).toBe("acknowledged");
     expect(logs.length).toBeGreaterThan(0);
@@ -209,6 +225,12 @@ describe("through the signed WhatsApp webhook", () => {
     expect(res.statusCode).toBe(200);
     await vi.waitFor(async () => expect((await current()).status).toBe("acknowledged"));
     await vi.waitFor(() => expect(sent.map((s) => s.to)).toEqual([PHONES.maria, PHONES.ana]));
+  });
+
+  it("records when the phone last wrote, for the 24 h window of the next alert", async () => {
+    const raw = JSON.stringify({ entry: [{ changes: [{ value: { messages: [{ id: "wamid.oi", from: "5511911110003", timestamp: "1763553600", type: "text", text: { body: "oi" } }] } }] }] });
+    await app.inject({ method: "POST", url: "/api/webhooks/whatsapp", payload: raw, headers: { "content-type": "application/json", "x-hub-signature-256": metaSignature(APP_SECRET, raw) } });
+    await vi.waitFor(async () => expect(await repo.lastWhatsAppInbound("551111110003")).toEqual(new Date(1763553600 * 1000)));
   });
 
   it("an unsigned body changes nothing", async () => {

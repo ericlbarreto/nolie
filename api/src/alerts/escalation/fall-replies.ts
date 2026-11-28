@@ -1,4 +1,3 @@
-import type { WhatsAppGateway } from "../../agent/channels/whatsapp/gateway.js";
 import type { InboundMessage } from "../../agent/channels/whatsapp/inbound.js";
 import { maskPhone, samePhone, toE164 } from "../../agent/channels/whatsapp/phone.js";
 import type { Repository } from "../../db/repository.js";
@@ -24,8 +23,8 @@ export interface FallReplyOptions {
   repo: Pick<Repository, "getIncident" | "getPerson" | "getCaregiver" | "listMemberships">;
   /** The same operations the Painel buttons call (`POST /api/incidents/:id/ack|false-alarm|resolve`). */
   incidents: Pick<IncidentService, "caregiverAction">;
-  /** The agent's WhatsApp gateway: its allow-list and send cap still apply. */
-  gateway: WhatsAppGateway;
+  /** Free text by WhatsApp: the escalation's own client (the one that sent the alert), so this works without the agent channel. */
+  send: (to: string, text: string) => Promise<{ ok: true; id: string } | { ok: false; error: string }>;
   log?: (message: string) => void;
 }
 
@@ -36,7 +35,7 @@ const CONFIRMATION: Record<FallAction, string> = {
 };
 // Neutral copy: never guess pronouns from names.
 const NOTICE: Record<FallAction, (who: string, person: string) => string> = {
-  going: (who, person) => `${who} está indo ver o ${person}.`,
+  going: (who, person) => `${who} está indo ver ${person}.`,
   false_alarm: (who) => `${who} marcou o alerta como alarme falso.`,
   resolved: (who) => `${who} marcou o alerta como resolvido.`,
 };
@@ -57,7 +56,7 @@ export function createFallReplyHandler(o: FallReplyOptions): { handle(messages: 
 
   async function send(to: string, text: string): Promise<void> {
     try {
-      const res = await o.gateway.sendText(to, text);
+      const res = await o.send(to, text);
       if (!res.ok) log(`fall-reply: send failed (${maskPhone(to)}): ${res.error}`);
     } catch (e) {
       log(`fall-reply: send failed (${maskPhone(to)}): ${e instanceof Error ? e.name : "error"}`);
@@ -98,10 +97,10 @@ export function createFallReplyHandler(o: FallReplyOptions): { handle(messages: 
     const outcome = await o.incidents.caregiverAction(
       incident.id,
       answer.action === "going"
-        ? { type: "ack", caregiver_id: caregiverId }
+        ? { type: "ack", caregiver_id: caregiverId, via: "whatsapp" }
         : answer.action === "false_alarm"
-          ? { type: "false_alarm", caregiver_id: caregiverId }
-          : { type: "resolve", caregiver_id: caregiverId, resolution: "ok_confirmed" },
+          ? { type: "false_alarm", caregiver_id: caregiverId, via: "whatsapp" }
+          : { type: "resolve", caregiver_id: caregiverId, resolution: "ok_confirmed", via: "whatsapp" },
     );
     if (!outcome.ok) {
       // Someone else changed it in the meantime: answer with what it is now.
@@ -111,7 +110,7 @@ export function createFallReplyHandler(o: FallReplyOptions): { handle(messages: 
     await send(to, CONFIRMATION[answer.action]);
 
     // Everyone else this alert reached by WhatsApp (once each, never the sender).
-    const person = (await o.repo.getPerson(incident.person_id))?.display_name ?? "seu familiar";
+    const person = (await o.repo.getPerson(incident.person_id))?.display_name || "a pessoa";
     const notice = NOTICE[answer.action](sender.caregiver.name, person);
     const others = new Set(
       (outcome.incident.escalation?.steps ?? [])

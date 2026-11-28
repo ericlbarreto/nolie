@@ -35,6 +35,8 @@ export interface WhatsAppClient {
    * Sends free text with up to three reply buttons (an interactive "button" message). Meta accepts it only inside
    * the 24 h window after the recipient last wrote; outside it the refusal is `windowClosed`.
    */
+  /** Free text (only inside the 24 h window). */
+  sendText?(options: { to: string; text: string }): Promise<SendTemplateResult>;
   sendButtons?(options: { to: string; body: string; buttons: ReplyButton[]; callbackData?: string }): Promise<SendTemplateResult>;
 }
 
@@ -83,6 +85,9 @@ export function createWhatsAppClient(config: WhatsAppConfig): WhatsAppClient {
           components: [{ type: "body", parameters: options.params.map((text) => ({ type: "text", text })) }],
         },
       }, options.callbackData);
+    },
+    sendText(options) {
+      return post(options.to, { type: "text", text: { body: options.text.slice(0, 4096), preview_url: false } });
     },
     sendButtons(options) {
       return post(options.to, {

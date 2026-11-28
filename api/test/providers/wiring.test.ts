@@ -59,6 +59,29 @@ describe("buildProviders", () => {
     expect(noBase.real).toEqual([]);
   });
 
+  it("sends the fall reply buttons only when the WhatsApp webhook (which answers them) is wired", async () => {
+    const bodies: { type: string }[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string));
+      return new Response(JSON.stringify({ messages: [{ id: "wamid.x" }] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const lastWhatsAppInbound = async () => new Date();
+      const step = { order: 1, caregiver_id: "cg_maria", channel: "whatsapp_message", wait_s: 120, status: "sending" } as never;
+      const context = {
+        incident: { id: "inc-1" }, person: { person_id: "p", display_name: "Seu José" },
+        caregiver: { caregiver_id: "cg_maria", name: "Maria", phone: "+5511911110001" }, membership: {}, at: new Date(), locationText: "em casa",
+      } as never;
+      const meta = { WHATSAPP_ACCESS_TOKEN: "T", WHATSAPP_PHONE_NUMBER_ID: "1055" };
+      await buildProviders(loadConfig(meta), { lastWhatsAppInbound }).adapters.whatsapp_message!.send(step, context);
+      await buildProviders(loadConfig({ ...meta, WHATSAPP_APP_SECRET: "s", WHATSAPP_VERIFY_TOKEN: "verify-123" }), { lastWhatsAppInbound }).adapters.whatsapp_message!.send(step, context);
+      expect(bodies.map((b) => b.type)).toEqual(["template", "interactive"]);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it("treats empty settings as not set", () => {
     expect(buildProviders(loadConfig({ TWILIO_ACCOUNT_SID: "", WHATSAPP_ACCESS_TOKEN: "" })).real).toEqual([]);
   });

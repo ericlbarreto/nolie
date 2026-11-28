@@ -23,6 +23,7 @@ import {
   MembershipModel,
   PersonModel,
   PolicyModel,
+  WhatsAppInboundModel,
 } from "./models.js";
 
 const FINAL = ["resolved", "dismissed", "cancelled"];
@@ -115,6 +116,16 @@ export class MongoRepository implements Repository {
 
   async getPolicy(personId: string): Promise<EscalationPolicy | undefined> {
     return fromDoc<EscalationPolicy>(await PolicyModel.findById(personId).lean(), "person_id");
+  }
+
+  async recordWhatsAppInbound(phoneKey: string, at: Date): Promise<void> {
+    // $max keeps the latest time, so an older, late delivery never moves it back.
+    await WhatsAppInboundModel.updateOne({ _id: phoneKey }, { $max: { last_at: at } }, { upsert: true });
+  }
+
+  async lastWhatsAppInbound(phoneKey: string): Promise<Date | undefined> {
+    const doc = (await WhatsAppInboundModel.findById(phoneKey).lean()) as { last_at?: Date } | null;
+    return doc?.last_at ?? undefined;
   }
 
   async recordDeviceEvent(record: DeviceEventRecord): Promise<boolean> {

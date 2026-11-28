@@ -88,6 +88,9 @@ const incidentSchema = new Schema(
 );
 incidentSchema.index({ status: 1, "escalation.next_due_at": 1 });
 
+/** When each phone (by `phoneKey`) last wrote to our WhatsApp number. */
+const whatsappInboundSchema = new Schema({ _id: String, last_at: Date }, options);
+
 // `models.X ?? model(...)` keeps this safe when the module is imported twice (watch mode, tests).
 function define(name: string, schema: MongooseSchema): Model<any> {
   return (models[name] ?? model(name, schema)) as unknown as Model<any>;
@@ -100,3 +103,4 @@ export const DeviceModel = define("Device", deviceSchema);
 export const PolicyModel = define("EscalationPolicy", policySchema);
 export const DeviceEventModel = define("DeviceEvent", deviceEventSchema);
 export const IncidentModel = define("Incident", incidentSchema);
+export const WhatsAppInboundModel = define("WhatsAppInbound", whatsappInboundSchema);

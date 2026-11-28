@@ -24,21 +24,16 @@ function fakeFetch(status: number, body: unknown) {
 }
 
 describe("WhatsApp client and message adapter", () => {
-  it("sends a template with the parameters and the callback data (the 24 h window is closed)", async () => {
-    const calls: { url: string; init: RequestInit }[] = [];
-    const impl = (async (url: string, init: RequestInit) => {
-      calls.push({ url, init });
-      return calls.length === 1
-        ? new Response(JSON.stringify({ error: { code: 131047, message: "Re-engagement message" } }), { status: 400 })
-        : new Response(JSON.stringify({ messages: [{ id: "wamid.1" }] }), { status: 200 });
-    }) as unknown as typeof fetch;
+  it("sends a template with the parameters and the callback data when the 24 h window is not known to be open", async () => {
+    const { impl, calls } = fakeFetch(200, { messages: [{ id: "wamid.1" }] });
     const client = createWhatsAppClient({ accessToken: "T", phoneNumberId: "1055", fetch: impl });
     const adapter = createWhatsAppMessageAdapter({ client, template: "queda_detectada" });
     const result = await adapter.send({ ...step, order: 1, channel: "whatsapp_message" }, context("+55 11 91234-5678"));
     expect(result).toEqual({ status: "sent", provider_ref: "wamid.1", detail: "WhatsApp enviado para Pedro" });
-    expect(calls[1]!.url).toBe("https://graph.facebook.com/v21.0/1055/messages");
-    expect((calls[1]!.init.headers as Record<string, string>).Authorization).toBe("Bearer T");
-    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe("https://graph.facebook.com/v21.0/1055/messages");
+    expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBe("Bearer T");
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
       messaging_product: "whatsapp",
       to: "5511912345678",
       type: "template",
@@ -74,6 +69,8 @@ describe("WhatsApp client and message adapter", () => {
 
 describe("fall alert with reply buttons", () => {
   const LINK = "https://nolie.example";
+  const NOW = new Date("2026-11-19T15:30:00.000Z");
+  const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000);
   const windowClosed = {
     error: { code: 131047, message: "Re-engagement message", error_data: { details: "More than 24 hours have passed since the recipient last replied" } },
   };
@@ -87,13 +84,22 @@ describe("fall alert with reply buttons", () => {
     }) as unknown as typeof fetch;
     return { impl, calls, body: (i: number) => JSON.parse(calls[i]!.init.body as string) };
   }
+  const ok = (id: string) => ({ status: 200, body: { messages: [{ id }] } });
+  const keys: string[] = [];
+  const adapterWith = (impl: typeof fetch, last: Date | undefined, extra: { webPublicUrl?: string } = {}) =>
+    createWhatsAppMessageAdapter({
+      client: createWhatsAppClient({ accessToken: "T", phoneNumberId: "1055", fetch: impl }),
+      template: "queda_detectada",
+      lastInboundAt: async (key) => { keys.push(key); return last; },
+      now: () => NOW,
+      ...extra,
+    });
 
-  it("sends an interactive message with the three buttons, the alert link and the callback data", async () => {
-    const f = sequence({ status: 200, body: { messages: [{ id: "wamid.btn" }] } });
-    const client = createWhatsAppClient({ accessToken: "T", phoneNumberId: "1055", fetch: f.impl });
-    const adapter = createWhatsAppMessageAdapter({ client, template: "queda_detectada", webPublicUrl: LINK });
-    const result = await adapter.send({ ...step, order: 1, channel: "whatsapp_message" }, context("+5511912345678"));
+  it("sends an interactive message with the three buttons, the alert link and the callback data when the caregiver wrote in the last 24 h", async () => {
+    const f = sequence(ok("wamid.btn"));
+    const result = await adapterWith(f.impl, hoursAgo(1), { webPublicUrl: LINK }).send({ ...step, order: 1, channel: "whatsapp_message" }, context("+5511912345678"));
     expect(result).toEqual({ status: "sent", provider_ref: "wamid.btn", detail: "WhatsApp enviado para Pedro" });
+    expect(keys.at(-1)).toBe("551112345678"); // phoneKey: the ninth digit dropped
     expect(f.calls).toHaveLength(1);
     const body = f.body(0);
     expect(body).toMatchObject({ messaging_product: "whatsapp", to: "5511912345678", type: "interactive", biz_opaque_callback_data: "inc-1:1" });
@@ -111,16 +117,24 @@ describe("fall alert with reply buttons", () => {
   });
 
   it("leaves the link line out without WEB_PUBLIC_URL", async () => {
-    const f = sequence({ status: 200, body: { messages: [{ id: "wamid.btn" }] } });
-    const client = createWhatsAppClient({ accessToken: "T", phoneNumberId: "1055", fetch: f.impl });
-    await createWhatsAppMessageAdapter({ client, template: "t" }).send(step, context("+5511912345678"));
+    const f = sequence(ok("wamid.btn"));
+    await adapterWith(f.impl, hoursAgo(1)).send(step, context("+5511912345678"));
     expect(f.body(0).interactive.body.text).not.toContain("Ver o alerta");
   });
 
-  it("falls back to the approved template when the 24 h window is closed", async () => {
-    const f = sequence({ status: 400, body: windowClosed }, { status: 200, body: { messages: [{ id: "wamid.tpl" }] } });
-    const client = createWhatsAppClient({ accessToken: "T", phoneNumberId: "1055", fetch: f.impl });
-    const result = await createWhatsAppMessageAdapter({ client, template: "queda_detectada", webPublicUrl: LINK }).send(step, context("+5511912345678"));
+  it("sends the template directly when the caregiver never wrote, or wrote more than 23 h 30 ago", async () => {
+    for (const last of [undefined, hoursAgo(23.75), hoursAgo(30)]) {
+      const f = sequence(ok("wamid.tpl"));
+      const result = await adapterWith(f.impl, last, { webPublicUrl: LINK }).send(step, context("+5511912345678"));
+      expect(result).toMatchObject({ status: "sent", provider_ref: "wamid.tpl" });
+      expect(f.calls).toHaveLength(1);
+      expect(f.body(0)).toMatchObject({ type: "template", template: { name: "queda_detectada" }, biz_opaque_callback_data: "inc-1:2" });
+    }
+  });
+
+  it("still falls back to the template when Meta refuses the buttons at once for the closed window", async () => {
+    const f = sequence({ status: 400, body: windowClosed }, ok("wamid.tpl"));
+    const result = await adapterWith(f.impl, hoursAgo(1), { webPublicUrl: LINK }).send(step, context("+5511912345678"));
     expect(result).toEqual({ status: "sent", provider_ref: "wamid.tpl", detail: "WhatsApp enviado para Pedro" });
     expect(f.calls).toHaveLength(2);
     expect(f.body(1)).toMatchObject({ type: "template", template: { name: "queda_detectada" }, biz_opaque_callback_data: "inc-1:2" });
@@ -128,9 +142,26 @@ describe("fall alert with reply buttons", () => {
 
   it("fails on any other refusal, without trying the template", async () => {
     const f = sequence({ status: 400, body: { error: { code: 131030, message: "Recipient not in allowed list" } } });
-    const client = createWhatsAppClient({ accessToken: "T", phoneNumberId: "1055", fetch: f.impl });
-    const result = await createWhatsAppMessageAdapter({ client, template: "t" }).send(step, context("+5511912345678"));
+    const result = await adapterWith(f.impl, hoursAgo(1)).send(step, context("+5511912345678"));
     expect(result).toEqual({ status: "failed", detail: "WhatsApp recusou a mensagem para Pedro: Recipient not in allowed list" });
     expect(f.calls).toHaveLength(1);
+  });
+
+  it("never cuts the alert link: a long place is trimmed instead", async () => {
+    const f = sequence(ok("wamid.btn"));
+    const long = { ...context("+5511912345678"), locationText: "perto de ".repeat(200) };
+    await adapterWith(f.impl, hoursAgo(1), { webPublicUrl: LINK }).send(step, long);
+    const text: string = f.body(0).interactive.body.text;
+    expect(text.length).toBeLessThanOrEqual(1024);
+    expect(text.endsWith("Ver o alerta: https://nolie.example/alerta/inc-1")).toBe(true);
+    expect(text).toContain("Seu José");
+    expect(text).toContain("12:30");
+  });
+
+  it("resends as the template for the safety net of a late window refusal", async () => {
+    const f = sequence(ok("wamid.tpl2"));
+    const result = await adapterWith(f.impl, hoursAgo(1)).resendOutsideWindow!(step, context("+5511912345678"));
+    expect(result).toMatchObject({ status: "sent", provider_ref: "wamid.tpl2" });
+    expect(f.body(0)).toMatchObject({ type: "template", biz_opaque_callback_data: "inc-1:2" });
   });
 });

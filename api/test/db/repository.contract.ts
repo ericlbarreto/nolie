@@ -281,5 +281,17 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
       read!.timeline.push({ at: new Date(), kind: "note", actor: "system" });
       expect((await repo.getIncident(created.id))?.timeline).toHaveLength(0);
     });
+
+    describe("last inbound WhatsApp message per phone", () => {
+      it("is undefined until a message arrives, then keeps the latest time", async () => {
+        expect(await repo.lastWhatsAppInbound("551111110001")).toBeUndefined();
+        const t1 = new Date("2026-11-19T12:00:00.000Z");
+        const t2 = new Date("2026-11-19T13:00:00.000Z");
+        await repo.recordWhatsAppInbound("551111110001", t2);
+        await repo.recordWhatsAppInbound("551111110001", t1); // a late, older delivery never moves it back
+        expect(await repo.lastWhatsAppInbound("551111110001")).toEqual(t2);
+        expect(await repo.lastWhatsAppInbound("551111110002")).toBeUndefined();
+      });
+    });
   });
 }

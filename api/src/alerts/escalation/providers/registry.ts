@@ -17,8 +17,13 @@ export interface Providers {
   muted: string[];
 }
 
+export interface ProviderDeps {
+  /** When a phone (by `phoneKey`) last wrote to our WhatsApp number: the fall alert's reply buttons need the 24 h window. */
+  lastWhatsAppInbound?: (phoneKey: string) => Promise<Date | undefined>;
+}
+
 /** Simulated for every channel, and a real adapter wherever the configuration is complete. */
-export function buildProviders(config: Config): Providers {
+export function buildProviders(config: Config, deps: ProviderDeps = {}): Providers {
   const adapters = createSimulatedAdapters();
   const webhooks: WebhookOptions = {};
   const real: string[] = [];
@@ -69,9 +74,16 @@ export function buildProviders(config: Config): Providers {
       phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID,
       apiVersion: config.WHATSAPP_API_VERSION,
     });
-    adapters.whatsapp_message = createWhatsAppMessageAdapter({ client: whatsapp, template: config.WHATSAPP_TEMPLATE_FALL, webPublicUrl: config.WEB_PUBLIC_URL });
-    if (config.WHATSAPP_APP_SECRET && config.WHATSAPP_VERIFY_TOKEN) {
-      webhooks.whatsapp = { appSecret: config.WHATSAPP_APP_SECRET, verifyToken: config.WHATSAPP_VERIFY_TOKEN, phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID };
+    const webhookReady = !!(config.WHATSAPP_APP_SECRET && config.WHATSAPP_VERIFY_TOKEN);
+    // Reply buttons only when the webhook that answers them is wired (the app wires the fall-reply handler with it).
+    adapters.whatsapp_message = createWhatsAppMessageAdapter({
+      client: whatsapp,
+      template: config.WHATSAPP_TEMPLATE_FALL,
+      webPublicUrl: config.WEB_PUBLIC_URL,
+      ...(webhookReady && deps.lastWhatsAppInbound ? { lastInboundAt: deps.lastWhatsAppInbound } : {}),
+    });
+    if (webhookReady) {
+      webhooks.whatsapp = { appSecret: config.WHATSAPP_APP_SECRET!, verifyToken: config.WHATSAPP_VERIFY_TOKEN!, phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID };
     }
     real.push("whatsapp_message (WhatsApp Cloud API)");
   }

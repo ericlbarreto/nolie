@@ -29,6 +29,8 @@ export interface SendResult {
 export interface ChannelAdapter {
   channel: Channel;
   send(step: EscalationStep, context: IncidentContext): Promise<SendResult>;
+  /** Sends the step again in the form that needs no open 24 h window (a WhatsApp template), when the provider refused the first one late for that reason. */
+  resendOutsideWindow?(step: EscalationStep, context: IncidentContext): Promise<SendResult>;
 }
 
 export type AdapterRegistry = Partial<Record<Channel, ChannelAdapter>>;

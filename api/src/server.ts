@@ -16,7 +16,7 @@ await seedDemoData(repo, {
   pedro: config.DEMO_PHONE_PEDRO,
   ana: config.DEMO_PHONE_ANA,
 }, { address: config.SEED_ADDRESS === "1" });
-const providers = buildProviders(config);
+const providers = buildProviders(config, { lastWhatsAppInbound: (key) => repo.lastWhatsAppInbound(key) });
 const notifier = providers.whatsapp
   ? new Notifier({
       repo,
@@ -71,6 +71,7 @@ const app = await buildApp({
   repository: repo,
   adapters: providers.adapters,
   webhooks: providers.webhooks,
+  whatsappClient: providers.whatsapp,
   whatsappGateway,
   notifier,
   internalToken: config.INTERNAL_TOKEN,

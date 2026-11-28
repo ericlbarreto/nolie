@@ -67,6 +67,13 @@ export interface Repository {
   upsertPolicy(policy: EscalationPolicy): Promise<void>;
   getPolicy(personId: string): Promise<EscalationPolicy | undefined>;
 
+  /**
+   * When a phone last wrote to our WhatsApp number (keyed by `phoneKey`). Meta lets free-form and interactive
+   * messages through only within 24 h of that. A later call with an older time never moves it back.
+   */
+  recordWhatsAppInbound(phoneKey: string, at: Date): Promise<void>;
+  lastWhatsAppInbound(phoneKey: string): Promise<Date | undefined>;
+
   /** Returns true if this (device_id, event_id) is new, false if it was already recorded. */
   recordDeviceEvent(record: DeviceEventRecord): Promise<boolean>;
   /** Removes the record, so a resend of the event is treated as new again. No-op if absent. */

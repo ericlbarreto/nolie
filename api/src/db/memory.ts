@@ -22,6 +22,7 @@ const copy = <T>(value: T): T => structuredClone(value);
 
 /** The in-memory twin of the MongoDB repository: same behaviour, no database. */
 export class InMemoryRepository implements Repository {
+  private readonly whatsappInbound = new Map<string, Date>();
   private people = new Map<string, Person>();
   private caregivers = new Map<string, Caregiver>();
   private memberships = new Map<string, Membership>();
@@ -90,6 +91,16 @@ export class InMemoryRepository implements Repository {
 
   async getPolicy(personId: string): Promise<EscalationPolicy | undefined> {
     return copyOrUndefined(this.policies.get(personId));
+  }
+
+  async recordWhatsAppInbound(phoneKey: string, at: Date): Promise<void> {
+    const last = this.whatsappInbound.get(phoneKey);
+    if (!last || last < at) this.whatsappInbound.set(phoneKey, new Date(at));
+  }
+
+  async lastWhatsAppInbound(phoneKey: string): Promise<Date | undefined> {
+    const last = this.whatsappInbound.get(phoneKey);
+    return last ? new Date(last) : undefined;
   }
 
   async recordDeviceEvent(record: DeviceEventRecord): Promise<boolean> {
