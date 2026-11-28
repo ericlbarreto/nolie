@@ -75,7 +75,7 @@ function timelineItems(day: DiaryEntry[]): TimelineItem[] {
   return day.map((e): TimelineItem =>
     e.kind === "recado"
       ? { id: e.id, at: e.at, kind: "recado", time: e.time, text: e.quote.length > 34 ? `${e.quote.slice(0, 33).trimEnd()}…` : e.quote, category: e.category, href: e.taskId ? taskPath(e.taskId) : recadoPath(e.id) }
-      : { id: e.id, at: e.at, kind: "alerta", time: e.time, text: e.open ? `${e.title} · agora` : e.title, open: e.open, href: `/alerta/${e.id}` },
+      : { id: e.id, at: e.at, kind: "alerta", time: e.time, text: e.open ? `${e.title} · ${Date.now() - Date.parse(e.at) > 6 * 3_600_000 ? "em aberto" : "agora"}` : e.title, open: e.open, href: `/alerta/${e.id}` },
   );
 }
 

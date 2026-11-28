@@ -138,7 +138,7 @@ function DayCell({ day, selected, onSelect }: { day: StripDay; selected: boolean
   const onColor = red || dark;
   const tag = red ? (
     <span className="flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[12px] leading-4 font-bold text-urgent">
-      <span className="dot-ping relative flex size-1.5 rounded-full bg-urgent text-urgent" /> Agora
+      <span className="dot-ping relative flex size-1.5 rounded-full bg-urgent text-urgent" /> {day.today ? "Agora" : "Em aberto"}
     </span>
   ) : day.hasQueda ? (
     <span className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] leading-4 font-semibold ${dark ? "bg-[#3A1E24] text-[#FF8A7F]" : "bg-urgent-soft text-urgent"}`}>
@@ -205,7 +205,7 @@ export function ViewToggle({ value, onChange }: { value: DayView; onChange: (v: 
 }
 
 function Time({ entry }: { entry: DiaryEntry }) {
-  const now = entry.kind === "queda" && entry.open;
+  const now = entry.kind === "queda" && entry.open && Date.now() - Date.parse(entry.at) <= 6 * 3_600_000;
   return (
     <div className="flex w-12 shrink-0 flex-col gap-0.5 pt-[18px] md:w-14">
       <span className={`text-[15px] leading-[22px] font-semibold ${now ? "font-bold text-urgent" : "text-ink"}`}>{entry.time}</span>
@@ -301,12 +301,14 @@ const STEP_DOT: Record<EscalationStep["state"], string> = {
 
 /** "Falso alarme" etc. and the steps of a fall, open (full red, actions) or closed (light highlight, outcome). */
 function QuedaCard({ e, ago, onAck, onFalseAlarm, busy }: { e: QuedaEntry; ago: string; onAck?: () => void; onFalseAlarm?: () => void; busy?: boolean }) {
+  // An incident the server still holds open hours later is "em aberto", not "acontecendo agora".
+  const stale = Date.now() - Date.parse(e.at) > 6 * 3_600_000;
   if (e.open)
     return (
       <article className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border-[3px] border-urgent bg-white shadow-[0_10px_30px_rgba(196,40,28,0.18)]" aria-live="polite">
         <div className="flex items-center justify-between gap-3 bg-urgent px-5 py-2.5">
           <span className="flex items-center gap-2.5 text-sm leading-[18px] font-bold tracking-[0.02em] text-white">
-            <span className="dot-ping relative flex size-2.5 rounded-full bg-white text-white" /> {e.title.toUpperCase()} ACONTECENDO AGORA
+            <span className="dot-ping relative flex size-2.5 rounded-full bg-white text-white" /> {e.title.toUpperCase()} {stale ? "AINDA EM ABERTO" : "ACONTECENDO AGORA"}
           </span>
           <span className="text-sm leading-[18px] font-medium text-[#FFE1DD]">{ago}</span>
         </div>

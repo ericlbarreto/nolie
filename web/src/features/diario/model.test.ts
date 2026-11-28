@@ -63,7 +63,7 @@ describe("diary entries", () => {
   it("puts a running fall first in the day, then newest first", () => {
     expect(dayEntries(entries, today, "Todos").map((e) => e.id)).toEqual(["i2", "b", "a"]);
     expect(dayEntries(entries, today, "Remédio").map((e) => e.id)).toEqual(["a"]);
-    expect(daySummary(dayEntries(entries, today, "Todos"))).toBe("1 queda acontecendo · 2 recados · 1 urgente");
+    expect(daySummary(dayEntries(entries, today, "Todos"))).toBe("1 queda em aberto · 2 recados · 1 urgente");
   });
 });
 

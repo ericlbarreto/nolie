@@ -202,7 +202,7 @@ export function daySummary(day: DiaryEntry[]): string {
   const quedas = day.filter((e): e is QuedaEntry => e.kind === "queda");
   const parts: string[] = [];
   const open = quedas.filter((q) => q.open).length;
-  if (open) parts.push(`${open} ${open === 1 ? "queda acontecendo" : "quedas acontecendo"}`);
+  if (open) parts.push(`${open} ${open === 1 ? "queda em aberto" : "quedas em aberto"}`);
   else if (quedas.length) parts.push(`${quedas.length} ${quedas.length === 1 ? "queda" : "quedas"}`);
   if (recados.length) parts.push(`${recados.length} ${recados.length === 1 ? "recado" : "recados"}`);
   const urgent = recados.filter((r) => r.urgent).length;
