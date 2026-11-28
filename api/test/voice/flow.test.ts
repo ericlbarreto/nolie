@@ -1,6 +1,7 @@
 import { afterAll, beforeAll,  expect, it } from "vitest";
 import { loadVoiceConfig as loadConfig } from "../../src/voice/config.js";
 import { DEMO_ELDER_ID } from "../../src/voice/store.js";
+import { autoAlias } from "../../src/voice/text.js";
 import { buildVoiceApp as buildApp, all, one, settle, useMongo, suite } from "./harness.js";
 import { runDueActions, runDueReminders } from "../../src/voice/engine.js";
 import { demoPrices, openaiTranscriber, type Notifier, type PriceProvider } from "../../src/voice/providers.js";
@@ -151,6 +152,18 @@ suite("a finalidade do remedio diz qual remedio do cadastro ele quis dizer", () 
     expect(body.events.map((e: any) => e.type)).not.toContain("medication_out");
     expect(body.actions.map((a: any) => a.kind)).not.toContain("price_quote");
   });
+  for (const medication_text of ["o remédio do colesterol", "colesterol"]) {
+    it(`remedio cadastrado pelo app (finalidade colesterol), evento do LLM com medication_text "${medication_text}": preenche a Sinvastatina`, async () => {
+      const extractFn = async () => [{ type: "medication_out" as const, raw_quote: "acabou o remédio do colesterol", confidence: 0.95, urgent: false, medication_text }];
+      const { post, db } = await setup({}, { extractFn });
+      // the alias the medicines route stores: autoAlias("colesterol", "Sinvastatina")
+      await db.insertMed({ id: "md_sinva", elder_id: ELDER, alias: autoAlias("colesterol", "Sinvastatina"), name: "Sinvastatina", dose: "20 mg", purpose: "colesterol", stock_status: "ok" });
+      const { body } = await post("acabou o remédio do colesterol");
+      expect(body.events[0].details).toMatchObject({ medication_id: "md_sinva", medication_name: "Sinvastatina", medication_dose: "20 mg", medication_source: "purpose" });
+      expect(body.needs_confirmation).toBe(false);
+      expect(body.actions.map((a: any) => a.kind)).toContain("price_quote");
+    });
+  }
   it("o medication_text do LLM que ele nao falou nao escolhe remedio do cadastro", async () => {
     const extractFn = async () => [{ type: "medication_out" as const, raw_quote: "Acabou meu remédio.", confidence: 0.95, urgent: false, medication_text: "remédio da pressão" }];
     const { post } = await setup({}, { extractFn });
