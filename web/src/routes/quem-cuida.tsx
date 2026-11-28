@@ -93,10 +93,10 @@ export default function QuemCuida() {
   };
 
   const stats = [
-    { n: open.length, label: open.length === 1 ? "tarefa aberta" : "tarefas abertas", accent: false },
-    { n: nobody.length, label: "sem responsável", accent: nobody.length > 0 },
-    { n: doneWeek.length, label: "feitas nos últimos 7 dias", accent: false },
-    { n: members.length, label: members.length === 1 ? "pessoa da família" : "pessoas da família", accent: false },
+    { n: open.length, label: open.length === 1 ? "tarefa aberta" : "tarefas abertas", accent: false, edit: false },
+    { n: nobody.length, label: "sem responsável", accent: nobody.length > 0, edit: false },
+    { n: doneWeek.length, label: "feitas nos últimos 7 dias", accent: false, edit: false },
+    { n: members.length, label: members.length === 1 ? "pessoa da família" : "pessoas da família", accent: false, edit: true },
   ];
 
   return (
@@ -122,6 +122,11 @@ export default function QuemCuida() {
             <div key={s.label} className={`flex flex-1 flex-col gap-0.5 ${i > 0 ? "md:border-l md:border-white/20 md:pl-7" : ""} ${i % 2 ? "pl-5 md:pl-7" : ""}`}>
               <span className={`text-[40px] leading-[44px] font-semibold tracking-[-0.02em] ${s.accent ? "text-[#FFD08A]" : "text-white"}`}>{tasks ? s.n : "–"}</span>
               <span className="text-sm leading-5 text-[#C9C4D3]">{s.label}</span>
+              {s.edit && (
+                <Link to="/config?tab=familia" className="mt-1 w-fit text-sm leading-5 font-semibold text-white underline underline-offset-4 hover:text-primary">
+                  Editar família
+                </Link>
+              )}
             </div>
           ))}
         </div>
