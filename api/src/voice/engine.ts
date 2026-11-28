@@ -304,6 +304,7 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
         ...(pr.status === "fulfilled" ? pr.value : { offers: [], price_error: String(pr.reason?.message ?? pr.reason) }),
         pharmacies: ph.status === "fulfilled" ? ph.value.pharmacies : [],
         pharmacies_source: ph.status === "fulfilled" ? ph.value.source : null,
+        pharmacies_home: ph.status === "fulfilled" ? (ph.value.home ?? null) : null,
         ...(ph.status === "rejected" ? { pharmacies_error: String(ph.reason?.message ?? ph.reason) } : {}),
       };
     }

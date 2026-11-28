@@ -64,6 +64,8 @@ export interface TimelineItem {
   open?: boolean;
   /** Where the badge leads; the Agente when omitted. */
   href?: string;
+  /** A recado's category: the badge takes its colour. */
+  category?: string;
 }
 
 /** The hours shown: 6h to 20h, widened to whole hours when something happened outside them. */

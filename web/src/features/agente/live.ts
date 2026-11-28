@@ -16,7 +16,7 @@ import type { AgenteAction } from "./state";
 /* ------------------------------------------------------------ server shapes */
 
 interface ApiPrices { source: "web" | "demo_recorded"; found_at: string; offers: Array<{ store: string; price_brl: number; url: string }> }
-interface ApiMessage {
+export interface ApiMessage {
   id: string; at: string; quote: string; category: Category; status: "recorded" | "waiting" | "working" | "done" | "failed" | "rejected"; action: string; task_id: string | null; urgent: boolean;
   prices: ApiPrices | null; google_event: { link: string } | null; agenda: { label: string; ics: string } | null;
   importance: { level: number };
@@ -24,6 +24,9 @@ interface ApiMessage {
 export interface ApiTask {
   id: string; category: Category; requested_at: string; title: string; quote: string | null;
   place: { name: string; distance: string; detail: string; maps_query: string } | null;
+  /** Every pharmacy found near the home, nearest first; `lat`/`lon` when the source had them (older servers omit the list). */
+  pharmacies?: Array<{ name: string; address: string; distance: string; opening_hours?: string; phone?: string; route_url?: string; lat?: number; lon?: number }>;
+  home?: { lat: number; lon: number } | null;
   prices: ApiPrices | null;
   event_id: string | null;
   importance: { level: number };
@@ -67,6 +70,8 @@ export function toTask(t: ApiTask): Task {
     id: t.id, category: t.category, requestedAt: hm(t.requested_at), title: t.title, short: t.title.replace(/^Comprar /, ""),
     quote: t.quote ? quoted(t.quote) : "",
     place: t.place ? { name: t.place.name, distance: t.place.distance, detail: t.place.detail, mapsQuery: t.place.maps_query } : undefined,
+    pharmacies: t.pharmacies?.map((p) => ({ name: p.name, address: p.address, distance: p.distance, hours: p.opening_hours, routeUrl: p.route_url, lat: p.lat, lon: p.lon })),
+    home: t.home ?? undefined,
     prices: toPrices(t.prices),
     eventId: t.event_id ?? undefined,
     importance: t.importance.level,

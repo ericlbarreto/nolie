@@ -116,30 +116,22 @@ Goal: the person understands everything from one word.
 
 The display is firmware (Eric). What the firmware can show today is in `firmware/wristband/README.md`.
 
-### 3. Dashboard: overview
+### 3. Painel (the diary) and Insights (D27)
 
-Goal: the caregiver knows at a glance whether the person is fine.
+Goal: the caregiver sees what happened, day by day, and acts on what needs a person.
 
-- Header: a white bar with the logo, the Painel and Agente tabs and, at the right, the profile of who is viewing (Maria, Seu José's daughter); below, "Boa tarde, Maria" with the date and the wristband status (online, battery)
-- With an alert: a dark card at the top with the time, what happened, the escalation steps as text without tags, and the buttons "Ver detalhes" and "Falso alarme". No "Estou indo"
-- Without an alert: a "Tudo bem" card with the day's summary written by the agent
-- "O dia do Seu José": today's timeline with falls, messages and routine. **Near-falls are out** (D10)
-- Agent card: how many messages today, the last message, tasks with their owner, and the buttons "Abrir agente" and "Conversar"
-- "Insights da semana" card: the highlight of the week (for example, dizziness 3 times), the medication running out and the routine; "Ver todos" leads to the Agente screen
-- On a phone, the same order in one column, with Painel and Agente tabs at the bottom
-- States: active alert and all fine, drawn for computer and phone. Wristband offline and no history come later.
+- Header: logo, the **Painel** and **Insights** tabs (active = dark pill) and, at the right, who is viewing. On a phone the tabs sit at the bottom
+- **Painel** (`/painel`): title "Diário do Seu José", the buttons "Quem cuida do quê" and "Conversar com o agente"
+  - Filter chips with the week's counts: Todos, Saúde, Remédio, Consulta, Quedas (only the categories the server produces). "O que é cada categoria" explains each one and what the agent does with it
+  - The week strip: 7 days with the count, a bar coloured by category and one highlight (a fall, an urgent recado, a repeated category or the last recado). The selected day is dark; a day with a fall still open turns **full red** ("Agora", or "Em aberto" when it is old); a past fall gets a light red border and a "Queda" tag. Arrows move to other weeks (`?semana=`)
+  - The day (`?dia=`): a list or the hour axis (`?ver=linha`, recados above in their colour, falls below). A running fall comes first: red header, "Estou indo" (ack), "Ver detalhes", "Falso alarme" and who was told. A recado card shows the category, "Urgente" when the server marks it, the quote, what the agent did and, when it became a task, who has it ("Eu cuido" / "Pedir para alguém" / "Trocar"); otherwise its status or the Google Agenda link. A past fall shows how it ended, who closed it and the note
+- **Insights** (`/insights?categoria=`): one category at a time with its count, what it holds and what the agent does, a factual sentence from the week's counts ("Ele falou de tontura 3 vezes…"), "Anotar para a consulta" when an appointment is ahead, a bar per day, what repeated, and what he said. No advice, no diagnosis
+- **Quem cuida do quê** (`/painel/quem-cuida`): the week in numbers on a dark band, a column for tasks with no owner ("Dar para" each person) and one per family member, and what was done in the last 7 days
+- "Conversar com o agente": with the agent's WhatsApp number set, asks WhatsApp or here (and can remember the choice on this device); without it, opens the chat
 
-### 4. Family agent
+### 4. Task and recado pages
 
-Goal: everything the person said to the wristband, organised, with practical help so the family can act.
-
-- Computer only for now; the phone version comes later
-- At the top, the week's summary written by the agent, for example "Esta semana o Seu José mandou 7 recados. Disse 3 vezes que estava tonto...", and the "Conversar com o agente" button
-- "Precisa de alguém": the tasks, each with category, the original message, the practical help (table below) and the buttons "Eu cuido disso" and "Pedir para alguém". Tasks in progress show who owns them, "Passar para outra pessoa" and "Marcar como feito"; finished tasks turn green, with who did it and when
-- "Recados": what Seu José said and what the agent did with each message, with category and status. A switch toggles between Hoje and Semana
-- Week view: a strip with the 7 days and how many messages each had (today highlighted), and below, the messages grouped by day
-- "Insights da semana", below the messages: the agent crosses the messages with what the wristband measured. An amber highlight ("Ele falou de tontura 3 vezes esta semana") with a chart per day and the actions "Levar para a consulta de quinta" and "Ver recados"; two smaller cards, medication and routine; and the notice "Não é diagnóstico: leve as dúvidas ao médico"
-- Side column: "Quem cuida do quê" and "Conversas com o agente"
+- `/agente/tarefas/:id` and `/agente/recados/:id` stay (WhatsApp links point to them); back goes to the Painel. A medication task draws the home and the nearby pharmacies on an OpenStreetMap map (tiles only; nothing else leaves the browser), lists them with "Ver rota", and shows the prices found on the internet in their own block
 
 Practical help by category:
 
@@ -165,13 +157,13 @@ Goal: show what happened and what the system already did.
 - Motion chart: free fall, impact, still. **The values come from the detector** (D9): impact ≥ 7.5 g, or ≥ 5 g with free fall; never fixed sample numbers
 - Triage: audio player for the 30 s clip, transcript and the AI reading, with the notice "não é diagnóstico"
 - Step-by-step escalation: WhatsApp sent, no answer in 2 min, call, confirmed
-- Actions: "Falso alarme" and "Marcar como resolvido" (on a phone, "Resolvido"). No "Estou indo"
+- Actions: "Falso alarme", "Marcar como resolvido" (on a phone, "Resolvido") and, while the fall is open and nobody answered yet, "Estou indo" (`POST /api/incidents/:id/ack`)
 - States: in progress and resolved on a computer; in progress on a phone. False alarm and uncertain AI come later.
 
 ### Visual rules for every screen
 
 - White base, dark purple for text and buttons, and a very light lilac ("paper") for card backgrounds. The brand lilac only in the logo, the avatar and the wristband
-- One font family, **Onest**, with few sizes and headings at weight 600. Status as coloured text, without tags or pills, and nothing in capitals. No sidebar: at the top, logo, Painel and Agente tabs and the profile
+- One font family, **Onest**, with few sizes and headings at weight 600. Status as coloured text, without tags or pills, and nothing in capitals. No sidebar: at the top, logo, Painel and Insights tabs and the profile
 - Text in dark purple, because light lilac on white usually fails the minimum contrast
 - Red only for urgency; green only for "resolvido"; amber for "vale ficar de olho" and "sem responsável", never for urgent
 - Buttons at least 64 px tall on the person's screens and the virtual wristband

@@ -82,6 +82,7 @@ interface DetailProps {
   busy?: boolean;
   onFalseAlarm: () => void;
   onResolve: () => void;
+  onAck?: () => void;
 }
 
 function DetailView(p: DetailProps) {
@@ -103,6 +104,7 @@ function DetailView(p: DetailProps) {
       busy={p.busy}
       onFalseAlarm={p.onFalseAlarm}
       onResolve={p.onResolve}
+      onAck={p.onAck}
     />
   );
   const escalation = <Escalation rows={rows} desktop={desktop} />;
@@ -272,6 +274,7 @@ function LiveAlertDetail({ id }: { id: string }) {
       busy={busy}
       onFalseAlarm={() => void send("false-alarm", {})}
       onResolve={() => void send("resolve", { resolution: "ok_confirmed" })}
+      onAck={inc.status === "acknowledged" ? undefined : () => void send("ack", {})}
     />
   );
 }

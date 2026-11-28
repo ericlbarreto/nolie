@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import { hourRange, minutesOfDay, placeItems, type FoldChip, type PlacedItem, type TimelineItem } from "./home-layout";
+import { categoryStyle } from "../agente/category";
 
 const ROW = 48;
 const BADGE_H = 34;
@@ -45,7 +46,9 @@ function AlertIcon({ open }: { open: boolean }) {
 
 const badgeTone = (p: PlacedItem) =>
   p.kind === "recado"
-    ? "bg-primary-soft text-primary-strong hover:bg-[#E4DCF5]"
+    ? p.category
+      ? `${categoryStyle(p.category).chip} hover:brightness-95`
+      : "bg-primary-soft text-primary-strong hover:bg-[#E4DCF5]"
     : p.open
       ? "bg-urgent text-white shadow-[0_6px_18px_rgba(196,40,28,0.25)] hover:bg-[#B02318]"
       : "bg-paper text-ink-muted hover:bg-rule";
@@ -100,7 +103,7 @@ export function HomeTimeline({ items, nowIso }: { items: TimelineItem[]; nowIso:
             <span className="size-2 rounded-full bg-primary-strong" /> Recados
           </span>
           <span className="absolute left-1 flex items-center gap-1.5 text-[13px] leading-4 font-medium text-ink-muted" style={{ top: axisY + 24 }}>
-            <span className="size-2 rounded-full bg-urgent" /> Alertas
+            <span className="size-2 rounded-full bg-urgent" /> Quedas
           </span>
 
           <div className="absolute left-0 h-[3px] rounded-full bg-ink" style={{ top: axisY - 1, width: nowX ?? width }} />
@@ -110,7 +113,7 @@ export function HomeTimeline({ items, nowIso }: { items: TimelineItem[]; nowIso:
             const top = badgeTop(p);
             const stemTop = p.kind === "recado" ? top + BADGE_H : axisY + 6;
             const stemH = p.kind === "recado" ? axisY - stemTop : top - stemTop;
-            const color = p.kind === "recado" ? "bg-primary" : p.open ? "bg-urgent" : "bg-ink-muted/50";
+            const color = p.kind === "recado" ? (p.category ? `${categoryStyle(p.category).dot} opacity-50` : "bg-primary") : p.open ? "bg-urgent" : "bg-ink-muted/50";
             return <div key={`s${p.id}`} className={`absolute w-px ${color}`} style={{ left: p.x, top: stemTop, height: Math.max(0, stemH) }} />;
           })}
           {placed.map((p) =>
@@ -149,10 +152,10 @@ export function HomeTimeline({ items, nowIso }: { items: TimelineItem[]; nowIso:
               transition={{ duration: 0.4, ease: easeOutSoft, delay: reduce ? 0 : 0.05 * i }}
             >
               <Link
-                to={p.href ?? "/agente"}
+                to={p.href ?? "/painel"}
                 className={`flex h-[34px] items-center gap-2 rounded-full py-[7px] pr-3.5 pl-1.5 whitespace-nowrap transition-colors duration-200 ${badgeTone(p)}`}
               >
-                {p.kind === "recado" ? <NoteIcon /> : <AlertIcon open={!!p.open} />}
+                {p.kind === "recado" ? (p.category ? <span className={`size-2 shrink-0 rounded-full ${categoryStyle(p.category).dot} ml-1.5`} aria-hidden /> : <NoteIcon />) : <AlertIcon open={!!p.open} />}
                 <span className={`text-[15px] leading-[18px] ${p.kind === "alerta" && p.open ? "font-bold" : "font-semibold"}`}>{p.time}</span>
                 <span className="text-[15px] leading-[18px]">{p.text}</span>
               </Link>
@@ -161,7 +164,7 @@ export function HomeTimeline({ items, nowIso }: { items: TimelineItem[]; nowIso:
           {folds.map((f) => (
             <Link
               key={f.id}
-              to={f.kind === "recado" ? "/agente/recados" : (f.href ?? "/agente")}
+              to={f.kind === "recado" ? "/agente/recados" : (f.href ?? "/painel")}
               className="absolute flex h-[34px] items-center rounded-full border border-dashed border-primary px-3.5 text-[15px] leading-[18px] font-semibold whitespace-nowrap text-primary-strong transition-colors hover:bg-primary-soft"
               style={{ left: f.left, top: badgeTop(f) }}
             >

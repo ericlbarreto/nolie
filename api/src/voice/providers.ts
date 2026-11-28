@@ -159,18 +159,23 @@ export interface Pharmacy {
   opening_hours?: string;
   /** Link para tracar a rota no mapa (so se houver coordenadas). */
   route_url?: string;
+  /** Where the pharmacy is, so the panel can pin it on a map. */
+  lat?: number;
+  lon?: number;
 }
 export interface PharmacyProvider {
-  nearby(q: { address: string; city: string }): Promise<{ pharmacies: Pharmacy[]; source: "demo_recorded" | "osm"; origin?: string }>;
+  nearby(q: { address: string; city: string }): Promise<{ pharmacies: Pharmacy[]; source: "demo_recorded" | "osm"; origin?: string; home?: { lat: number; lon: number } }>;
 }
 export const demoPharmacies: PharmacyProvider = {
   async nearby() {
     return {
       source: "demo_recorded",
+      // A made-up home and three made-up pharmacies around it (synthetic data, as everywhere in the demo).
+      home: { lat: -8.0476, lon: -34.877 },
       pharmacies: [
-        { name: "Drogaria da Vila (exemplo)", address: "Rua das Acácias, 200", distance_m: 400 },
-        { name: "Farmácia Central (exemplo)", address: "Av. Central, 55", distance_m: 700 },
-        { name: "Droga Popular (exemplo)", address: "Rua Verde, 12", distance_m: 950 },
+        { name: "Drogaria da Vila (exemplo)", address: "Rua das Acácias, 200", distance_m: 400, lat: -8.0449, lon: -34.8791 },
+        { name: "Farmácia Central (exemplo)", address: "Av. Central, 55", distance_m: 700, lat: -8.0511, lon: -34.8722 },
+        { name: "Droga Popular (exemplo)", address: "Rua Verde, 12", distance_m: 950, lat: -8.0402, lon: -34.8724 },
       ],
     };
   },

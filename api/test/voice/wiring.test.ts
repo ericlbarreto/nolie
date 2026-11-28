@@ -276,6 +276,10 @@ suite("o modulo dentro da API do Nolie", () => {
     expect(t).toHaveLength(1);
     expect(t[0]).toMatchObject({ category: "Remédio", title: "Comprar remédio da pressão (Losartana 50 mg)", quote: "A Losartana tá acabando.", owner: { kind: "none" }, done: null });
     expect(t[0].place).toMatchObject({ name: expect.any(String), distance: expect.stringMatching(/ m$|km$/) });
+    // Every pharmacy found comes back with its coordinates and the home, so the panel can draw the map.
+    expect(t[0].pharmacies.length).toBeGreaterThan(1);
+    expect(t[0].pharmacies[0]).toMatchObject({ name: t[0].place.name, lat: expect.any(Number), lon: expect.any(Number), distance: t[0].place.distance });
+    expect(t[0].home).toEqual({ lat: expect.any(Number), lon: expect.any(Number) });
     const id = t[0].id;
     const post = (action: string, body: object = {}) => app.inject({ method: "POST", url: `/api/persons/${PERSON}/tasks/${id}/${action}`, payload: body });
 

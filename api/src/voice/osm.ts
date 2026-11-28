@@ -48,6 +48,8 @@ export function parseOverpass(elements: OverpassEl[], origin: { lat: number; lon
       phone: t.phone ?? t["contact:phone"],
       opening_hours: t.opening_hours,
       route_url: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`,
+      lat,
+      lon,
       _d: d,
     });
   }
@@ -103,7 +105,7 @@ export function osmPharmacies(o: { store: Store; now: () => Date; fetchImpl?: ty
       if (!origin) throw new Error("address_not_found");
       let els = await overpass(origin, 1500);
       if (els.length === 0) els = await overpass(origin, 4000);
-      return { source: "osm", pharmacies: parseOverpass(els, origin), origin: `${origin.lat.toFixed(5)},${origin.lon.toFixed(5)}` };
+      return { source: "osm", pharmacies: parseOverpass(els, origin), origin: `${origin.lat.toFixed(5)},${origin.lon.toFixed(5)}`, home: origin };
     },
   };
 }

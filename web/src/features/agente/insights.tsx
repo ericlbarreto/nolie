@@ -140,7 +140,7 @@ function LiveInsights({ data, onSeeRecados }: { data: ApiInsights; onSeeRecados:
 }
 
 /** "Levar para a consulta de quinta, 15h": notes the main insight for the next appointment (one note per insight). */
-function AppointmentNote({ data, main }: { data: ApiInsights; main: Highlight }) {
+export function AppointmentNote({ data, main, onDark = false }: { data: ApiInsights; main: Highlight; onDark?: boolean }) {
   const qc = useQueryClient();
   const { notify } = useAgenteUi();
   const [busy, setBusy] = useState(false);
@@ -148,7 +148,7 @@ function AppointmentNote({ data, main }: { data: ApiInsights; main: Highlight })
   if (offer.kind === "none") return null;
   if (offer.kind === "noted")
     return (
-      <p className="flex items-center gap-2 px-1 text-[14px] leading-5 font-medium text-resolved">
+      <p className={`flex items-center gap-2 px-1 text-[14px] leading-5 font-medium ${onDark ? "text-[#8FD3A8]" : "text-resolved"}`}>
         <DrawnCheck />
         Anotado para a consulta de {offer.label}
       </p>
@@ -165,6 +165,12 @@ function AppointmentNote({ data, main }: { data: ApiInsights; main: Highlight })
       void qc.invalidateQueries({ queryKey: ["voice"] });
     }
   }
+  if (onDark)
+    return (
+      <button type="button" disabled={busy} onClick={() => void add()} className="w-fit cursor-pointer rounded-lg bg-white px-4 py-[9px] text-sm leading-[18px] font-semibold text-ink hover:bg-primary-soft disabled:opacity-50">
+        Anotar para a consulta de {offer.label}
+      </button>
+    );
   return <DarkButton disabled={busy} className="disabled:opacity-50" onClick={() => void add()}>Levar para a consulta de {offer.label}</DarkButton>;
 }
 

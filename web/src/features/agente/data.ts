@@ -36,6 +36,9 @@ export type Ownership =
   | { kind: "person"; person: PersonId; since: string; via?: string }
   | { kind: "group" };
 
+/** A pharmacy near the home, as the search found it. */
+export interface NearbyPharmacy { name: string; address: string; distance: string; hours?: string; routeUrl?: string; lat?: number; lon?: number }
+
 /** What the price search found, with its source and time. Only the server provides it. */
 export interface PriceInfo {
   /** `web` = found by a web search just now; `demo_recorded` = a recorded EXAMPLE, not real prices. */
@@ -56,6 +59,10 @@ export interface Task {
   /** Extra line shown instead of the quote (appointment: place and address). */
   detail?: string;
   place?: Place;
+  /** Every pharmacy found near the home (server data), nearest first, with coordinates for the map when known. */
+  pharmacies?: NearbyPharmacy[];
+  /** The home the distances were measured from (server data). */
+  home?: { lat: number; lon: number };
   /** The offers found for this medicine, when the agent searched. */
   prices?: PriceInfo;
   /** The message this task came from (server data): its detail has what the agent did. */
@@ -80,6 +87,13 @@ export const initialTasks: Task[] = [
       detail: "Rua das Acácias, 120 · aberta até 22h · (11) 5555-0142",
       mapsQuery: "Drogaria da Vila, Rua das Acácias, 120",
     },
+    // Demo map: a made-up home and three made-up pharmacies around it.
+    home: { lat: -8.0476, lon: -34.877 },
+    pharmacies: [
+      { name: "Drogaria da Vila", address: "Rua das Acácias, 120", distance: "400 m", hours: "aberta até 22h", lat: -8.0449, lon: -34.8791 },
+      { name: "Farmácia Central", address: "Av. Central, 55", distance: "700 m", lat: -8.0511, lon: -34.8722 },
+      { name: "Droga Popular", address: "Rua Verde, 12", distance: "950 m", lat: -8.0402, lon: -34.8724 },
+    ],
     owner: { kind: "none" },
   },
   {

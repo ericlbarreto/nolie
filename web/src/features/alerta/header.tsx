@@ -37,6 +37,8 @@ export interface HeaderProps {
   /** True while an action is being sent. */
   busy?: boolean;
   onFalseAlarm: () => void;
+  /** "Estou indo": tells the family (and stops the calls) that this caregiver is on the way. Omitted once someone did. */
+  onAck?: () => void;
   onResolve: () => void;
 }
 
@@ -118,6 +120,11 @@ export function AlertHeader(p: HeaderProps) {
                 <button type="button" disabled={p.busy} onClick={p.onResolve} className={`${button} px-5 font-bold disabled:opacity-60`}>
                   Marcar como resolvido
                 </button>
+                {p.onAck && (
+                  <button type="button" disabled={p.busy} onClick={p.onAck} className="cursor-pointer rounded-md bg-urgent px-5 py-3 text-sm leading-5 font-bold text-white transition-colors hover:bg-[#B02318] disabled:opacity-60">
+                    Estou indo
+                  </button>
+                )}
               </div>
               <ActionError error={p.error} />
             </motion.div>
@@ -145,6 +152,11 @@ export function AlertHeader(p: HeaderProps) {
           </motion.p>
         ) : (
           <motion.div key="actions" {...fade} className="flex flex-col gap-2 pt-[6px]">
+            {p.onAck && (
+              <button type="button" disabled={p.busy} onClick={p.onAck} className="w-full cursor-pointer rounded-md bg-urgent py-3 text-sm leading-5 font-semibold text-white disabled:opacity-60">
+                Estou indo
+              </button>
+            )}
             <div className="flex gap-2">
               <button type="button" disabled={p.busy} onClick={p.onFalseAlarm} className={`${button} grow basis-0 font-medium disabled:opacity-60`}>
                 Falso alarme

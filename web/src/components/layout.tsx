@@ -7,15 +7,16 @@ import { AgenteProvider } from "../features/agente/provider";
 
 const tabs = [
   { to: "/painel", label: "Painel" },
-  { to: "/agente", label: "Agente" },
+  { to: "/insights", label: "Insights" },
 ];
 
+/** The Painel tab also covers what opens from it: a fall, a recado or a task, the chat pages. */
 function isActive(pathname: string, to: string) {
-  if (to === "/painel") return pathname.startsWith("/painel") || pathname.startsWith("/alerta");
+  if (to === "/painel") return pathname.startsWith("/painel") || pathname.startsWith("/alerta") || pathname.startsWith("/agente");
   return pathname.startsWith(to);
 }
 
-/** Desktop top bar: logo, Painel/Agente tabs (active = dark pill), Maria's profile. */
+/** Desktop top bar: logo, Painel/Insights tabs (active = dark pill), Maria's profile. */
 export function TopNav() {
   const { pathname } = useLocation();
   return (
@@ -105,7 +106,7 @@ export function Footer({ className = "" }: { className?: string }) {
   );
 }
 
-/** Layout for the family screens (Painel, Agente, Detalhe do alerta). */
+/** Layout for the family screens (Painel, Insights, the detail pages). */
 export function FamilyLayout() {
   const { pathname } = useLocation();
   return (
