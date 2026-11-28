@@ -126,6 +126,10 @@ export interface TaskItem {
   title: string;
   quote: string | null;
   place: { name: string; distance: string; detail: string; maps_query: string; route_url?: string } | null;
+  /** Every pharmacy the search found near the home, nearest first, with coordinates when the source had them (for the map). */
+  pharmacies: Array<{ name: string; address: string; distance: string; distance_m: number; opening_hours?: string; phone?: string; route_url?: string; lat?: number; lon?: number }>;
+  /** The home the distances were measured from, when the source geocoded it. */
+  home: { lat: number; lon: number } | null;
   /** The offers the search found for this medicine (medication tasks), with their source and time. */
   prices: PriceInfo | null;
   owner: { kind: "none" } | { kind: "person"; caregiver_id: string; name: string; since: string; via: string | null } | { kind: "group"; since: string | null };
@@ -327,7 +331,9 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       return todos.map((t: TodoRow) => {
         const ev = t.source_event_id ? events.get(t.source_event_id) : undefined;
         const quote = actions.find((a) => a.event_id === t.source_event_id && a.kind === "price_quote" && a.status === "done");
-        const first = ((quote?.result as { pharmacies?: Array<{ name: string; address: string; distance_m: number; opening_hours?: string; phone?: string; route_url?: string }> } | null)?.pharmacies ?? [])[0];
+        const found = quote?.result as { pharmacies?: Array<{ name: string; address: string; distance_m: number; opening_hours?: string; phone?: string; route_url?: string; lat?: number; lon?: number }>; pharmacies_home?: { lat: number; lon: number } | null } | null;
+        const nearby = found?.pharmacies ?? [];
+        const first = nearby[0];
         const place = first ? {
           name: first.name, distance: distance(first.distance_m),
           detail: [first.address, first.opening_hours, first.phone].filter(Boolean).join(" · "),
@@ -338,7 +344,10 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
           : t.owner_kind === "group" ? { kind: "group", since: t.owner_since ?? null } : { kind: "none" };
         return {
           id: t.id, category: t.kind === "buy_medication" ? "Remédio" : "Consulta", requested_at: t.created_at, title: t.text,
-          quote: ev?.raw_quote ?? null, place, prices: priceInfoOf(actions.filter((a) => a.event_id === t.source_event_id)), owner,
+          quote: ev?.raw_quote ?? null, place,
+          pharmacies: nearby.map((p) => ({ ...p, distance: distance(p.distance_m) })),
+          home: found?.pharmacies_home ?? null,
+          prices: priceInfoOf(actions.filter((a) => a.event_id === t.source_event_id)), owner,
           done: t.done && t.done_by ? { by: t.done_by, name: names.get(t.done_by) ?? t.done_by, at: t.done_at ?? t.created_at } : null,
           event_id: t.source_event_id ?? null,
           importance: importance(t.done ? 0 : owner.kind === "none" ? 3 : owner.kind === "group" ? 2 : 1),

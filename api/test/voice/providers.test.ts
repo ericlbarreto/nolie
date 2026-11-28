@@ -115,6 +115,7 @@ suite("OpenStreetMap", () => {
     expect(r.map((p) => p.name)).toEqual(["Perto", "Marca", "Longe"]);
     expect(r[0]).toMatchObject({ address: "Av. B, 10", phone: "+55 11 1111" });
     expect(r[0]!.route_url).toContain("destination=");
+    expect(r[0]).toMatchObject({ lat: -23.5601, lon: -46.65 }); // the map pins it
   });
   it("geocodifica com cache, tenta outro espelho do Overpass e identifica o app (User-Agent)", async () => {
     const db = await h.fresh(false);
@@ -129,6 +130,7 @@ suite("OpenStreetMap", () => {
     const p = osmPharmacies({ store: db, now: () => new Date(), fetchImpl: f, mirrors: ["https://mirror-ruim/x", "https://mirror-bom/x"] });
     const a = await p.nearby({ address: "Rua X, 1", city: "São Paulo" });
     expect(a.source).toBe("osm"); expect(a.pharmacies[0]!.name).toBe("Drogaria Teste");
+    expect(a.home).toEqual({ lat: -23.56, lon: -46.65 });
     await p.nearby({ address: "Rua X, 1", city: "São Paulo" });
     expect(calls.filter((c) => c.includes("nominatim"))).toHaveLength(1); // 2a chamada usa o cache
     expect(calls.some((c) => c.includes("mirror-ruim"))).toBe(true);
