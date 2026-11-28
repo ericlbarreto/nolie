@@ -3,17 +3,18 @@ import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-r
 import { ApiError, API_URL, CAREGIVER_ID } from "../lib/api";
 import { GoogleCard } from "../features/google/google-card";
 import { FamilyTab } from "../features/settings/family-form";
+import { DoctorsTab } from "../features/settings/doctors-form";
 import { MedsTab } from "../features/settings/meds-form";
 import { HomeForm } from "../features/settings/home-form";
 import { ProfileForm } from "../features/settings/profile-form";
 import { useProfile } from "../features/settings/profile";
 
-// Médicos gets its panel later; only tabs with a panel are listed.
 type Tab = "perfil" | "familia" | "remedios" | "medicos" | "casa" | "apps";
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "perfil", label: "Perfil", hint: "Nome, e-mail e telefone" },
   { id: "familia", label: "Família", hint: "Quem recebe os avisos" },
   { id: "remedios", label: "Remédios", hint: "O que toma e para que serve" },
+  { id: "medicos", label: "Médicos", hint: "Quem cuida da saúde" },
   { id: "casa", label: "Endereço", hint: "Casa de quem você cuida" },
   { id: "apps", label: "Apps", hint: "Google Agenda" },
 ];
@@ -104,6 +105,14 @@ function ConfigFor({ userId }: { userId: string }) {
                   <p className="text-[14px] leading-5 text-ink-muted">Os remédios do {profile.data?.person.name ?? "Seu José"} e para que serve cada um.</p>
                 </div>
                 <MedsTab />
+              </>
+            ) : tab === "medicos" ? (
+              <>
+                <div className="flex flex-col gap-0.5">
+                  <h2 className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-ink">Médicos</h2>
+                  <p className="text-[14px] leading-5 text-ink-muted">Com um médico cadastrado, a Nolie pode pedir horário por mensagem, sempre com a confirmação de alguém da família.</p>
+                </div>
+                <DoctorsTab />
               </>
             ) : tab === "casa" ? (
               <>
