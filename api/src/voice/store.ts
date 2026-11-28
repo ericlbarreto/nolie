@@ -394,6 +394,11 @@ export class Store {
   /** Returns false when the task does not exist. */
   async patchTodo(id: string, patch: Partial<Omit<TodoRow, "id">>): Promise<boolean> { return (await this.c.todo_items.updateOne({ _id: id as never }, { $set: patch })).matchedCount === 1; }
   async insertTodo(r: Omit<TodoRow, "done">) { await this.c.todo_items.insertOne(doc({ ...r, done: false } as never)); }
+  /** Open tasks this caregiver had go back to nobody (they left the family). Returns how many. */
+  async unassignTasksOf(elderId: string, caregiverId: string): Promise<number> {
+    const r = await this.c.todo_items.updateMany({ elder_id: elderId, done: false, owner_kind: "person", owner_id: caregiverId }, { $set: { owner_kind: null, owner_id: null, owner_since: null, owner_via: null } });
+    return r.modifiedCount;
+  }
   async todosOf(elderId: string, limit = 100) { return rows<TodoRow>(await this.c.todo_items.find({ elder_id: elderId }).sort({ created_at: -1, _id: -1 }).limit(limit).toArray()); }
 
   // ---------- conversations with the family agent ----------

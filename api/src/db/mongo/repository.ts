@@ -77,6 +77,10 @@ export class MongoRepository implements Repository {
     });
   }
 
+  async deleteMembership(personId: string, caregiverId: string): Promise<boolean> {
+    return (await MembershipModel.deleteOne({ _id: `${personId}:${caregiverId}` })).deletedCount === 1;
+  }
+
   async upsertDevice(device: Device): Promise<void> {
     await DeviceModel.replaceOne({ _id: device.device_id }, toDoc(withoutField(device, "device_id"), device.device_id), { upsert: true });
   }

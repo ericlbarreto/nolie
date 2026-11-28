@@ -105,6 +105,35 @@ describe("changing the policy", () => {
     expect(second!.escalation!.steps.map((s) => s.caregiver_id)).toEqual([DEMO_CAREGIVERS.ana]);
   });
 
+  it("a phone_call step needs consent to automated calls", async () => {
+    const pedro = (await repo.listMemberships(DEMO_PERSON_ID)).find((m) => m.caregiver_id === DEMO_CAREGIVERS.pedro)!;
+    await repo.upsertMembership({ ...pedro, accepts_ai_calls: false }); // the channel is listed, the consent is not
+    const response = await put({ steps: [{ caregiver_id: DEMO_CAREGIVERS.pedro, channel: "phone_call", wait_s: 60 }] });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "channel_not_allowed", caregiver_id: DEMO_CAREGIVERS.pedro, channel: "phone_call" });
+  });
+
+  it("a step skipped mid-escalation lets the next one run", async () => {
+    const send = (event: Parameters<typeof app.incidents.handleDeviceEvent>[0]) => app.incidents.handleDeviceEvent(event);
+    await send({ type: "fall_detected", device_id: DEMO_DEVICE_ID, id: "s1-1", impact_g: 8.9 });
+    await send({ type: "fall_confirmed", device_id: DEMO_DEVICE_ID, id: "s1-3", incident_ref: "s1-1", impact_g: 8.9 });
+    await app.conductor.tick(); // Maria's WhatsApp goes out at once
+    // The family turns Pedro's calls off while the escalation runs (what PUT /family/:id writes).
+    const pedro = (await repo.listMemberships(DEMO_PERSON_ID)).find((m) => m.caregiver_id === DEMO_CAREGIVERS.pedro)!;
+    await repo.upsertMembership({ ...pedro, channels: [], accepts_ai_calls: false });
+
+    nowMs += 120_000;
+    await app.conductor.tick();
+    let [incident] = await repo.listIncidentsByPerson(DEMO_PERSON_ID);
+    expect(incident!.escalation!.steps.map((s) => s.status)).toEqual(["sent", "skipped"]);
+    expect(incident!.timeline.some((t) => t.kind === "samu_guidance")).toBe(false);
+
+    nowMs += 120_000; // samu_guidance_after_s after the skipped (last) step
+    await app.conductor.tick();
+    [incident] = await repo.listIncidentsByPerson(DEMO_PERSON_ID);
+    expect(incident!.timeline.some((t) => t.kind === "samu_guidance")).toBe(true);
+  });
+
   it("needs the demo token when it is set", async () => {
     const protectedApp = await buildApp({ repository: repo, demoToken: "demo-secret-1" });
     expect((await protectedApp.inject({ method: "GET", url })).statusCode).toBe(401);

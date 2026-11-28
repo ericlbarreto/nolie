@@ -119,8 +119,8 @@ export async function seedDemoData(
 async function seedCaregiver(repo: Repository, seed: Caregiver, phone: string | undefined): Promise<void> {
   const stored = await repo.getCaregiver(seed.caregiver_id);
   const merged = fillMissing(seed, stored);
-  const phoneIsSeeds = !stored || stored.phone === seed.phone;
-  await repo.upsertCaregiver(phone && phoneIsSeeds ? { ...merged, phone } : merged);
+  const phoneIsSeed = !stored || stored.phone === seed.phone;
+  await repo.upsertCaregiver(phone && phoneIsSeed ? { ...merged, phone } : merged);
 }
 
 /**
@@ -134,7 +134,8 @@ async function dropWhatsappCall(repo: Repository): Promise<void> {
   }
   const policy = await repo.getPolicy(DEMO_PERSON_ID);
   if (policy?.steps.some((step) => step.channel === LEGACY_CHANNEL)) {
-    await repo.upsertPolicy({ ...policy, steps: policy.steps.filter((step) => step.channel !== LEGACY_CHANNEL) });
+    const steps = policy.steps.filter((step) => step.channel !== LEGACY_CHANNEL).map((step, index) => ({ ...step, order: index + 1 }));
+    await repo.upsertPolicy({ ...policy, steps });
   }
 }
 

@@ -94,6 +94,14 @@ describe("seedDemoData on a database that already has data", () => {
     expect((await repo.getCaregiver(DEMO_CAREGIVERS.maria))?.phone).toBe("+5581999990001");
   });
 
+  it("a removed member stays removed after seeding again", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoData(repo);
+    expect(await repo.deleteMembership(DEMO_PERSON_ID, DEMO_CAREGIVERS.ana)).toBe(true);
+    await seedDemoData(repo);
+    expect((await repo.listMemberships(DEMO_PERSON_ID)).map((m) => m.caregiver_id).sort()).toEqual([DEMO_CAREGIVERS.maria, DEMO_CAREGIVERS.pedro]);
+  });
+
   it("the demo seed never gives anyone whatsapp_call", async () => {
     const repo = new InMemoryRepository();
     await seedDemoData(repo);

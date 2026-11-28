@@ -183,7 +183,12 @@ export interface Membership {
   role: "owner" | "caregiver" | "viewer";
   channels: Channel[];
   accepts_ai_calls: boolean;
+  /** When the family added this person in the app. Seeded members have none. */
+  created_at?: Date;
+  /** Last time a channel was switched on. */
   consented_at?: Date;
+  /** Who switched it on: a caregiver id, or "app" while there is no login. */
+  consented_by?: string;
 }
 
 export interface Device {

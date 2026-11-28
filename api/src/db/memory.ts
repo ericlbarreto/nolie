@@ -54,6 +54,10 @@ export class InMemoryRepository implements Repository {
     return [...this.memberships.values()].filter((m) => m.person_id === personId).map(copy);
   }
 
+  async deleteMembership(personId: string, caregiverId: string): Promise<boolean> {
+    return this.memberships.delete(`${personId}:${caregiverId}`);
+  }
+
   async upsertDevice(device: Device): Promise<void> {
     this.devices.set(device.device_id, copy(device));
   }

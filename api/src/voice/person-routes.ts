@@ -1,4 +1,5 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { phoneFieldSchema } from "@nolie/shared";
 import { z } from "zod";
 import { bearerAuthorizer } from "../routes/authorize.js";
 import { weekdayHour } from "./datetime.js";
@@ -140,6 +141,20 @@ export interface TaskItem {
   importance: Importance;
 }
 
+/** E.164 phone, the rule of the profile and the family settings (shared with the web). */
+export const PhoneField = phoneFieldSchema;
+
+/** What every person route shares: the bearer check, and a Zod error becomes 400 `invalid_request`. */
+export function guardPersonRoutes(app: FastifyInstance, authorized: (req: FastifyRequest) => boolean): void {
+  app.addHook("onRequest", async (req, reply) => { if (req.method !== "OPTIONS" && !authorized(req)) return reply.code(401).send({ error: "unauthorized" }); });
+  app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
+    if (err instanceof z.ZodError) return reply.code(400).send({ error: "invalid_request", issues: err.issues });
+    const code = err.statusCode ?? 500;
+    if (code === 500) console.error("voice person route:", err.message);
+    reply.code(code).send({ error: code === 500 ? "internal_error" : err.message });
+  });
+}
+
 export interface PersonRoutesOptions {
   deps: Deps;
   directory: PeopleDirectory;
@@ -152,13 +167,7 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
   const authorized = bearerAuthorizer(o.demoToken);
 
   host.register(async (app) => {
-    app.addHook("onRequest", async (req, reply) => { if (req.method !== "OPTIONS" && !authorized(req)) return reply.code(401).send({ error: "unauthorized" }); });
-    app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
-      if (err instanceof z.ZodError) return reply.code(400).send({ error: "invalid_request", issues: err.issues });
-      const code = err.statusCode ?? 500;
-      if (code === 500) console.error("voice person route:", err.message);
-      reply.code(code).send({ error: code === 500 ? "internal_error" : err.message });
-    });
+    guardPersonRoutes(app, authorized);
 
     const known = async (personId: string) => !!(await store.getElder(personId));
     const nameOf = async (personId: string) => new Map((await directory.caregivers(personId)).map((c) => [c.id, c.name]));
@@ -499,10 +508,7 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       name: z.string().trim().min(1).max(80).optional(),
       email: z.union([z.literal(""), z.string().trim().max(120).pipe(z.email())]).optional(),
       // Stored as E.164 ("+5581999990001"): the only format the fall alert can send to (providers/phone.ts).
-      phone: z.string().trim().regex(/^\+?[0-9][0-9 ()-]{7,19}$/, "invalid_phone")
-        // Without "+", a 10-11 digit number is Brazilian with DDD: add 55 (same rule as the web field).
-        .transform((s) => { const d = s.replace(/\D/g, ""); return `+${!s.startsWith("+") && (d.length === 10 || d.length === 11) ? `55${d}` : d}`; })
-        .refine((s) => /^\+\d{10,15}$/.test(s), "invalid_phone").optional(),
+      phone: PhoneField.optional(),
       label: z.string().trim().max(30).optional(),
     }).strict();
 

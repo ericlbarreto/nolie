@@ -69,6 +69,30 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
       expect(list.map((m) => m.caregiver_id).sort()).toEqual(["cg1", "cg2"]);
     });
 
+    it("deleteMembership removes only the link", async () => {
+      const base: Membership = {
+        person_id: "p1",
+        caregiver_id: "cg1",
+        label: "filha",
+        kind: "family",
+        role: "caregiver",
+        channels: ["whatsapp_message"],
+        accepts_ai_calls: false,
+        created_at: new Date("2026-11-28T12:00:00.000Z"),
+        consented_at: new Date("2026-11-28T12:00:00.000Z"),
+        consented_by: "app",
+      };
+      await repo.upsertCaregiver({ caregiver_id: "cg1", name: "Maria", phone: "+5581999990001" });
+      await repo.upsertMembership(base);
+      await repo.upsertMembership({ ...base, person_id: "p2" });
+      expect((await repo.listMemberships("p1"))[0]).toMatchObject({ created_at: base.created_at, consented_by: "app" });
+      expect(await repo.deleteMembership("p1", "cg1")).toBe(true);
+      expect(await repo.deleteMembership("p1", "cg1")).toBe(false);
+      expect(await repo.listMemberships("p1")).toEqual([]);
+      expect(await repo.listMemberships("p2")).toHaveLength(1);
+      expect(await repo.getCaregiver("cg1")).toMatchObject({ name: "Maria" });
+    });
+
     it("merges device status patches and keeps other fields", async () => {
       await repo.upsertDevice(device);
       const seen = new Date("2026-11-19T12:00:00.000Z");

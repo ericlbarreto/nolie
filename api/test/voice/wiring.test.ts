@@ -1,47 +1,24 @@
 import mongoose from "mongoose";
-import { MongoMemoryServer } from "mongodb-memory-server";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import WebSocket from "ws";
 import { buildApp } from "../../src/app.js";
-import { loadConfig } from "../../src/config.js";
-import { DEMO_ADDRESS, DEMO_CAREGIVERS, DEMO_PERSON_ID, seedDemoData } from "../../src/db/seed.js";
+import { DEMO_ADDRESS, DEMO_CAREGIVERS, DEMO_PERSON_ID } from "../../src/db/seed.js";
 import { InMemoryRepository } from "../../src/db/memory.js";
 import { Store } from "../../src/voice/store.js";
 import { seedVoiceDemo } from "../../src/voice/seed.js";
 import { runDueActions } from "../../src/voice/engine.js";
 import type { GoogleCalendar } from "../../src/voice/google.js";
-import { demoPharmacies, demoPrices, type Notifier } from "../../src/voice/providers.js";
-import { RUN, suite } from "./harness.js";
+import { suite } from "./harness.js";
+import { boot, mongoUri, useApiMongo } from "./boot.js";
 
 /**
  * The module inside the real API: people and caregivers come from the incident Repository, the web app reads
  * the messages, tasks and insights, and `/ws/dashboard` pushes `voice_updated`.
  */
-let mongod: MongoMemoryServer | undefined;
-beforeAll(async () => { if (RUN) mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 90_000 } }); }, 180_000);
-afterAll(async () => { await mongoose.disconnect(); await mongod?.stop(); });
+useApiMongo();
 
 const PERSON = DEMO_PERSON_ID;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function boot(extra: { demoToken?: string; env?: Record<string, string>; google?: GoogleCalendar } = {}) {
-  await mongoose.disconnect();
-  await mongoose.connect(mongod!.getUri(`t_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true });
-  const repository = new InMemoryRepository();
-  await seedDemoData(repository);
-  let clock = new Date("2026-11-15T17:00:00Z"); // Sunday 14:00 in São Paulo
-  const sent: Array<{ to: string; text: string }> = [];
-  const notifier: Notifier = { async send(to, text) { sent.push({ to: to.name, text }); return { ok: true, id: "t" }; } };
-  const config = loadConfig({ OSM: "0", COMMIT_WINDOW_S: "10", ...(extra.env ?? {}) } as NodeJS.ProcessEnv);
-  const app = await buildApp({
-    repository, clock: () => clock, demoToken: extra.demoToken, webOrigin: "http://localhost:5173",
-    voice: { config: config.voice, db: mongoose.connection.db!, demoPersonId: PERSON, overrides: { notifier, prices: demoPrices(() => clock), pharmacies: demoPharmacies, extractFn: null, planner: undefined, ...(extra.google ? { google: extra.google } : {}) } },
-  });
-  const voice = app.voice!;
-  const say = async (text: string) => (await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", headers: extra.demoToken ? { authorization: `Bearer ${extra.demoToken}` } : {}, payload: { elder_id: PERSON, text } })).json();
-  const get = async (url: string) => (await app.inject({ method: "GET", url })).json();
-  return { app, voice, sent, say, get, adv: (s: number) => { clock = new Date(clock.getTime() + s * 1000); }, repository };
-}
 
 suite("o modulo dentro da API do Nolie", () => {
   it("sobe junto: a pessoa e os cuidadores vem do Repository; so quem aceitou WhatsApp recebe mensagem", async () => {
@@ -360,7 +337,7 @@ suite("o modulo dentro da API do Nolie", () => {
 });
 
 suite("seed da voz: endereço de demonstração", () => {
-  const freshStore = async () => Store.fromDb((await (async () => { await mongoose.disconnect(); await mongoose.connect(mongod!.getUri(`s_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true }); return mongoose.connection.db!; })()));
+  const freshStore = async () => Store.fromDb((await (async () => { await mongoose.disconnect(); await mongoose.connect(mongoUri(`s_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true }); return mongoose.connection.db!; })()));
 
   it("usa o mesmo endereço do seed principal", async () => {
     const store = await freshStore();
@@ -382,7 +359,7 @@ suite("seed da voz: endereço de demonstração", () => {
 
 suite("seed da voz: remédios", () => {
   it("deleted medicines are not seeded back on restart", async () => {
-    const store = await Store.fromDb((await (async () => { await mongoose.disconnect(); await mongoose.connect(mongod!.getUri(`m_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true }); return mongoose.connection.db!; })()));
+    const store = await Store.fromDb((await (async () => { await mongoose.disconnect(); await mongoose.connect(mongoUri(`m_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true }); return mongoose.connection.db!; })()));
     await store.updateElder(PERSON, { name: "Seu José" });
     await seedVoiceDemo(store, PERSON);
     expect(await store.medsOf(PERSON)).toHaveLength(2);

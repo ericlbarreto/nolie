@@ -53,6 +53,8 @@ export interface Repository {
 
   upsertMembership(membership: Membership): Promise<void>;
   listMemberships(personId: string): Promise<Membership[]>;
+  /** Removes the link between the person and the caregiver; the caregiver record stays. Returns false if there was none. */
+  deleteMembership(personId: string, caregiverId: string): Promise<boolean>;
 
   upsertDevice(device: Device): Promise<void>;
   getDevice(deviceId: string): Promise<Device | undefined>;

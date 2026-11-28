@@ -23,7 +23,9 @@ const membershipSchema = new Schema(
     role: String,
     channels: [String],
     accepts_ai_calls: Boolean,
+    created_at: Date,
     consented_at: Date,
+    consented_by: String,
   },
   options,
 );
