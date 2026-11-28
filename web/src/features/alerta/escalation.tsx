@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import type { EscalationRow, RowState } from "./data";
+import { card, h2 } from "./ui";
 
 const rowBg: Record<RowState, string> = {
   done: "rgba(253, 237, 235, 0)",
@@ -26,8 +27,8 @@ const detailColor: Record<RowState, string> = {
 
 function Check({ bg }: { bg: string }) {
   return (
-    <span className={`flex size-5 shrink-0 items-center justify-center rounded-full ${bg}`}>
-      <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden>
+    <span className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full ${bg}`}>
+      <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden>
         <path d="M5 12l5 5 9-10" fill="none" stroke="#FFFFFF" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
@@ -37,8 +38,8 @@ function Check({ bg }: { bg: string }) {
 function Icon({ state }: { state: RowState }) {
   if (state === "done") return <Check bg="bg-primary-strong" />;
   if (state === "resolved") return <Check bg="bg-resolved" />;
-  if (state === "current") return <span className="size-5 shrink-0 rounded-full border-4 border-urgent" />;
-  return <span className="size-5 shrink-0 rounded-full border-2 border-dashed border-rule" />;
+  if (state === "current") return <span className="mt-0.5 size-4 shrink-0 rounded-full border-[3px] border-urgent" />;
+  return <span className="mt-0.5 size-4 shrink-0 rounded-full border-2 border-dashed border-rule" />;
 }
 
 const stateLabel: Record<RowState, string> = {
@@ -48,11 +49,11 @@ const stateLabel: Record<RowState, string> = {
   resolved: "resolvido",
 };
 
-function Row({ row, desktop, index, entering }: { row: EscalationRow; desktop: boolean; index: number; entering: boolean }) {
+function Row({ row, index, entering, large }: { row: EscalationRow; index: number; entering: boolean; large: boolean }) {
   const reduce = useReducedMotion();
   const ruled = row.state === "done" || row.state === "upcoming";
   const delay = entering ? 0.15 + index * 0.12 : 0;
-  const weight = row.state === "upcoming" || !desktop ? "font-semibold" : "font-bold";
+  const weight = row.state === "upcoming" ? "font-medium" : "font-semibold";
 
   return (
     <motion.li
@@ -70,9 +71,9 @@ function Row({ row, desktop, index, entering }: { row: EscalationRow; desktop: b
         animate={{ scaleX: 1, opacity: ruled ? 1 : 0 }}
         transition={{ duration: 0.5, ease: easeOutSoft, delay: delay + 0.08 }}
       />
-      <div className="flex gap-[14px] p-3">
+      <div className="flex gap-3 p-3">
         <span
-          className={`w-[52px] shrink-0 font-display text-base leading-[22px] font-semibold transition-colors duration-500 ${timeColor[row.state]}`}
+          className={`shrink-0 font-semibold tabular-nums ${large ? "w-[52px] text-base leading-[22px]" : "w-11 text-[14px] leading-5"} transition-colors duration-500 ${timeColor[row.state]}`}
         >
           {row.time}
         </span>
@@ -97,11 +98,11 @@ function Row({ row, desktop, index, entering }: { row: EscalationRow; desktop: b
             transition={{ duration: 0.3, ease: easeOutSoft }}
             className="flex grow basis-0 flex-col gap-[2px]"
           >
-            <span className={`text-base leading-[22px] ${weight} ${titleColor[row.state]}`}>
+            <span className={`${large ? "text-base leading-[22px]" : "text-[15px] leading-5"} ${weight} ${titleColor[row.state]}`}>
               {row.title}
               <span className="sr-only">, {stateLabel[row.state]}</span>
             </span>
-            <span className={`text-sm leading-[18px] ${detailColor[row.state]}`}>{row.detail}</span>
+            <span className={`${large ? "text-sm" : "text-[13px]"} leading-[18px] ${detailColor[row.state]}`}>{row.detail}</span>
           </motion.div>
         </AnimatePresence>
       </div>
@@ -110,7 +111,11 @@ function Row({ row, desktop, index, entering }: { row: EscalationRow; desktop: b
 }
 
 /** "Quem já foi avisado": the escalation, one row per step. */
-export function Escalation({ rows, desktop }: { rows: EscalationRow[]; desktop: boolean }) {
+/**
+ * `large`: the bigger type of the wristband's phone screen (`pulseira/screens.tsx`), read by the older person.
+ * The family's fall detail uses the default, the same scale as the recado and task detail pages.
+ */
+export function Escalation({ rows, large = false }: { rows: EscalationRow[]; large?: boolean }) {
   // Rows present on first render come in one after another; later ones just expand.
   const mounted = useRef(false);
   useEffect(() => {
@@ -119,22 +124,12 @@ export function Escalation({ rows, desktop }: { rows: EscalationRow[]; desktop: 
   const entering = !mounted.current;
 
   return (
-    <section className={`flex flex-col gap-1 rounded-lg bg-paper ${desktop ? "p-7" : "p-5"}`}>
-      <div className="pb-3">
-        <h2
-          className={
-            desktop
-              ? "font-display text-xl leading-[34px] font-bold text-ink"
-              : "font-display text-[20px] leading-[26px] font-semibold text-ink"
-          }
-        >
-          Quem já foi avisado
-        </h2>
-      </div>
+    <section className={large ? "flex flex-col gap-3 rounded-lg bg-paper p-5" : card}>
+      <h2 className={large ? "font-display text-[20px] leading-[26px] font-semibold text-ink" : h2}>Quem já foi avisado</h2>
       <ul className="flex flex-col gap-1">
         <AnimatePresence initial={true}>
           {rows.map((row, i) => (
-            <Row key={row.id} row={row} desktop={desktop} index={i} entering={entering} />
+            <Row key={row.id} row={row} index={i} entering={entering} large={large} />
           ))}
         </AnimatePresence>
       </ul>

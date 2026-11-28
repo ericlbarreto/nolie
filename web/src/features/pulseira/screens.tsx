@@ -426,7 +426,7 @@ export function LiveAjudaBody({ view, incident, names }: { view: "steps" | "wait
   return (
     <div className="flex flex-1 flex-col gap-3 px-5 pt-5 pb-4">
       <h2 className="m-0 text-lg leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
-      {view === "steps" && incident && <Escalation rows={escalationRows(incident, names, true)} desktop={false} />}
+      {view === "steps" && incident && <Escalation rows={escalationRows(incident, names, true)} large />}
       {view === "waiting" && <p className="m-0 text-base leading-normal text-ink">Pedimos ajuda. Aguardando resposta da família.</p>}
       {view === "sending" && <p className="m-0 text-base leading-normal text-ink-muted">Avisando a família…</p>}
     </div>

@@ -1,5 +1,6 @@
 import { motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
+import { card, h2 } from "./ui";
 import { formatG, traceRangeLabel, tracePhases, traceSamples, traceTicks, traceWindow } from "./data";
 
 /* Chart space is the design's 760×230 viewBox. */
@@ -98,15 +99,13 @@ export function MotionChart({
     const stats = liveStats(impactG, live);
     if (stats.length === 0) return null;
     return (
-      <section className={`flex flex-col gap-3 rounded-lg border-2 border-primary-soft ${desktop ? "p-7" : "p-5"}`}>
-        <h2 className={desktop ? "font-display text-2xl leading-[40px] font-bold text-ink" : "font-display text-[20px] leading-[26px] font-semibold text-ink"}>
-          O que a pulseira sentiu
-        </h2>
-        <dl className="m-0 flex flex-wrap gap-x-8 gap-y-3">
+      <section className={card}>
+        <h2 className={h2}>O que a pulseira sentiu</h2>
+        <dl className="m-0 flex flex-wrap gap-x-8 gap-y-3 rounded-[12px] bg-paper px-4 py-3">
           {stats.map((st) => (
             <div key={st.label} className="flex flex-col gap-[2px]">
-              <dt className="text-sm leading-[18px] text-ink-muted">{st.label}</dt>
-              <dd className="m-0 text-lg/normal font-semibold text-ink">{st.value}</dd>
+              <dt className="text-[13px] leading-[18px] text-ink-muted">{st.label}</dt>
+              <dd className="m-0 text-[16px] leading-6 font-semibold text-ink tabular-nums">{st.value}</dd>
             </div>
           ))}
         </dl>
@@ -118,8 +117,8 @@ export function MotionChart({
 
   if (!desktop) {
     return (
-      <section className="flex flex-col gap-3 rounded-lg border-2 border-primary-soft p-5">
-        <h2 className="font-display text-[20px] leading-[26px] font-semibold text-ink">O que a pulseira sentiu</h2>
+      <section className={card}>
+        <h2 className={h2}>O que a pulseira sentiu</h2>
         <svg
           viewBox={`0 0 ${W} 230`}
           preserveAspectRatio="none"
@@ -131,16 +130,16 @@ export function MotionChart({
           <Trace strokeWidth={5} r={12} reduce={reduce} />
         </svg>
         <div className="flex flex-wrap gap-2">
-          <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-primary-strong">Queda livre</span>
-          <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-urgent">{impact}</span>
-          <span className="flex h-7 items-center text-sm leading-[18px] font-medium text-ink-muted">Imóvel depois</span>
+          <span className="flex h-6 items-center text-[13px] leading-[18px] font-medium text-primary-strong">Queda livre</span>
+          <span className="flex h-6 items-center text-[13px] leading-[18px] font-medium text-urgent">{impact}</span>
+          <span className="flex h-6 items-center text-[13px] leading-[18px] font-medium text-ink-muted">Imóvel depois</span>
         </div>
       </section>
     );
   }
 
-  const label = { fontFamily: "var(--font-sans)", fontSize: 14, fontWeight: 700 } as const;
-  const tick = { fontFamily: "var(--font-sans)", fontSize: 13, fill: MUTED } as const;
+  const label = { fontFamily: "var(--font-sans)", fontSize: 13, fontWeight: 600 } as const;
+  const tick = { fontFamily: "var(--font-sans)", fontSize: 12, fill: MUTED } as const;
   const fadeLate = {
     initial: reduce ? false : { opacity: 0 },
     animate: { opacity: 1 },
@@ -148,10 +147,10 @@ export function MotionChart({
   } as const;
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border-2 border-primary-soft p-7">
+    <section className={`${card} gap-4!`}>
       <div className="flex items-baseline justify-between gap-4">
-        <h2 className="font-display text-2xl leading-[40px] font-bold text-ink">O que a pulseira sentiu</h2>
-        <span className="text-sm leading-[18px] text-ink-muted">{traceRangeLabel}</span>
+        <h2 className={h2}>O que a pulseira sentiu</h2>
+        <span className="text-[13px] leading-[18px] text-ink-muted">{traceRangeLabel}</span>
       </div>
       <svg
         viewBox={`0 0 ${W} 230`}
@@ -186,7 +185,7 @@ export function MotionChart({
           </text>
         ))}
       </svg>
-      <p className="text-base/normal text-ink">
+      <p className="text-[15px] leading-6 text-ink">
         Meio segundo de queda livre, um impacto forte e nenhum movimento depois. É o padrão que a Nolie chama de possível queda.
       </p>
     </section>
