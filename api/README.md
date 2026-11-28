@@ -58,6 +58,7 @@ Read only in `src/config.ts`. An empty value counts as not set.
 | `AGENT_QUIET_START`, `AGENT_QUIET_END` | `22`, `7` | Quiet hours (São Paulo hour); nothing is sent then |
 | `AGENT_MAX_NUDGES_PER_DAY` | `3` | Cap per caregiver |
 | `AGENT_PROACTIVE_EVERY_S` | `60` | Seconds between engine runs |
+| `WEB_PUBLIC_URL` | empty | Public https address of the web app (no trailing slash). The fall WhatsApp then ends with "Ver o alerta: <it>/alerta/<id>". Answering the fall's buttons also needs `AGENT_WHATSAPP=1` with the caregivers in `AGENT_WHATSAPP_ALLOW_TO` and the webhook settings |
 | `WHATSAPP_TEMPLATE_FALL`, `WHATSAPP_TEMPLATE_SYMPTOM`, `WHATSAPP_TEMPLATE_WEEKLY` | `queda_detectada`, `sintoma_detectado`, `resumo_semanal` | Names of the approved templates |
 | `INTERNAL_TOKEN` | unset | Secret (at least 8 characters) for the internal notification routes. Unset = those routes do not exist |
 | `VOICE_ENABLED` | on when `MONGODB_URI` is set | `0` turns the active-listening module off even with a database |

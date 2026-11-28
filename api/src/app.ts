@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { EscalationConductor } from "./alerts/escalation/conductor.js";
+import { createFallReplyHandler } from "./alerts/escalation/fall-replies.js";
 import { createSimulatedAdapters } from "./alerts/escalation/adapters/simulated.js";
 import type { AdapterRegistry } from "./alerts/escalation/types.js";
 import { IncidentService } from "./alerts/incident/service.js";
@@ -140,9 +141,23 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   registerDashboardRoutes(app, repository, incidents, { demoToken: options.demoToken, clock: options.clock });
   registerPolicyRoutes(app, repository, options.demoToken);
   if (options.devEndpoints) registerDevRoutes(app, conductor, incidents, commands);
+  // Taps on the fall message's buttons are answered first, through the same incident operations as the Painel;
+  // everything else goes to the family agent.
+  const fallReplies = options.whatsappGateway
+    ? createFallReplyHandler({ repo: repository, incidents, gateway: options.whatsappGateway, log: (message) => app.log.warn(message) })
+    : undefined;
   // The voice module is built after the routes: the webhook reaches it through the app at request time.
   const webhooks = options.webhooks?.whatsapp
-    ? { ...options.webhooks, whatsapp: { ...options.webhooks.whatsapp, onMessages: async (m: InboundMessage[]) => { await app.voice?.inbound?.(m); } } }
+    ? {
+        ...options.webhooks,
+        whatsapp: {
+          ...options.webhooks.whatsapp,
+          onMessages: async (m: InboundMessage[]) => {
+            const rest = fallReplies ? await fallReplies.handle(m) : m;
+            if (rest.length) await app.voice?.inbound?.(rest);
+          },
+        },
+      }
     : options.webhooks;
   if (webhooks) registerWebhookRoutes(app, conductor, incidents, webhooks);
   if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
