@@ -11,8 +11,13 @@ export interface ExtractCtx {
   medications: MedRef[];
 }
 
-/** The kind of doctor, only when the person named it. */
-const SPECIALTY = /\b(cardiologista|dentista|ortopedista|oftalmologista|dermatologista|neurologista|geriatra|urologista|ginecologista|endocrinologista|psiquiatra|pediatra|fisioterapeuta|clinico geral|otorrino(?:laringologista)?|nutricionista|oncologista|reumatologista)\b/;
+/** The kinds of doctor the person can name, as the speech rules and the doctors settings both know them. */
+export const SPECIALTIES = [
+  "cardiologista", "dentista", "ortopedista", "oftalmologista", "dermatologista", "neurologista", "geriatra", "urologista", "ginecologista",
+  "endocrinologista", "psiquiatra", "pediatra", "fisioterapeuta", "clinico geral", "otorrinolaringologista", "nutricionista", "oncologista", "reumatologista",
+] as const;
+/** The kind of doctor, only when the person named it ("otorrino" is the short form of otorrinolaringologista). */
+const SPECIALTY = new RegExp(`\\b(${SPECIALTIES.map((x) => (x === "otorrinolaringologista" ? "otorrino(?:laringologista)?" : x)).join("|")})\\b`);
 const specialtyOf = (n: string): string | undefined => n.match(SPECIALTY)?.[1];
 
 const BODY_PARTS = [

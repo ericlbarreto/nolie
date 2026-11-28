@@ -199,6 +199,13 @@ export class Store {
   async setMedsSeeded(elderId: string): Promise<void> { await this.c.elders.updateOne({ _id: elderId as never }, { $set: { meds_seeded: true } }, { upsert: true }); }
   async addDoctor(elderId: string, d: Doctor) { await this.c.elders.updateOne({ _id: elderId as never }, { $push: { doctors: d } } as never, { upsert: true }); }
   async removeDoctor(elderId: string, doctorId: string): Promise<boolean> { return (await this.c.elders.updateOne({ _id: elderId as never }, { $pull: { doctors: { id: doctorId } } } as never)).modifiedCount === 1; }
+  async updateDoctor(elderId: string, doctorId: string, patch: Partial<Pick<Doctor, "name" | "specialty" | "phone">>): Promise<Doctor | null> {
+    const set: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(patch)) if (v !== undefined) set[`doctors.$.${k}`] = v;
+    if (!Object.keys(set).length) return ((await this.c.elders.findOne({ _id: elderId as never, "doctors.id": doctorId } as never)) as unknown as ElderRow | null)?.doctors?.find((d) => d.id === doctorId) ?? null;
+    const r = (await this.c.elders.findOneAndUpdate({ _id: elderId as never, "doctors.id": doctorId } as never, { $set: set } as never, { returnDocument: "after" })) as unknown as ElderRow | null;
+    return r?.doctors?.find((d) => d.id === doctorId) ?? null;
+  }
   /** Who may be messaged: with a directory, only the caregivers that accepted WhatsApp (the same consent the fall alert uses). */
   async contactsOf(elderId: string): Promise<ContactRow[]> { if (this.directory) return (await this.directory.caregivers(elderId)).filter((c) => c.consents_whatsapp !== false); return rows<ContactRow>(await this.c.contacts.find({ elder_id: elderId }).sort({ checker_order: 1, _id: 1 }).toArray()); }
   async checkersOf(elderId: string) { return (await this.contactsOf(elderId)).filter((x) => x.is_checker); }

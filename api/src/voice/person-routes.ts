@@ -8,6 +8,7 @@ import { confirmationOf, medicationPatch } from "./check.js";
 import { changed, confirmEvent, rejectEvent, retryAction, type Deps } from "./engine.js";
 import { newId, type ActionRow, type EventRow, type MedRow, type PeopleDirectory, type TodoRow } from "./store.js";
 import { weeklySummary } from "./summary.js";
+import { SPECIALTIES } from "./extract/rules.js";
 
 /**
  * Routes the web app reads, in the shape the screens need (docs/20-ui-to-api-map.md): the messages ("recados"),
@@ -565,6 +566,50 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       const { personId, medId } = req.params;
       if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
       if (!(await store.deleteMed(personId, medId))) return reply.code(404).send({ error: "medication_not_found" });
+      changed(deps, personId);
+      return { ok: true };
+    });
+
+    // ---- doctors ----
+    const Specialty = z.enum(SPECIALTIES);
+    const DoctorCreate = z.object({ name: z.string().trim().min(1).max(80), specialty: Specialty.or(z.literal("")).optional(), phone: PhoneField });
+    const DoctorPatch = z.object({ name: z.string().trim().min(1).max(80).optional(), specialty: Specialty.or(z.literal("")).optional(), phone: PhoneField.optional() }).strict();
+    const docView = (d: { id: string; name: string; specialty: string | null; phone: string }) => ({ id: d.id, name: d.name, specialty: d.specialty ?? null, phone: d.phone });
+
+    app.get<{ Params: { personId: string } }>("/api/persons/:personId/doctors", async (req, reply) => {
+      const elder = await store.getElder(req.params.personId);
+      if (!elder) return reply.code(404).send({ error: "person_not_found" });
+      return { items: (elder.doctors ?? []).map(docView) };
+    });
+
+    app.post<{ Params: { personId: string } }>("/api/persons/:personId/doctors", async (req, reply) => {
+      const { personId } = req.params;
+      const b = DoctorCreate.parse(req.body);
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      const d = { id: newId("doc"), name: b.name, specialty: b.specialty || null, phone: b.phone };
+      await store.addDoctor(personId, d);
+      changed(deps, personId);
+      return { ok: true, item: docView(d) };
+    });
+
+    app.put<{ Params: { personId: string; doctorId: string } }>("/api/persons/:personId/doctors/:doctorId", async (req, reply) => {
+      const { personId, doctorId } = req.params;
+      const b = DoctorPatch.parse(req.body);
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      const patch: Parameters<typeof store.updateDoctor>[2] = {};
+      if (b.name !== undefined) patch.name = b.name;
+      if (b.specialty !== undefined) patch.specialty = b.specialty || null;
+      if (b.phone !== undefined) patch.phone = b.phone;
+      const item = await store.updateDoctor(personId, doctorId, patch);
+      if (!item) return reply.code(404).send({ error: "doctor_not_found" });
+      changed(deps, personId);
+      return { ok: true, item: docView(item) };
+    });
+
+    app.delete<{ Params: { personId: string; doctorId: string } }>("/api/persons/:personId/doctors/:doctorId", async (req, reply) => {
+      const { personId, doctorId } = req.params;
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      if (!(await store.removeDoctor(personId, doctorId))) return reply.code(404).send({ error: "doctor_not_found" });
       changed(deps, personId);
       return { ok: true };
     });
