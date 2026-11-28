@@ -11,6 +11,7 @@ import { CheckCard } from "./check-card";
 import { DarkButton, DrawnCheck, Initial } from "./ui";
 import { CategoryChip } from "./category";
 import { SeeMore } from "./see-more";
+import { canMap, PharmacyMap } from "./pharmacy-map";
 import { Sparkle } from "../../components/brand";
 
 /**
@@ -81,7 +82,7 @@ export function TasksPage() {
   const current = FILTERS.find((f) => f.id === params.get("filtro")) ?? FILTERS[0]!;
   const list = rankTasks(state.tasks.filter(current.match));
   return (
-    <Shell back={{ to: "/agente", label: "Agente" }} title="Precisa de alguém" subtitle="Tudo o que o Seu José pediu e ainda precisa de uma pessoa da família. O que está sem responsável aparece primeiro.">
+    <Shell back={{ to: "/painel", label: "Painel" }} title="Precisa de alguém" subtitle="Tudo o que o Seu José pediu e ainda precisa de uma pessoa da família. O que está sem responsável aparece primeiro.">
       <div role="tablist" aria-label="Filtrar tarefas" className="flex w-fit max-w-full flex-wrap gap-1 rounded-full bg-paper p-1">
         {FILTERS.map((f) => {
           const n = state.tasks.filter(f.match).length;
@@ -108,7 +109,7 @@ export function RecadosPage() {
   const setView = (v: RecadosView) => setParams(v === "semana" ? { vista: "semana" } : {}, { replace: true });
   const waiting = state.recados.filter((r) => recadoWeight(r) >= 2).length;
   return (
-    <Shell back={{ to: "/agente", label: "Agente" }} title="Recados" subtitle={waiting > 0 ? `${waiting} ${waiting === 1 ? "recado espera" : "recados esperam"} a conferência de uma pessoa.` : "O que o Seu José contou à pulseira e o que o agente fez."}>
+    <Shell back={{ to: "/painel", label: "Painel" }} title="Recados" subtitle={waiting > 0 ? `${waiting} ${waiting === 1 ? "recado espera" : "recados esperam"} a conferência de uma pessoa.` : "O que o Seu José contou à pulseira e o que o agente fez."}>
       <div className="flex max-w-[860px] flex-col gap-4">
         <ViewToggle view={view} onView={setView} />
         {view === "hoje" ? (
@@ -189,7 +190,7 @@ function QuoteBlock({ quote, when, detail }: { quote: string; when: string; deta
 export function TaskDetailPage() {
   const { taskId } = useParams();
   const { state } = useAgente();
-  const back = { to: "/agente/tarefas", label: "Precisa de alguém" };
+  const back = { to: "/painel", label: "Painel" };
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return <NotFound what="essa tarefa" back={back} />;
   const recado = state.recados.find((r) => r.taskId === task.id);
@@ -208,7 +209,34 @@ export function TaskDetailPage() {
           <div className="flex min-w-0 flex-col gap-6">
             {task.quote && <QuoteBlock quote={task.quote} when={task.requestedAt} detail={task.detail} />}
 
-            {(task.place || task.prices) && (
+            {task.pharmacies?.length ? (
+              <>
+                <section className={card} aria-labelledby="t-farmacias">
+                  <h2 id="t-farmacias" className={h2}>Farmácias perto da casa</h2>
+                  {canMap(task.home, task.pharmacies) && <PharmacyMap home={task.home!} pharmacies={task.pharmacies} />}
+                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                    {task.pharmacies.map((ph, i) => (
+                      <li key={`${ph.name}-${i}`} className={`flex items-center justify-between gap-4 rounded-xl px-4 py-[14px] ${i === 0 ? "border-[1.5px] border-ink bg-white" : "border border-rule bg-white"}`}>
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <p className="flex flex-wrap items-center gap-2 text-[15px] leading-5 font-semibold text-ink">
+                            {ph.name}
+                            {i === 0 && <span className="rounded-full bg-paper px-2.5 py-0.5 text-[12px] leading-4 font-medium text-ink">Mais perto</span>}
+                          </p>
+                          <p className="text-[13px] leading-[18px] text-ink-muted">{[ph.distance, ph.address, ph.hours].filter(Boolean).join(" · ")}</p>
+                        </div>
+                        <a href={ph.routeUrl ?? mapsUrl(`${ph.name}, ${ph.address}`)} target="_blank" rel="noreferrer" className="shrink-0 rounded-sm text-[14px] leading-5 font-semibold whitespace-nowrap text-primary-strong underline-offset-4 hover:underline">Ver rota →</a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+                {task.prices && (
+                  <section className={card} aria-labelledby="t-precos">
+                    <h2 id="t-precos" className={h2}>Preços encontrados na internet</h2>
+                    <PriceOffers prices={task.prices} />
+                  </section>
+                )}
+              </>
+            ) : (task.place || task.prices) && (
               <section className={card} aria-labelledby="t-comprar">
                 <h2 id="t-comprar" className={h2}>{task.prices ? "Onde comprar" : "Local"}</h2>
                 {task.place && (

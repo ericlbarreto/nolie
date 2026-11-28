@@ -18,8 +18,11 @@ export const router = createBrowserRouter([
     element: <FamilyLayout />,
     children: [
       { path: "/painel", lazy: page(() => import("./routes/painel")) },
+      { path: "/painel/quem-cuida", lazy: page(() => import("./routes/quem-cuida")) },
+      { path: "/insights", lazy: page(() => import("./routes/insights")) },
       { path: "/alerta/:id", lazy: page(() => import("./routes/alerta")) },
-      { path: "/agente", lazy: page(() => import("./routes/agente")) },
+      // The Agente home became the Painel (the diary); its lists and detail pages stay (WhatsApp links point to them).
+      { path: "/agente", element: <Navigate to="/painel" replace /> },
       { path: "/agente/tarefas", lazy: named(agentePages, "TasksPage") },
       { path: "/agente/tarefas/:taskId", lazy: named(agentePages, "TaskDetailPage") },
       { path: "/agente/recados", lazy: named(agentePages, "RecadosPage") },

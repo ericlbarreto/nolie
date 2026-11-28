@@ -75,6 +75,7 @@ export function usePainelLive(): void {
           qc.setQueryData(["painel", "incident", incident.id], incident);
           qc.setQueryData<Overview>(["painel", "overview"], (o) => (o ? applyIncidentUpdate(o, incident) : o));
           void qc.invalidateQueries({ queryKey: ["painel", "timeline"] });
+          void qc.invalidateQueries({ queryKey: ["painel", "incidents"] });
         } else if (event.type === "device_status") {
           // First report of a wristband we had no device for: refetch instead of guessing the rest.
           if (qc.getQueryData<Overview>(["painel", "overview"])?.device === null) void qc.invalidateQueries({ queryKey: ["painel", "overview"] });
