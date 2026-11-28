@@ -10,6 +10,7 @@ import { confirmationOf, medicationPatch } from "./check.js";
 import { changed, confirmEvent, rejectEvent, retryAction, type Deps } from "./engine.js";
 import { newId, type ActionRow, type EventRow, type MedRow, type PeopleDirectory, type TodoRow } from "./store.js";
 import { weeklySummary } from "./summary.js";
+import { relatedMessages, RELATED_DAYS } from "./related.js";
 import { SPECIALTIES } from "./extract/rules.js";
 
 /**
@@ -256,7 +257,10 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
     const messageDetail = async (personId: string, eventId: string) => {
       const ev = await store.getEvent(eventId);
       if (!ev || ev.elder_id !== personId) return null;
-      const [actions, utt, todos] = await Promise.all([store.actionsOfEvent(ev.id), store.getUtterance(ev.utterance_id), store.todosOf(personId, 200)]);
+      const since = new Date(new Date(ev.occurred_at).getTime() - RELATED_DAYS * 86400_000).toISOString();
+      const [actions, utt, todos, earlier] = await Promise.all([
+        store.actionsOfEvent(ev.id), store.getUtterance(ev.utterance_id), store.todosOf(personId, 200), store.eventsBetween(personId, since, ev.occurred_at),
+      ]);
       const item = describeEvent(ev, actions, todos.find((t) => t.source_event_id === ev.id)?.id ?? null);
       const d = ev.details as Record<string, unknown>;
       const str = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : undefined);
@@ -277,6 +281,8 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
           body_part: str("body_part") ?? null,
           symptom: str("symptom") ?? null,
         },
+        /** "Já apareceu antes": earlier messages of this person about the same symptom or body part (see related.ts). */
+        ...relatedMessages(ev, earlier),
         plan: {
           source: plan.source ?? null, model: plan.model ?? null, notes: plan.notes ?? [],
           steps: actions.map((a) => ({

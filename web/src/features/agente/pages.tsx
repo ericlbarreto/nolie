@@ -6,7 +6,8 @@ import { rankTasks, recadoWeight } from "./priority";
 import { PriceOffers, AskMenu, OwnerLabel } from "./tasks";
 import { Proof, ViewToggle, WeekView, recadoOwnerState, toneClass, type RecadosView } from "./recados";
 import { personById, taskStatus, useAgente } from "./state";
-import { AgentSteps } from "./agent-steps";
+import { AgentSteps, useMessageDetail } from "./agent-steps";
+import { RelatedCard, relatedDay } from "./related-card";
 import { CheckCard } from "./check-card";
 import { DarkButton, DrawnCheck, Initial } from "./ui";
 import { CategoryChip } from "./category";
@@ -14,7 +15,7 @@ import { SeeMore } from "./see-more";
 import { canMap, PharmacyMap } from "./pharmacy-map";
 import { pharmacyPanel } from "./pharmacy-panel";
 import { PharmacyHint, useHomeAddress } from "./pharmacy-search";
-import { liveEnabled } from "./live";
+import { liveEnabled, toRecado } from "./live";
 import { Sparkle } from "../../components/brand";
 
 /**
@@ -41,7 +42,7 @@ function BackLink({ back }: { back: { to: string; label: string } }) {
   );
 }
 
-function Shell({ back, title, subtitle, children }: { back: { to: string; label: string }; title: string; subtitle?: ReactNode; children: ReactNode }) {
+function Shell({ back, title, subtitle, children }: { back: { to: string; label: string }; title: string; subtitle?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-6 px-5 pt-7 pb-14 md:px-16 md:pt-9">
       <div className="flex flex-col gap-3">
@@ -307,8 +308,12 @@ export function RecadoDetailPage() {
   const { recadoId } = useParams();
   const { state } = useAgente();
   const back = { to: "/agente/recados", label: "Recados" };
-  const recado = state.recados.find((r) => r.id === recadoId);
-  if (!recado) return <NotFound what="esse recado" back={back} />;
+  const detail = useMessageDetail(recadoId);
+  // Only today's recados are in the state; an earlier one (opened from "Já apareceu antes") comes from its detail.
+  const base = detail.data ? toRecado(detail.data) : undefined;
+  const fetched = base && detail.data ? { ...base, time: `${relatedDay(detail.data.at)} · ${base.time}` } : undefined;
+  const recado = state.recados.find((r) => r.id === recadoId) ?? fetched;
+  if (!recado) return detail.isLoading ? <Shell back={back} title="Carregando o recado…" /> : <NotFound what="esse recado" back={back} />;
   const s = recadoOwnerState(recado, state.tasks);
   const weight = recadoWeight(recado);
   const task = recado.taskId ? state.tasks.find((t) => t.id === recado.taskId) : undefined;
@@ -326,6 +331,8 @@ export function RecadoDetailPage() {
             <p className={`text-[16px] leading-6 font-medium ${weight >= 2 ? "text-pending" : toneClass[s.tone]}`}>{s.text}</p>
           </section>
         )}
+
+        {recado.category === "Saúde" && <RelatedCard detail={detail.data} />}
 
         <AgentSteps eventId={recado.id} compact={waiting} />
 
