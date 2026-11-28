@@ -62,7 +62,7 @@ function NotFound({ what, back }: { what: string; back: { to: string; label: str
 /** The links that prove what the agent did (Google event, .ics). The prices are shown in their own block. */
 const hasLinks = (r: { proof?: { googleLink?: string; agendaIcs?: string } }) => !!(r.proof?.googleLink || r.proof?.agendaIcs);
 
-const card = "flex flex-col gap-3 rounded-lg border border-rule bg-white p-5 md:p-7";
+const card = "flex min-w-0 flex-col gap-3 rounded-lg border border-rule bg-white p-5 md:p-7";
 const h2 = "text-[18px] leading-6 font-semibold tracking-[-0.01em] text-ink";
 
 /* -------------------------------------------------------------- lists */
@@ -205,7 +205,7 @@ export function TaskDetailPage() {
     <Shell back={back} title={task.title} subtitle={<span className="flex flex-wrap items-center gap-2"><CategoryChip category={task.category} /> pedido às {task.requestedAt}</span>}>
       <div className="flex max-w-[1100px] flex-col gap-6">
         <OwnerBand task={task} />
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-6">
             {task.quote && <QuoteBlock quote={task.quote} when={task.requestedAt} detail={task.detail} />}
             {task.category === "Remédio" && (
@@ -227,7 +227,7 @@ export function TaskDetailPage() {
                           </p>
                           <p className="text-[13px] leading-[18px] text-ink-muted">{[ph.distance, ph.address, ph.hours].filter(Boolean).join(" · ")}</p>
                         </div>
-                        <a href={ph.routeUrl ?? mapsUrl(`${ph.name}, ${ph.address}`)} target="_blank" rel="noreferrer" className="shrink-0 rounded-sm text-[14px] leading-5 font-semibold whitespace-nowrap text-primary-strong underline-offset-4 hover:underline">Ver rota →</a>
+                        <a href={ph.routeUrl ?? mapsUrl(`${ph.name}, ${ph.address}`)} target="_blank" rel="noreferrer" className="shrink-0 rounded-sm text-[14px] leading-5 font-semibold text-primary-strong md:whitespace-nowrap underline-offset-4 hover:underline">Ver rota →</a>
                       </li>
                     ))}
                   </ul>
@@ -253,7 +253,7 @@ export function TaskDetailPage() {
                         <p className="text-xs leading-[18px] text-ink-muted">{task.place.detail}</p>
                       </div>
                     </div>
-                    <a href={mapsUrl(task.place.mapsQuery)} target="_blank" rel="noreferrer" className="shrink-0 rounded-sm text-[14px] leading-5 font-medium whitespace-nowrap text-primary-strong underline-offset-4 hover:underline">Ver rota →</a>
+                    <a href={mapsUrl(task.place.mapsQuery)} target="_blank" rel="noreferrer" className="shrink-0 rounded-sm text-[14px] leading-5 font-medium text-primary-strong md:whitespace-nowrap underline-offset-4 hover:underline">Ver rota →</a>
                   </div>
                 )}
                 {task.prices && <PriceOffers prices={task.prices} />}
@@ -310,7 +310,7 @@ export function RecadoDetailPage() {
 
   return (
     <Shell back={back} title={recado.quote} subtitle={<span className="flex flex-wrap items-center gap-2"><CategoryChip category={recado.category} /> {recado.time}</span>}>
-      <div className="grid max-w-[900px] gap-6">
+      <div className="grid max-w-[900px] grid-cols-[minmax(0,1fr)] gap-6">
         <CheckCard eventId={recado.id} quote={recado.quote} />
 
         <section className={card} aria-labelledby="r-estado">
