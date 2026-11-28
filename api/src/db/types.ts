@@ -20,6 +20,7 @@ export function isFinal(status: IncidentStatus): boolean {
 
 export type Resolution = "false_alarm" | "ok_confirmed" | "help_arrived" | "emergency_called";
 
+/** `whatsapp_call` is @deprecated: it is no longer offered; the value stays only to read old databases. */
 export type Channel = "whatsapp_message" | "whatsapp_call" | "phone_call";
 
 export type StepStatus =

@@ -50,6 +50,8 @@ export interface ElderRow {
   doctors?: Doctor[];
   autonomy?: Autonomy;
   google_calendar_id?: string | null;
+  /** Set once the demo medicines were seeded, so ones the family deleted are not seeded back on restart. */
+  meds_seeded?: boolean;
 }
 export interface ContactRow {
   id: string; elder_id: string; name: string; phone: string; role: string; is_checker: boolean; checker_order: number;
@@ -188,10 +190,11 @@ export class Store {
     if (!this.directory) return settings;
     const p = await this.directory.person(id);
     if (!p) return undefined;
-    return { id, name: p.name, age: p.age ?? null, address: settings?.address ?? p.address ?? null, city: settings?.city ?? null, state: settings?.state ?? null, postal_code: settings?.postal_code ?? null, doctors: settings?.doctors, autonomy: settings?.autonomy, google_calendar_id: settings?.google_calendar_id };
+    return { id, name: p.name, age: p.age ?? null, address: settings?.address ?? p.address ?? null, city: settings?.city ?? null, state: settings?.state ?? null, postal_code: settings?.postal_code ?? null, doctors: settings?.doctors, autonomy: settings?.autonomy, google_calendar_id: settings?.google_calendar_id, meds_seeded: settings?.meds_seeded };
   }
   async insertElder(r: ElderRow) { await this.c.elders.insertOne(doc(r as never)); }
   async updateElder(id: string, patch: Partial<Pick<ElderRow, "name" | "address" | "city" | "state" | "postal_code" | "autonomy" | "google_calendar_id">>) { await this.c.elders.updateOne({ _id: id as never }, { $set: patch }, { upsert: true }); }
+  async setMedsSeeded(elderId: string): Promise<void> { await this.c.elders.updateOne({ _id: elderId as never }, { $set: { meds_seeded: true } }, { upsert: true }); }
   async addDoctor(elderId: string, d: Doctor) { await this.c.elders.updateOne({ _id: elderId as never }, { $push: { doctors: d } } as never, { upsert: true }); }
   async removeDoctor(elderId: string, doctorId: string): Promise<boolean> { return (await this.c.elders.updateOne({ _id: elderId as never }, { $pull: { doctors: { id: doctorId } } } as never)).modifiedCount === 1; }
   /** Who may be messaged: with a directory, only the caregivers that accepted WhatsApp (the same consent the fall alert uses). */

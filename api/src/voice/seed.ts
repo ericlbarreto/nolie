@@ -7,9 +7,14 @@ import type { Store } from "./store.js";
  * Fictional address. Safe to run on every start: it only fills what is missing.
  */
 export async function seedVoiceDemo(store: Store, personId: string, opts: { address?: boolean } = {}): Promise<void> {
-  if ((await store.medsOf(personId)).length === 0) {
-    await store.insertMed({ id: `md_pressao_${personId}`, elder_id: personId, alias: "o da pressão", name: "Losartana", dose: "50 mg", stock_status: "ok" });
-    await store.insertMed({ id: `md_diabetes_${personId}`, elder_id: personId, alias: "o da diabetes", name: "Metformina", dose: "850 mg", stock_status: "ok" });
+  // Seeded once: after the family deletes a medicine it must not come back on restart. A person that already
+  // has medicines is marked too, without inserting anything.
+  if (!(await store.getElder(personId))?.meds_seeded) {
+    if ((await store.medsOf(personId)).length === 0) {
+      await store.insertMed({ id: `md_pressao_${personId}`, elder_id: personId, alias: "o da pressão", name: "Losartana", dose: "50 mg", stock_status: "ok" });
+      await store.insertMed({ id: `md_diabetes_${personId}`, elder_id: personId, alias: "o da diabetes", name: "Metformina", dose: "850 mg", stock_status: "ok" });
+    }
+    await store.setMedsSeeded(personId);
   }
   const elder = await store.getElder(personId);
   // The person's address comes from the incident seed (the same demo address); only the city is the module's own.

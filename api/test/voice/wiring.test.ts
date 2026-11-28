@@ -380,6 +380,18 @@ suite("seed da voz: endereço de demonstração", () => {
   });
 });
 
+suite("seed da voz: remédios", () => {
+  it("deleted medicines are not seeded back on restart", async () => {
+    const store = await Store.fromDb((await (async () => { await mongoose.disconnect(); await mongoose.connect(mongod!.getUri(`m_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true }); return mongoose.connection.db!; })()));
+    await store.updateElder(PERSON, { name: "Seu José" });
+    await seedVoiceDemo(store, PERSON);
+    expect(await store.medsOf(PERSON)).toHaveLength(2);
+    await mongoose.connection.db!.collection("voice_medications").deleteMany({ elder_id: PERSON });
+    await seedVoiceDemo(store, PERSON);
+    expect(await store.medsOf(PERSON)).toEqual([]);
+  });
+});
+
 suite("a tela confirma ou rejeita o que o agente entendeu", () => {
   const waiting = async (get: (u: string) => Promise<any>) => (await get(`/api/persons/${PERSON}/messages`)).items.find((m: any) => m.status === "waiting");
 

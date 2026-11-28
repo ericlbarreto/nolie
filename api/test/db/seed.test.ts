@@ -80,11 +80,31 @@ describe("seedDemoData on a database that already has data", () => {
     expect((await repo.getPerson(DEMO_PERSON_ID))?.address).toBe("Rua das Flores, 120, Centro");
   });
 
-  it("lets DEMO_PHONE values override the stored phone", async () => {
-    const repo = await edited();
+  it("lets DEMO_PHONE values replace a phone that is still the fake one of the seed", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoData(repo);
     await seedDemoData(repo, { maria: "+5511988887777" });
     expect((await repo.getCaregiver(DEMO_CAREGIVERS.maria))?.phone).toBe("+5511988887777");
     expect((await repo.getCaregiver(DEMO_CAREGIVERS.pedro))?.phone).toBe("+55 00 00000-0002");
+  });
+
+  it("DEMO_PHONE does not overwrite a phone edited in the app", async () => {
+    const repo = await edited();
+    await seedDemoData(repo, { maria: "+5511988887777" });
+    expect((await repo.getCaregiver(DEMO_CAREGIVERS.maria))?.phone).toBe("+5581999990001");
+  });
+
+  it("the demo seed never gives anyone whatsapp_call", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoData(repo);
+    const pedro = (await repo.listMemberships(DEMO_PERSON_ID)).find((m) => m.caregiver_id === DEMO_CAREGIVERS.pedro)!;
+    await repo.upsertMembership({ ...pedro, channels: ["phone_call", "whatsapp_call"] as never });
+    const policy = (await repo.getPolicy(DEMO_PERSON_ID))!;
+    await repo.upsertPolicy({ ...policy, steps: [...policy.steps, { order: 3, caregiver_id: DEMO_CAREGIVERS.pedro, channel: "whatsapp_call" as never, wait_s: 60 }] });
+    await seedDemoData(repo);
+    const after = (await repo.listMemberships(DEMO_PERSON_ID)).find((m) => m.caregiver_id === DEMO_CAREGIVERS.pedro)!;
+    expect(after.channels).toEqual(["phone_call"]);
+    expect((await repo.getPolicy(DEMO_PERSON_ID))!.steps.map((s) => s.channel)).not.toContain("whatsapp_call");
   });
 });
 

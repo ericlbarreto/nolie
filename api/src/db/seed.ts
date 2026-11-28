@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Repository } from "./repository.js";
-import type { Caregiver, Membership } from "./types.js";
+import type { Caregiver } from "./types.js";
 
 export const DEMO_PERSON_ID = "person_seu_jose";
 export const DEMO_DEVICE_ID = "wristband-001";
@@ -55,33 +55,39 @@ export async function seedDemoData(
   await seedCaregiver(repo, { caregiver_id: DEMO_CAREGIVERS.pedro, name: "Pedro", phone: "+55 00 00000-0002" }, phones.pedro);
   await seedCaregiver(repo, { caregiver_id: DEMO_CAREGIVERS.ana, name: "Ana", phone: "+55 00 00000-0003" }, phones.ana);
 
-  await seedMembership(repo, {
-    person_id: DEMO_PERSON_ID,
-    caregiver_id: DEMO_CAREGIVERS.maria,
-    label: "filha",
-    kind: "family",
-    role: "owner",
-    channels: ["whatsapp_message"],
-    accepts_ai_calls: false,
-  });
-  await seedMembership(repo, {
-    person_id: DEMO_PERSON_ID,
-    caregiver_id: DEMO_CAREGIVERS.pedro,
-    label: "filho",
-    kind: "family",
-    role: "caregiver",
-    channels: ["phone_call", "whatsapp_call"],
-    accepts_ai_calls: true,
-  });
-  await seedMembership(repo, {
-    person_id: DEMO_PERSON_ID,
-    caregiver_id: DEMO_CAREGIVERS.ana,
-    label: "neta",
-    kind: "family",
-    role: "caregiver",
-    channels: ["whatsapp_message"],
-    accepts_ai_calls: false,
-  });
+  // The family edits the members in the app, so the seed only creates its members for a person who has none yet.
+  // Otherwise a removed member would come back on every restart.
+  const existing = await repo.listMemberships(DEMO_PERSON_ID);
+  if (existing.length === 0) {
+    await repo.upsertMembership({
+      person_id: DEMO_PERSON_ID,
+      caregiver_id: DEMO_CAREGIVERS.maria,
+      label: "filha",
+      kind: "family",
+      role: "owner",
+      channels: ["whatsapp_message"],
+      accepts_ai_calls: false,
+    });
+    await repo.upsertMembership({
+      person_id: DEMO_PERSON_ID,
+      caregiver_id: DEMO_CAREGIVERS.pedro,
+      label: "filho",
+      kind: "family",
+      role: "caregiver",
+      channels: ["phone_call"],
+      accepts_ai_calls: true,
+    });
+    await repo.upsertMembership({
+      person_id: DEMO_PERSON_ID,
+      caregiver_id: DEMO_CAREGIVERS.ana,
+      label: "neta",
+      kind: "family",
+      role: "caregiver",
+      channels: ["whatsapp_message"],
+      accepts_ai_calls: false,
+    });
+  }
+  await dropWhatsappCall(repo);
 
   await repo.upsertDevice(
     fillMissing(
@@ -106,13 +112,30 @@ export async function seedDemoData(
   }, await repo.getPolicy(DEMO_PERSON_ID)));
 }
 
-/** A given phone (DEMO_PHONE_*) overrides the stored one: that is its purpose. */
+/**
+ * A given phone (DEMO_PHONE_*) replaces the stored one only for a new caregiver or while the stored phone
+ * is still the fake one of the seed; a phone edited in the app is never overwritten.
+ */
 async function seedCaregiver(repo: Repository, seed: Caregiver, phone: string | undefined): Promise<void> {
-  const merged = fillMissing(seed, await repo.getCaregiver(seed.caregiver_id));
-  await repo.upsertCaregiver(phone ? { ...merged, phone } : merged);
+  const stored = await repo.getCaregiver(seed.caregiver_id);
+  const merged = fillMissing(seed, stored);
+  const phoneIsSeeds = !stored || stored.phone === seed.phone;
+  await repo.upsertCaregiver(phone && phoneIsSeeds ? { ...merged, phone } : merged);
 }
 
-async function seedMembership(repo: Repository, seed: Membership): Promise<void> {
-  const stored = (await repo.listMemberships(seed.person_id)).find((m) => m.caregiver_id === seed.caregiver_id);
-  await repo.upsertMembership(fillMissing(seed, stored));
+/**
+ * The WhatsApp call channel no longer exists: remove it from the demo person's memberships and policy steps.
+ * Deliberately goes against "what is stored wins" (fillMissing): old databases hold it from earlier seeds.
+ */
+async function dropWhatsappCall(repo: Repository): Promise<void> {
+  for (const membership of await repo.listMemberships(DEMO_PERSON_ID)) {
+    if (!membership.channels.includes(LEGACY_CHANNEL)) continue;
+    await repo.upsertMembership({ ...membership, channels: membership.channels.filter((c) => c !== LEGACY_CHANNEL) });
+  }
+  const policy = await repo.getPolicy(DEMO_PERSON_ID);
+  if (policy?.steps.some((step) => step.channel === LEGACY_CHANNEL)) {
+    await repo.upsertPolicy({ ...policy, steps: policy.steps.filter((step) => step.channel !== LEGACY_CHANNEL) });
+  }
 }
+
+const LEGACY_CHANNEL = "whatsapp_call" as const;
