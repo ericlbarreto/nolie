@@ -90,6 +90,10 @@ describe("upcoming_appointments, week_summary, medications", () => {
     expect((await tool("medications").run({}, env(data))).text).toContain("o da pressão → Losartana 50 mg (estoque: ok)");
     expect((await tool("medications").run({}, env())).text).toBe("Nenhum remédio cadastrado.");
   });
+  it("says what each medicine is for", async () => {
+    const data = fakeData({ medications: async () => [{ id: "m1", elder_id: "p1", alias: "o da pressão", name: "Losartana", dose: "50 mg", purpose: "pressão", stock_status: "ok" }] });
+    expect((await tool("medications").run({}, env(data))).text).toContain("o da pressão → Losartana 50 mg (para: pressão; estoque: ok)");
+  });
 });
 
 describe("show_chart", () => {

@@ -26,7 +26,7 @@ export function createClarifyPort(deps: Deps, o: { confirm?: typeof confirmEvent
       const events = await store.eventsBetween(personId, new Date(now.getTime() - LOOKBACK_MS).toISOString(), now.toISOString());
       const waiting = events.filter((e) => e.held && e.status === "pending" && MED_TYPES.includes(e.type) && !e.details.medication_name);
       if (!waiting.length) return [];
-      const options = (await store.medsOf(personId)).map((m) => ({ id: m.id, name: m.name, dose: m.dose }));
+      const options = (await store.medsOf(personId)).map((m) => ({ id: m.id, name: m.name, dose: m.dose, purpose: m.purpose ?? null }));
       return waiting.map((e) => ({ eventId: e.id, personId, quote: e.raw_quote, options }));
     },
     async resolve(eventId, choice) {

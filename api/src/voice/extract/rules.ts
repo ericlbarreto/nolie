@@ -1,9 +1,11 @@
 import type { ExtractedEvent } from "../contract.js";
-import { aliasMatches, norm, splitSentences } from "../text.js";
+import { medMatches, norm, splitSentences } from "../text.js";
 
 export interface MedRef {
   alias: string;
   name: string;
+  /** What the family registered the medicine for ("pressão"). */
+  purpose?: string | null;
 }
 export interface ExtractCtx {
   medications: MedRef[];
@@ -44,7 +46,7 @@ export function isUrgentSentence(s: string): boolean {
 
 function mentionsMed(n: string, ctx: ExtractCtx): { yes: boolean; text: string | null } {
   for (const m of ctx.medications) {
-    if (aliasMatches(m.alias, n) || n.includes(norm(m.name))) return { yes: true, text: m.alias };
+    if (medMatches(m, n) || n.includes(norm(m.name))) return { yes: true, text: m.alias };
   }
   const g = n.match(/\b(remedio|remedinho|medicamento|comprimido|pilula|insulina)\b/);
   return g ? { yes: true, text: g[0] } : { yes: false, text: null };

@@ -34,3 +34,16 @@ describe("askText", () => {
     expect(askText("Faltou o remédio", [])).toBe("Preciso conferir uma coisa: ele disse “Faltou o remédio”. Qual remédio é? Responda com o nome.");
   });
 });
+
+describe("parseChoice by purpose", () => {
+  const withPurpose = [{ id: "m1", name: "Losartana", dose: "50 mg", purpose: "pressão" }, { id: "m2", name: "Metformina", dose: null, purpose: "diabetes" }];
+  it("picks the one option registered for the purpose that was said", () => {
+    expect(parseChoice("é o da pressão", withPurpose, false)).toEqual({ kind: "option", option: withPurpose[0] });
+    expect(parseChoice("o remédio do açúcar", withPurpose, false)).toEqual({ kind: "option", option: withPurpose[1] });
+  });
+  it("never when two options share the purpose, or the purpose word is not said as a medicine", () => {
+    const two = [...withPurpose, { id: "m3", name: "Anlodipino", dose: "5 mg", purpose: "pressão" }];
+    expect(parseChoice("é o da pressão", two, false)).toEqual({ kind: "none" });
+    expect(parseChoice("pressão", withPurpose, false)).toEqual({ kind: "none" });
+  });
+});

@@ -2,7 +2,7 @@ import type { EventType, IngestResponse } from "./contract.js";
 import { newId, type MedRow, type UtteranceRow } from "./store.js";
 import { resolveWhen, shortWhen } from "./datetime.js";
 import { buildToolBase, changed, planActions, rejectEvent, type Deps } from "./engine.js";
-import { aliasMatches, friendlyAlias, norm, suggestMedName } from "./text.js";
+import { friendlyAlias, medMatches, norm, purposeMatches, suggestMedName } from "./text.js";
 
 export interface IngestInput {
   elderId: string;
@@ -33,16 +33,24 @@ function resolveMed(meds: MedRow[], transcript: string): { med: MedRow | null; a
 }
 
 /**
- * "Acabou o remédio da pressão": the person described the medicine without naming it. It is kept in their own
- * words; the registry's medicine for that alias is never filled in for them (the family knows which it is).
- * Two aliases in one sentence ("o da pressão e o da diabetes") are ambiguous: held for a caregiver.
+ * "Acabou o remédio da pressão": the person described the medicine without naming it. The family registers what
+ * each medicine is for, so the one registered medicine for that purpose (or alias) is filled in, and his own words
+ * are kept next to it. Only the event's own quote and medication text are read, never the whole transcript: a purpose
+ * word elsewhere ("acabou o remédio. A dor voltou") must not pick a medicine. Two medicines that fit ("o da pressão e
+ * o da diabetes", or two registered for "pressão") are ambiguous: held for a caregiver.
  */
-function describedMed(meds: MedRow[], medText: string | null | undefined, transcript: string): { text: string | null; ambiguous: boolean } {
-  const hay = norm(`${medText ?? ""} ${transcript}`);
-  const byAlias = meds.filter((m) => aliasMatches(m.alias, hay));
-  if (byAlias.length !== 1) return { text: null, ambiguous: byAlias.length > 1 };
+function describedMed(meds: MedRow[], quote: string, medText: string | null | undefined): { med: MedRow | null; source: "purpose" | "alias"; text: string | null; ambiguous: boolean } {
+  const texts = [quote, medText ?? ""].map(norm).filter(Boolean);
+  const found = meds.filter((m) => texts.some((t) => medMatches(m, t)));
+  const one = found.length === 1 ? found[0]! : null;
+  if (!one) return { med: null, source: "alias", text: null, ambiguous: found.length > 1 };
   const spoken = medText?.trim();
-  return { text: friendlyAlias(spoken && /\b(d[aeo]s?|pra|pro|para)\b/.test(norm(spoken)) ? spoken : byAlias[0]!.alias), ambiguous: false };
+  return {
+    med: one,
+    source: texts.some((t) => purposeMatches(one, t)) ? "purpose" : "alias",
+    text: friendlyAlias(spoken && /\b(d[aeo]s?|pra|pro|para)\b/.test(norm(spoken)) ? spoken : one.alias),
+    ambiguous: false,
+  };
 }
 
 export interface ReceiveResult { utterance_id: string; transcript: string; status: "pending" | "done" }
@@ -88,7 +96,7 @@ export function makeIngest(deps: Deps) {
 
     const meds = await store.medsOf(elder.id);
     const t0 = performance.now();
-    const { events: extracted, engine } = await deps.extract(u.transcript, { medications: meds.map((m) => ({ alias: m.alias, name: m.name })) });
+    const { events: extracted, engine } = await deps.extract(u.transcript, { medications: meds.map((m) => ({ alias: m.alias, name: m.name, purpose: m.purpose ?? null })) });
     const extractMs = Math.round(performance.now() - t0);
     const checker = (await store.checkersOf(elder.id))[0]?.name ?? "a família";
     const toolBase = await buildToolBase(deps, elder); // o que o agente pode usar para este idoso
@@ -109,8 +117,14 @@ export function makeIngest(deps: Deps) {
       if (e.type === "medication_out" || e.type === "medication_missed") {
         const { med, ambiguous: twoNames } = resolveMed(meds, u.transcript);
         if (med) Object.assign(details, { medication_id: med.id, alias: med.alias, medication_name: med.name, medication_dose: med.dose });
-        const { text: described, ambiguous: twoAliases } = med ? { text: null, ambiguous: false } : describedMed(meds, e.medication_text, u.transcript);
+        const byDesc = med ? null : describedMed(meds, e.raw_quote, e.medication_text);
+        const described = byDesc?.text ?? null;
+        const twoAliases = byDesc?.ambiguous ?? false;
         if (described) details.medication_spoken = described;
+        if (byDesc?.med) {
+          const m = byDesc.med;
+          Object.assign(details, { medication_id: m.id, alias: m.alias, medication_name: m.name, medication_dose: m.dose, medication_source: byDesc.source });
+        }
         const sug = med || described ? null : suggestMedName(e.medication_text);
         if (sug) details.medication_suggested = sug; // o que ele falou e nao esta no cadastro: o cuidador confirma pelo link
         // A clearly spoken name that is not in the registry is searched on the web as spoken (the caregiver can still correct it).
@@ -168,7 +182,10 @@ export function makeIngest(deps: Deps) {
       // emergencia: nenhuma acao desta feature (so marca urgent para quem cuida da queda)
       if (isAction) {
         // O AGENTE decide os passos entre as ferramentas disponiveis; o codigo valida e aplica a politica de seguranca.
-        const plan = await deps.planner({ type: e.type, quote: e.raw_quote, confidence: e.confidence, hold, ctx: { ...toolBase, dateResolved: !!details.when_iso, medicationNamed: !details.medication_spoken } });
+        // No price search only for a description with no registered medicine behind it. A held message with no medicine
+        // keeps it: the caregiver names the medicine before it runs.
+        const medicationNamed = !!details.medication_name || !details.medication_spoken;
+        const plan = await deps.planner({ type: e.type, quote: e.raw_quote, confidence: e.confidence, hold, ctx: { ...toolBase, dateResolved: !!details.when_iso, medicationNamed } });
         await store.setEventPlan(evId, plan);
         const planned = await planActions(deps, { id: evId, elder_id: elder.id, type: e.type }, plan, hold, toolBase.autonomy);
         resActions.push(...planned.map((p) => ({ id: p.id, kind: p.kind, status: p.status as IngestResponse["actions"][number]["status"], execute_at: p.execute_at })));
