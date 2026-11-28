@@ -2,7 +2,7 @@ import type { EventType, IngestResponse } from "./contract.js";
 import { newId, type MedRow, type UtteranceRow } from "./store.js";
 import { resolveWhen, shortWhen } from "./datetime.js";
 import { buildToolBase, changed, planActions, rejectEvent, type Deps } from "./engine.js";
-import { friendlyAlias, medMatches, norm, purposeMatches, suggestMedName } from "./text.js";
+import { friendlyAlias, medMatches, norm, purposeMatches, quoteInTranscript, suggestMedName } from "./text.js";
 
 export interface IngestInput {
   elderId: string;
@@ -35,16 +35,19 @@ function resolveMed(meds: MedRow[], transcript: string): { med: MedRow | null; a
 /**
  * "Acabou o remédio da pressão": the person described the medicine without naming it. The family registers what
  * each medicine is for, so the one registered medicine for that purpose (or alias) is filled in, and his own words
- * are kept next to it. Only the event's own quote and medication text are read, never the whole transcript: a purpose
+ * are kept next to it. Only the event's own quote and medication text (if he said it) are read, never the whole transcript: a purpose
  * word elsewhere ("acabou o remédio. A dor voltou") must not pick a medicine. Two medicines that fit ("o da pressão e
  * o da diabetes", or two registered for "pressão") are ambiguous: held for a caregiver.
  */
-function describedMed(meds: MedRow[], quote: string, medText: string | null | undefined): { med: MedRow | null; source: "purpose" | "alias"; text: string | null; ambiguous: boolean } {
-  const texts = [quote, medText ?? ""].map(norm).filter(Boolean);
+function describedMed(meds: MedRow[], quote: string, medText: string | null | undefined, transcript: string): { med: MedRow | null; source: "purpose" | "alias"; text: string | null; ambiguous: boolean } {
+  // The quote is already checked against the transcript; the medication text is written by the extractor (the LLM sees
+  // the registry), so it counts only when he actually said it.
+  const said = medText && quoteInTranscript(medText, transcript) ? medText : null;
+  const texts = [quote, said ?? ""].map(norm).filter(Boolean);
   const found = meds.filter((m) => texts.some((t) => medMatches(m, t)));
   const one = found.length === 1 ? found[0]! : null;
   if (!one) return { med: null, source: "alias", text: null, ambiguous: found.length > 1 };
-  const spoken = medText?.trim();
+  const spoken = said?.trim();
   return {
     med: one,
     source: texts.some((t) => purposeMatches(one, t)) ? "purpose" : "alias",
@@ -117,7 +120,7 @@ export function makeIngest(deps: Deps) {
       if (e.type === "medication_out" || e.type === "medication_missed") {
         const { med, ambiguous: twoNames } = resolveMed(meds, u.transcript);
         if (med) Object.assign(details, { medication_id: med.id, alias: med.alias, medication_name: med.name, medication_dose: med.dose });
-        const byDesc = med ? null : describedMed(meds, e.raw_quote, e.medication_text);
+        const byDesc = med ? null : describedMed(meds, e.raw_quote, e.medication_text, u.transcript);
         const described = byDesc?.text ?? null;
         const twoAliases = byDesc?.ambiguous ?? false;
         if (described) details.medication_spoken = described;

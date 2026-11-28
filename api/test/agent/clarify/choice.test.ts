@@ -46,4 +46,8 @@ describe("parseChoice by purpose", () => {
     expect(parseChoice("é o da pressão", two, false)).toEqual({ kind: "none" });
     expect(parseChoice("pressão", withPurpose, false)).toEqual({ kind: "none" });
   });
+  it("an answer with a negation picks nothing", () => {
+    expect(parseChoice("não é o da pressão", withPurpose, false)).toEqual({ kind: "none" });
+    expect(parseChoice("não é Losartana", withPurpose, false)).toEqual({ kind: "none" });
+  });
 });

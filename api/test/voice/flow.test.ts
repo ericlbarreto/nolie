@@ -151,6 +151,17 @@ suite("a finalidade do remedio diz qual remedio do cadastro ele quis dizer", () 
     expect(body.events.map((e: any) => e.type)).not.toContain("medication_out");
     expect(body.actions.map((a: any) => a.kind)).not.toContain("price_quote");
   });
+  it("o medication_text do LLM que ele nao falou nao escolhe remedio do cadastro", async () => {
+    const extractFn = async () => [{ type: "medication_out" as const, raw_quote: "Acabou meu remédio.", confidence: 0.95, urgent: false, medication_text: "remédio da pressão" }];
+    const { post } = await setup({}, { extractFn });
+    const { body } = await post("Acabou meu remédio.");
+    const med = body.events.find((e: any) => e.type === "medication_out");
+    expect(med.details.medication_id).toBeUndefined();
+    expect(med.details.medication_name).toBeUndefined();
+    // no price search runs on its own: a held one waits for the caregiver to name the medicine
+    expect(body.actions.filter((a: any) => a.kind === "price_quote" && a.status !== "needs_confirmation")).toEqual([]);
+    expect(body.needs_confirmation).toBe(true);
+  });
   it("acabou o remedio. A dor voltou nao preenche remedio de dor", async () => {
     const { post, db } = await setup();
     await db.insertMed({ id: "md_dipirona", elder_id: ELDER, alias: "o de dor", name: "Dipirona", dose: "500 mg", purpose: "dor", stock_status: "ok" });
