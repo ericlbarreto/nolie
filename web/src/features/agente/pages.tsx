@@ -208,6 +208,9 @@ export function TaskDetailPage() {
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-6">
             {task.quote && <QuoteBlock quote={task.quote} when={task.requestedAt} detail={task.detail} />}
+            {task.category === "Remédio" && (
+              <Link to="/config?tab=remedios" className="w-fit rounded-sm text-[14px] leading-5 font-medium text-primary-strong underline-offset-4 hover:underline">Remédios cadastrados →</Link>
+            )}
 
             {task.pharmacies?.length ? (
               <>
