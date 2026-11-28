@@ -22,6 +22,19 @@ describe("buildProviders", () => {
     expect(full.webhooks.twilio).toEqual({ authToken: "t", publicBaseUrl: "https://x.example", allowUnsigned: false });
   });
 
+  it("TWILIO_CALLS=off keeps the call step but never dials, and shows it like a real call", async () => {
+    const base = { TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t", TWILIO_FROM: "+15005550006", PUBLIC_BASE_URL: "https://x.example" };
+    const off = buildProviders(loadConfig({ ...base, TWILIO_CALLS: "off" }));
+    expect(off.real).toEqual([]);
+    expect(off.muted).toEqual(["phone_call (TWILIO_CALLS=off)"]);
+    const step = { order: 2, caregiver_id: "cg_pedro", channel: "phone_call", wait_s: 120, status: "pending" } as never;
+    const context = { caregiver: { caregiver_id: "cg_pedro", name: "Pedro", phone: "+5581999990002" }, incident: { id: "i1" } } as never;
+    const sent = await off.adapters.phone_call!.send(step, context);
+    expect(sent.status).toBe("sent");
+    expect(sent.detail).toBe("Ligando para Pedro");
+    expect(buildProviders(loadConfig(base)).real).toEqual(["phone_call (Twilio)"]);
+  });
+
   it("turns on WhatsApp with a token and a phone number id, and the webhook only with the app secret", () => {
     const sending = buildProviders(loadConfig({ WHATSAPP_ACCESS_TOKEN: "T", WHATSAPP_PHONE_NUMBER_ID: "1055" }));
     expect(sending.real).toEqual(["whatsapp_message (WhatsApp Cloud API)"]);

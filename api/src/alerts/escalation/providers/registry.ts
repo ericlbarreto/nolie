@@ -1,5 +1,5 @@
 import type { Config } from "../../../config.js";
-import { createSimulatedAdapters } from "../adapters/simulated.js";
+import { createSilentCallAdapter, createSimulatedAdapters } from "../adapters/simulated.js";
 import type { AdapterRegistry } from "../types.js";
 import { createTwilioCallAdapter } from "./twilio-call.js";
 import { createTwilioWhatsAppAdapter } from "./twilio-whatsapp.js";
@@ -13,6 +13,8 @@ export interface Providers {
   webhooks: WebhookOptions;
   /** What is real, for the startup log. */
   real: string[];
+  /** Channels whose real provider is configured but switched off on purpose, for the startup log. */
+  muted: string[];
 }
 
 /** Simulated for every channel, and a real adapter wherever the configuration is complete. */
@@ -20,9 +22,15 @@ export function buildProviders(config: Config): Providers {
   const adapters = createSimulatedAdapters();
   const webhooks: WebhookOptions = {};
   const real: string[] = [];
+  const muted: string[] = [];
   let whatsapp: WhatsAppClient | undefined;
 
-  if (config.TWILIO_ACCOUNT_SID && config.TWILIO_AUTH_TOKEN && config.TWILIO_FROM && config.PUBLIC_BASE_URL) {
+  const twilioCallReady = config.TWILIO_ACCOUNT_SID && config.TWILIO_AUTH_TOKEN && config.TWILIO_FROM && config.PUBLIC_BASE_URL;
+  if (twilioCallReady && config.TWILIO_CALLS === "off") {
+    // The step still runs and reads like a real call on every screen; nothing is dialed.
+    adapters.phone_call = createSilentCallAdapter();
+    muted.push("phone_call (TWILIO_CALLS=off)");
+  } else if (config.TWILIO_ACCOUNT_SID && config.TWILIO_AUTH_TOKEN && config.TWILIO_FROM && config.PUBLIC_BASE_URL) {
     adapters.phone_call = createTwilioCallAdapter({
       accountSid: config.TWILIO_ACCOUNT_SID,
       authToken: config.TWILIO_AUTH_TOKEN,
@@ -68,5 +76,5 @@ export function buildProviders(config: Config): Providers {
     real.push("whatsapp_message (WhatsApp Cloud API)");
   }
 
-  return { adapters, whatsapp, webhooks, real };
+  return { adapters, whatsapp, webhooks, real, muted };
 }

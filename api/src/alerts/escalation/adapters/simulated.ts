@@ -36,3 +36,16 @@ export function createSimulatedAdapters(options: Parameters<typeof createSimulat
     phone_call: createSimulatedAdapter("phone_call", options),
   };
 }
+
+/**
+ * The phone call step when real calls are switched off (TWILIO_CALLS=off): it reports the call as made, worded like
+ * the real one ("Ligando para Pedro"), so the escalation and every screen behave as usual without using Twilio.
+ */
+export function createSilentCallAdapter(): ChannelAdapter {
+  return {
+    channel: "phone_call",
+    async send(step, context): Promise<SendResult> {
+      return { status: "sent", provider_ref: `silent-call-${context.incident.id}-${step.order}`, detail: `Ligando para ${context.caregiver.name}` };
+    },
+  };
+}

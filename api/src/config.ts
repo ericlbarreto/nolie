@@ -26,6 +26,8 @@ const envSchema = z.object({
   TWILIO_AUTH_TOKEN: emptyAsUnset(z.string().min(1).optional()),
   /** The Twilio number the call comes from, in international format. */
   TWILIO_FROM: emptyAsUnset(z.string().min(1).optional()),
+  /** "off" keeps the phone call step in every alert (the screens still show "Ligando para ...") but never dials through Twilio, to save the account's call quota. */
+  TWILIO_CALLS: z.enum(["on", "off"]).default("on"),
   /** "1" accepts Twilio call webhooks that arrive WITHOUT a signature. Trial accounts fetch the call script through a proxy that does not sign. Never in production. */
   TWILIO_ALLOW_UNSIGNED: z.enum(["0", "1"]).default("0"),
   /** WhatsApp sender in Twilio (the sandbox number, for a demo). With the Twilio settings above, the alert goes by WhatsApp. */
