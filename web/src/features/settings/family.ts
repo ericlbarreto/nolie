@@ -49,12 +49,6 @@ export function allowedChannels(m: Pick<FamilyMember, "receive_whatsapp" | "rece
   return [...(m.receive_whatsapp ? (["whatsapp_message"] as const) : []), ...(m.receive_call ? (["phone_call"] as const) : [])];
 }
 
-/** "ele" for a relation that reads masculine (filho, neto, pai), "ela" otherwise. Only for the copy. */
-export function pronoun(label: string): "ele" | "ela" {
-  const l = label.trim().toLowerCase();
-  return /o$|^(pai|marido|genro|irmão|avô)$/.test(l) ? "ele" : "ela";
-}
-
 /** Why this order cannot be saved, or null when it can. The same rules the server checks. */
 export function validatePolicy(steps: readonly Step[], members: readonly FamilyMember[]): string | null {
   if (steps.length === 0) return "Escolha pelo menos uma pessoa para ser avisada.";
@@ -64,7 +58,7 @@ export function validatePolicy(steps: readonly Step[], members: readonly FamilyM
     if (!m) return "Uma pessoa da ordem não está mais na família. Remova esse passo.";
     if (!(allowedChannels(m) as Channel[]).includes(step.channel)) {
       const what = step.channel === "whatsapp_message" ? "WhatsApp" : "ligação";
-      return `${m.name} não recebe ${what}. Ligue o interruptor d${pronoun(m.label)} ou troque o canal.`;
+      return `${m.name} não recebe ${what}. Ligue o interruptor de ${m.name} ou troque o canal.`;
     }
   }
   return null;
@@ -86,4 +80,40 @@ export function familyError(code: string | undefined): string {
     case "unknown person": return "Não encontrei esse cadastro no servidor.";
     default: return "Não consegui salvar agora.";
   }
+}
+
+/** A step in the editor: `id` keeps a row's identity while steps move up and down. It is never sent. */
+export interface OrderStep extends Step { id: string }
+export interface Order { steps: OrderStep[]; samu: number }
+/** `base` is the server order the editor's `local` copy started from. */
+export interface OrderState { base: Order; local: Order }
+
+let stepSeq = 0;
+export const newStepId = () => `step-${++stepSeq}`;
+
+export const DEFAULT_SAMU_S = 120;
+export function orderFrom(p: Pick<PolicyView, "steps" | "samu_guidance_after_s"> | null): Order {
+  return {
+    steps: (p?.steps ?? []).map((s) => ({ id: newStepId(), caregiver_id: s.caregiver_id, channel: s.channel, wait_s: s.wait_s })),
+    samu: p?.samu_guidance_after_s ?? DEFAULT_SAMU_S,
+  };
+}
+
+/** Same steps (ids aside) and same SAMU wait. */
+export function sameOrder(a: Order, b: Order): boolean {
+  const plain = (o: Order) => JSON.stringify([o.samu, o.steps.map((s) => [s.caregiver_id, s.channel, s.wait_s])]);
+  return plain(a) === plain(b);
+}
+
+export const isDirty = (s: OrderState) => !sameOrder(s.local, s.base);
+
+/**
+ * The editor after the server sent `server`. Not edited: it takes the server's order (a switch turned off may have
+ * dropped a step). Edited: it keeps the edit and its base, unless the server now holds exactly what was typed
+ * (just saved), which makes it clean again.
+ */
+export function nextOrderState(prev: OrderState, server: Order): OrderState {
+  if (!isDirty(prev)) return { base: server, local: server };
+  if (sameOrder(prev.local, server)) return { base: server, local: prev.local };
+  return prev;
 }

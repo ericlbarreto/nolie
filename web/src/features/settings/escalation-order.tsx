@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiCodeError, apiPutCoded } from "../../lib/api";
-import { allowedChannels, channelLabel, familyError, invalidateFamily, MAX_STEPS, moveStep, policyPath, SAMU_OPTIONS, stepLine, validatePolicy, WAIT_OPTIONS, waitLabel, type Channel, type FamilyMember, type PolicyView, type Step } from "./family";
+import { allowedChannels, channelLabel, familyError, invalidateFamily, isDirty, MAX_STEPS, moveStep, newStepId, nextOrderState, orderFrom, policyPath, SAMU_OPTIONS, stepLine, validatePolicy, WAIT_OPTIONS, waitLabel, type Channel, type FamilyMember, type OrderState, type OrderStep, type PolicyView } from "./family";
 import { Note, SaveBar, secondaryButton, type NoteValue } from "./ui";
 
 /**
@@ -10,34 +10,31 @@ import { Note, SaveBar, secondaryButton, type NoteValue } from "./ui";
  */
 
 const DEFAULT_WAIT = 120;
-const DEFAULT_SAMU = 120;
 const select = "min-w-0 rounded-[10px] border border-rule bg-white px-2.5 py-1.5 text-[13px] leading-5 text-ink outline-none focus:border-ink";
 const iconButton = "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-rule text-[14px] text-ink hover:bg-[#F2F1F4] disabled:cursor-not-allowed disabled:opacity-40";
 
-const fromPolicy = (p: PolicyView | null) => ({
-  steps: (p?.steps ?? []).map((s): Step => ({ caregiver_id: s.caregiver_id, channel: s.channel, wait_s: s.wait_s })),
-  samu: p?.samu_guidance_after_s ?? DEFAULT_SAMU,
-});
-const same = (a: ReturnType<typeof fromPolicy>, b: ReturnType<typeof fromPolicy>) => JSON.stringify(a) === JSON.stringify(b);
 /** The options, with the current value kept even when it is not one of the usual ones. */
 const withCurrent = (opts: number[], v: number) => (opts.includes(v) ? opts : [...opts, v].sort((x, y) => x - y));
 
 export function EscalationOrder({ members, policy }: { members: FamilyMember[]; policy: PolicyView | null }) {
   const qc = useQueryClient();
   const uid = useId();
-  const initial = fromPolicy(policy);
-  const [form, setForm] = useState(initial);
+  const [state, setState] = useState<OrderState>(() => { const o = orderFrom(policy); return { base: o, local: o }; });
+  const form = state.local;
+  const setForm = (f: (o: OrderState["local"]) => OrderState["local"]) => setState((s) => ({ ...s, local: f(s.local) }));
   const [note, setNote] = useState<NoteValue>(null);
   const [saving, setSaving] = useState(false);
-  const dirty = !same(form, initial);
+  // Dirty against the server order this copy started from, not against the latest one.
+  const dirty = isDirty(state);
   // A fresh order from the server (a switch turned off drops its steps) fills the editor again, unless it was edited.
-  const serverKey = JSON.stringify(initial);
-  useEffect(() => { if (!dirty) setForm(initial); }, [serverKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const serverKey = JSON.stringify([policy?.samu_guidance_after_s, policy?.steps.map((s) => [s.caregiver_id, s.channel, s.wait_s])]);
+  useEffect(() => { setState((s) => nextOrderState(s, orderFrom(policy))); }, [serverKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const discard = () => { const o = orderFrom(policy); setState({ base: o, local: o }); setNote(null); };
 
   const reachable = members.filter((m) => allowedChannels(m).length > 0);
   const nameOf = (id: string) => members.find((m) => m.caregiver_id === id)?.name ?? policy?.steps.find((s) => s.caregiver_id === id)?.caregiver_name ?? "Alguém que saiu";
-  const edit = (steps: Step[]) => { setNote(null); setForm((f) => ({ ...f, steps })); };
-  const patch = (i: number, p: Partial<Step>) => edit(form.steps.map((s, j) => (j === i ? { ...s, ...p } : s)));
+  const edit = (steps: OrderStep[]) => { setNote(null); setForm((f) => ({ ...f, steps })); };
+  const patch = (i: number, p: Partial<OrderStep>) => edit(form.steps.map((s, j) => (j === i ? { ...s, ...p } : s)));
 
   const choosePerson = (i: number, id: string) => {
     const m = members.find((x) => x.caregiver_id === id);
@@ -48,7 +45,7 @@ export function EscalationOrder({ members, policy }: { members: FamilyMember[]; 
   const addStep = () => {
     // The first person not yet in the order, else the first one who can be told.
     const m = reachable.find((x) => !form.steps.some((s) => s.caregiver_id === x.caregiver_id)) ?? reachable[0];
-    if (m) edit([...form.steps, { caregiver_id: m.caregiver_id, channel: allowedChannels(m)[0]!, wait_s: DEFAULT_WAIT }]);
+    if (m) edit([...form.steps, { id: newStepId(), caregiver_id: m.caregiver_id, channel: allowedChannels(m)[0]!, wait_s: DEFAULT_WAIT }]);
   };
 
   async function save(e: FormEvent) {
@@ -57,7 +54,8 @@ export function EscalationOrder({ members, policy }: { members: FamilyMember[]; 
     if (problem) return setNote({ tone: "bad", text: problem });
     setSaving(true); setNote(null);
     try {
-      await apiPutCoded(policyPath, { steps: form.steps, samu_guidance_after_s: form.samu });
+      await apiPutCoded(policyPath, { steps: form.steps.map(({ caregiver_id, channel, wait_s }) => ({ caregiver_id, channel, wait_s })), samu_guidance_after_s: form.samu });
+      setState((s) => ({ ...s, base: s.local }));
       await invalidateFamily(qc);
       setNote({ tone: "ok", text: "Salvo. Vale a partir do próximo alerta." });
     } catch (err) {
@@ -77,7 +75,7 @@ export function EscalationOrder({ members, policy }: { members: FamilyMember[]; 
             const channels: Channel[] = m ? allowedChannels(m) : [];
             const people = m && !reachable.includes(m) ? [...reachable, m] : reachable;
             return (
-              <li key={i} className="flex flex-col gap-2.5 rounded-[14px] border border-rule p-3.5">
+              <li key={s.id} className="flex flex-col gap-2.5 rounded-[14px] border border-rule p-3.5">
                 <div className="flex items-start gap-2">
                   <span className="min-w-0 flex-1 pt-1 text-[14px] leading-6 font-medium break-words text-ink">{stepLine(i + 1, nameOf(s.caregiver_id), s.channel, s.wait_s)}</span>
                   <button type="button" aria-label={`Subir o passo ${i + 1}`} disabled={i === 0} onClick={() => edit(moveStep(form.steps, i, -1))} className={iconButton}>↑</button>
@@ -115,7 +113,7 @@ export function EscalationOrder({ members, policy }: { members: FamilyMember[]; 
       </div>
 
       <Note note={note} />
-      <SaveBar dirty={dirty} saving={saving} onDiscard={() => { setForm(initial); setNote(null); }} label="Salvar a ordem" />
+      <SaveBar dirty={dirty} saving={saving} onDiscard={discard} label="Salvar a ordem" />
     </form>
   );
 }

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Avatar } from "../../components/brand";
 import { ApiCodeError, ApiError, apiDeleteCoded, apiGet, apiPostCoded, apiPutCoded, API_URL } from "../../lib/api";
 import { EscalationOrder } from "./escalation-order";
-import { familyError, familyKey, familyPath, invalidateFamily, policyKey, policyPath, pronoun, type FamilyMember, type PolicyView } from "./family";
+import { familyError, familyKey, familyPath, invalidateFamily, policyKey, policyPath, type FamilyMember, type PolicyView } from "./family";
 import { formatPhone, isSendablePhone, phoneDigits } from "./phone";
 import { Field, input, Note, primaryButton, secondaryButton, Switch, type NoteValue } from "./ui";
 
@@ -80,7 +80,6 @@ function MemberCard({ member: m, onRemoved }: { member: FamilyMember; onRemoved:
   const [pending, setPending] = useState<Partial<Pick<FamilyMember, "receive_whatsapp" | "receive_call">>>({});
   const [mode, setMode] = useState<"view" | "edit" | "remove">("view");
   const [busy, setBusy] = useState(false);
-  const she = pronoun(m.label);
 
   async function toggle(key: "receive_whatsapp" | "receive_call", next: boolean) {
     setNote(null);
@@ -91,7 +90,7 @@ function MemberCard({ member: m, onRemoved }: { member: FamilyMember; onRemoved:
     } catch (e) {
       setNote({ tone: "bad", text: familyError(codeOf(e)) });
     }
-    setPending((p) => { const { [key]: _, ...rest } = p; return rest; });
+    setPending((p) => { const rest = { ...p }; delete rest[key]; return rest; });
   }
 
   async function remove() {
@@ -129,13 +128,13 @@ function MemberCard({ member: m, onRemoved }: { member: FamilyMember; onRemoved:
       ) : (
         <>
           <div className="flex flex-col gap-3">
-            <Switch label="Receber WhatsApp" checked={whatsapp} disabled={pending.receive_whatsapp !== undefined} onChange={(v) => void toggle("receive_whatsapp", v)} />
-            <Switch label="Receber ligação automática" hint={CALL_HINT} checked={call} disabled={pending.receive_call !== undefined} onChange={(v) => void toggle("receive_call", v)} />
+            <Switch label="Receber WhatsApp" ariaLabel={`Receber WhatsApp — ${m.name}`} checked={whatsapp} disabled={pending.receive_whatsapp !== undefined} onChange={(v) => void toggle("receive_whatsapp", v)} />
+            <Switch label="Receber ligação automática" ariaLabel={`Receber ligação automática — ${m.name}`} hint={CALL_HINT} checked={call} disabled={pending.receive_call !== undefined} onChange={(v) => void toggle("receive_call", v)} />
           </div>
           <Note note={note} />
           {mode === "remove" ? (
             <div className="flex flex-col gap-3 rounded-[10px] bg-[#FDECEA] p-3">
-              <p className="text-[13px] leading-5 text-[#7A1710]">Remover {m.name}? {cap(she)} deixa de receber avisos e as tarefas d{she} voltam para sem responsável.</p>
+              <p className="text-[13px] leading-5 text-[#7A1710]">Remover {m.name}? A pessoa deixa de receber avisos e as tarefas voltam para sem responsável.</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" disabled={busy} onClick={() => void remove()} className="cursor-pointer rounded-full bg-urgent px-4 py-2 text-[14px] leading-5 font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Removendo…" : "Remover"}</button>
                 <button type="button" disabled={busy} onClick={() => setMode("view")} className={`${secondaryButton} bg-white`}>Cancelar</button>
@@ -244,8 +243,8 @@ function AddMember({ onDone }: { onDone: (text?: string) => void }) {
       <h4 className="text-[15px] leading-5 font-semibold text-ink">Adicionar pessoa</h4>
       <PersonFields uid={uid} form={form} set={set} setPhone={(v) => { setNote(null); setForm((f) => ({ ...f, phone: formatPhone(v) })); }} />
       <div className="flex flex-col gap-3">
-        <Switch label="Receber WhatsApp" checked={whatsapp} onChange={setWhatsapp} />
-        <Switch label="Receber ligação automática" hint={CALL_HINT} checked={call} onChange={setCall} />
+        <Switch label="Receber WhatsApp" ariaLabel="Receber WhatsApp — nova pessoa" checked={whatsapp} onChange={setWhatsapp} />
+        <Switch label="Receber ligação automática" ariaLabel="Receber ligação automática — nova pessoa" hint={CALL_HINT} checked={call} onChange={setCall} />
       </div>
       <Note note={note} />
       <div className="flex flex-wrap gap-2">

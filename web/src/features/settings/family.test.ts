@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FamilyMember } from "@nolie/shared";
-import { allowedChannels, CHANNEL_LABEL, familyError, moveStep, pronoun, stepLine, validatePolicy, waitLabel } from "./family";
+import { allowedChannels, CHANNEL_LABEL, familyError, isDirty, moveStep, nextOrderState, orderFrom, sameOrder, stepLine, validatePolicy, waitLabel } from "./family";
 
 const member = (over: Partial<FamilyMember>): FamilyMember => ({
   caregiver_id: "cg_maria", name: "Maria", phone: "+5581999990001", label: "filha", is_owner: true, receive_whatsapp: true, receive_call: true, ...over,
@@ -40,11 +40,11 @@ describe("validatePolicy", () => {
     expect(validatePolicy([], [maria])).toBe("Escolha pelo menos uma pessoa para ser avisada.");
   });
   it("refuses a call to someone who does not take calls", () => {
-    expect(validatePolicy([{ caregiver_id: "cg_maria", channel: "phone_call", wait_s: 120 }], [maria])).toBe("Maria não recebe ligação. Ligue o interruptor dela ou troque o canal.");
+    expect(validatePolicy([{ caregiver_id: "cg_maria", channel: "phone_call", wait_s: 120 }], [maria])).toBe("Maria não recebe ligação. Ligue o interruptor de Maria ou troque o canal.");
   });
   it("refuses a WhatsApp to someone with WhatsApp off", () => {
     const pedro = member({ caregiver_id: "cg_pedro", name: "Pedro", label: "filho", receive_whatsapp: false });
-    expect(validatePolicy([{ caregiver_id: "cg_pedro", channel: "whatsapp_message", wait_s: 60 }], [pedro])).toBe("Pedro não recebe WhatsApp. Ligue o interruptor dele ou troque o canal.");
+    expect(validatePolicy([{ caregiver_id: "cg_pedro", channel: "whatsapp_message", wait_s: 60 }], [pedro])).toBe("Pedro não recebe WhatsApp. Ligue o interruptor de Pedro ou troque o canal.");
   });
   it("refuses someone who left the family", () => {
     expect(validatePolicy([{ caregiver_id: "cg_x", channel: "whatsapp_message", wait_s: 60 }], [maria])).toBe("Uma pessoa da ordem não está mais na família. Remova esse passo.");
@@ -55,16 +55,6 @@ describe("validatePolicy", () => {
   });
   it("accepts a valid order", () => {
     expect(validatePolicy([{ caregiver_id: "cg_maria", channel: "whatsapp_message", wait_s: 120 }], [maria])).toBeNull();
-  });
-});
-
-describe("pronoun", () => {
-  it("guesses from the relation, she by default", () => {
-    expect(pronoun("filho")).toBe("ele");
-    expect(pronoun("neto")).toBe("ele");
-    expect(pronoun("pai")).toBe("ele");
-    expect(pronoun("filha")).toBe("ela");
-    expect(pronoun("")).toBe("ela");
   });
 });
 
@@ -86,5 +76,42 @@ describe("familyError", () => {
   it("has a fallback for anything else", () => {
     expect(familyError("something_new")).toBe("Não consegui salvar agora.");
     expect(familyError(undefined)).toBe("Não consegui salvar agora.");
+  });
+});
+
+describe("nextOrderState", () => {
+  const mariaStep = { order: 1, caregiver_id: "cg_maria", caregiver_name: "Maria", channel: "whatsapp_message" as const, wait_s: 120 };
+  const pedroStep = { order: 2, caregiver_id: "cg_pedro", caregiver_name: "Pedro", channel: "phone_call" as const, wait_s: 60 };
+  const both = { steps: [mariaStep, pedroStep], samu_guidance_after_s: 120 };
+  const onlyMaria = { steps: [mariaStep], samu_guidance_after_s: 120 };
+
+  it("compares orders without the row ids", () => {
+    expect(sameOrder(orderFrom(both), orderFrom(both))).toBe(true);
+    expect(sameOrder(orderFrom(both), orderFrom(onlyMaria))).toBe(false);
+    expect(orderFrom(both).steps[0]!.id).not.toBe(orderFrom(both).steps[0]!.id);
+  });
+
+  it("takes the server's order when nothing was edited (a switch turned off dropped Pedro's step)", () => {
+    const start = orderFrom(both);
+    const next = nextOrderState({ base: start, local: start }, orderFrom(onlyMaria));
+    expect(next.local.steps.map((s) => s.caregiver_id)).toEqual(["cg_maria"]);
+    expect(isDirty(next)).toBe(false);
+  });
+
+  it("keeps an edit when the server changes underneath", () => {
+    const start = orderFrom(both);
+    const edited = { ...start, samu: 300 };
+    const next = nextOrderState({ base: start, local: edited }, orderFrom(onlyMaria));
+    expect(next.local).toBe(edited);
+    expect(isDirty(next)).toBe(true);
+  });
+
+  it("is clean again once the server holds what was typed", () => {
+    const start = orderFrom(both);
+    const edited = { ...start, steps: [start.steps[1]!, start.steps[0]!] };
+    const saved = orderFrom({ steps: [pedroStep, mariaStep], samu_guidance_after_s: 120 });
+    const next = nextOrderState({ base: start, local: edited }, saved);
+    expect(isDirty(next)).toBe(false);
+    expect(next.local).toBe(edited);
   });
 });

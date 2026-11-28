@@ -35,14 +35,14 @@ export function SaveBar({ dirty, saving, onDiscard, label = "Salvar" }: { dirty:
 }
 
 /** An on/off switch with its label and an optional hint. */
-export function Switch({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (next: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
+export function Switch({ checked, onChange, label, ariaLabel, hint, disabled }: { checked: boolean; onChange: (next: boolean) => void; label: string; ariaLabel?: string; hint?: string; disabled?: boolean }) {
   return (
     <div className="flex items-start gap-3">
       <button
         type="button"
         role="switch"
         aria-checked={checked}
-        aria-label={label}
+        aria-label={ariaLabel ?? label}
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={`relative mt-0.5 h-6 w-10 shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${checked ? "bg-ink" : "bg-rule"}`}
