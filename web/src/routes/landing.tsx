@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { motion, useMotionValueEvent, useReducedMotion, useScroll } from "motion/react";
 import { Logo } from "../components/brand";
 import { easeOutSoft } from "../components/motion";
@@ -30,7 +30,7 @@ function Nav() {
         initial={reduce ? false : { opacity: 0, y: -16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6, ease: easeOutSoft }}
-        className={`pointer-events-auto flex items-center gap-6 rounded-full border border-rule bg-white/90 py-3 pr-6 pl-5 backdrop-blur-md transition-shadow duration-300 md:gap-10 md:pl-6 ${
+        className={`pointer-events-auto flex items-center gap-6 rounded-full border border-rule bg-white/90 py-2 pr-2 pl-5 backdrop-blur-md transition-shadow duration-300 md:gap-10 md:pl-6 ${
           scrolled ? "shadow-[0_12px_40px_rgba(29,23,41,0.12)]" : "shadow-[0_8px_30px_rgba(29,23,41,0.06)]"
         }`}
       >
@@ -44,6 +44,12 @@ function Nav() {
             </a>
           ))}
         </div>
+        <Link
+          to="/painel"
+          className="rounded-full bg-ink px-4 py-2.5 text-[15px] leading-5 font-medium text-white transition-transform duration-200 ease-out-soft hover:-translate-y-0.5 active:scale-[0.98]"
+        >
+          Ver o painel
+        </Link>
       </motion.nav>
     </div>
   );
