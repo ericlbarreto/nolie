@@ -230,6 +230,7 @@ export function TaskDetailPage() {
                       <li key={`${ph.name}-${i}`} className={`flex items-center justify-between gap-4 rounded-xl px-4 py-[14px] ${i === 0 ? "border-[1.5px] border-ink bg-white" : "border border-rule bg-white"}`}>
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <p className="flex flex-wrap items-center gap-2 text-[15px] leading-5 font-semibold text-ink">
+                            <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary-strong text-[12px] leading-none font-semibold text-white">{i + 1}</span>
                             {ph.name}
                             {i === 0 && <span className="rounded-full bg-paper px-2.5 py-0.5 text-[12px] leading-4 font-medium text-ink">Mais perto</span>}
                           </p>
