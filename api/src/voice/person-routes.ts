@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { phoneFieldSchema } from "@nolie/shared";
 import { z } from "zod";
+import { samePhone } from "../agent/channels/whatsapp/phone.js";
+import { withPersonLock } from "../db/person-lock.js";
 import { bearerAuthorizer } from "../routes/authorize.js";
 import { autoAlias, norm } from "./text.js";
 import { weekdayHour } from "./datetime.js";
@@ -517,7 +519,17 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
     app.put<{ Params: { personId: string; caregiverId: string } }>("/api/persons/:personId/caregivers/:caregiverId/profile", async (req, reply) => {
       const { personId, caregiverId } = req.params;
       const patch = ProfilePatch.parse(req.body);
-      if (!(await directory.updateProfile(personId, caregiverId, { name: patch.name, phone: patch.phone, label: patch.label }))) return reply.code(404).send({ error: "caregiver_not_found" });
+      // Same rules as the family routes: one phone per family (with or without the mobile's extra 9), checked
+      // and stored inside the person lock so two edits at once cannot both take it.
+      const outcome = await withPersonLock(personId, async () => {
+        if (patch.phone !== undefined) {
+          const others = (await directory.caregivers(personId)).filter((c) => c.id !== caregiverId);
+          if (others.some((c) => samePhone(c.phone, patch.phone!))) return "phone_in_use" as const;
+        }
+        return (await directory.updateProfile(personId, caregiverId, { name: patch.name, phone: patch.phone, label: patch.label })) ? "ok" as const : "caregiver_not_found" as const;
+      });
+      if (outcome === "phone_in_use") return reply.code(409).send({ error: "phone_in_use" });
+      if (outcome === "caregiver_not_found") return reply.code(404).send({ error: "caregiver_not_found" });
       if (patch.email !== undefined) await store.saveProfileExtra(caregiverId, { email: patch.email === "" ? null : patch.email });
       changed(deps, personId);
       return { ok: true, profile: await readProfile(personId, caregiverId) };

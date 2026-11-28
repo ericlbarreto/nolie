@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { DEMO_CAREGIVERS, DEMO_PERSON_ID } from "../../src/db/seed.js";
+import { DEMO_CAREGIVERS, DEMO_PERSON_ID, seedDemoData } from "../../src/db/seed.js";
 import { suite } from "./harness.js";
 import { boot, useApiMongo } from "./boot.js";
 
@@ -159,6 +159,30 @@ suite("family settings", () => {
     expect(edit.statusCode).toBe(409);
     expect(edit.json()).toEqual({ error: "phone_in_use" });
     expect((await put(DEMO_CAREGIVERS.ana, { phone: "+55 00 00000-0003" })).statusCode).toBe(200); // her own phone is fine
+    await app.close();
+  });
+
+  it("a phone spelled without the mobile's extra 9 is the same phone (409 phone_in_use)", async () => {
+    const { app, post, put } = await family();
+    expect((await post({ name: "Carla", phone: "+5581999990004", label: "vizinha", receive_whatsapp: true, receive_call: false })).statusCode).toBe(200);
+    const again = await post({ name: "Outra", phone: "+558199990004", label: "", receive_whatsapp: true, receive_call: false });
+    expect(again.statusCode).toBe(409);
+    expect(again.json()).toEqual({ error: "phone_in_use" });
+    expect((await put(DEMO_CAREGIVERS.ana, { phone: "+558199990004" })).statusCode).toBe(409);
+    await app.close();
+  });
+
+  it("after a restart converts a legacy whatsapp_call order, a plain name edit is accepted", async () => {
+    const { app, policy, repository } = await family();
+    await repository.upsertPerson({ person_id: "p_other", display_name: "Dona Lia" });
+    await repository.upsertCaregiver({ caregiver_id: "cg_x", name: "Rui", phone: "+5581999990009" });
+    await repository.upsertMembership({ person_id: "p_other", caregiver_id: "cg_x", label: "filho", kind: "family", role: "owner", channels: ["whatsapp_message", "whatsapp_call"], accepts_ai_calls: false });
+    await repository.upsertPolicy({ person_id: "p_other", triage_wait_s: 20, failure_retry_s: 10, samu_guidance_after_s: 120, steps: [{ order: 1, caregiver_id: "cg_x", channel: "whatsapp_call", wait_s: 60 }] });
+    await seedDemoData(repository);
+    const r = await app.inject({ method: "PUT", url: "/api/persons/p_other/family/cg_x", payload: { name: "Rui Lima" } });
+    expect(r.statusCode).toBe(200);
+    expect((await repository.getPolicy("p_other"))!.steps).toEqual([{ order: 1, caregiver_id: "cg_x", channel: "whatsapp_message", wait_s: 60 }]);
+    expect(await policy()).toEqual([[1, "Maria", "whatsapp_message"], [2, "Pedro", "phone_call"]]);
     await app.close();
   });
 

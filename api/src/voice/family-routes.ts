@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { familyCreateSchema, familyPatchSchema, type FamilyMember } from "@nolie/shared";
+import { samePhone } from "../agent/channels/whatsapp/phone.js";
 import { withPersonLock } from "../db/person-lock.js";
 import type { Repository } from "../db/repository.js";
 import { DEMO_CAREGIVERS } from "../db/seed.js";
@@ -34,7 +35,6 @@ type Row = { membership: Membership; caregiver: Caregiver };
 
 const receivesWhatsapp = (m: Membership) => channelAllowed(m, "whatsapp_message");
 const receivesCall = (m: Membership) => channelAllowed(m, "phone_call");
-const digits = (phone: string) => phone.replace(/\D/g, "");
 
 function view({ membership: m, caregiver: c }: Row): FamilyMember {
   return { caregiver_id: c.caregiver_id, name: c.name, phone: c.phone, label: m.label, is_owner: m.role === "owner", receive_whatsapp: receivesWhatsapp(m), receive_call: receivesCall(m) };
@@ -105,8 +105,9 @@ export function registerFamilyRoutes(host: FastifyInstance, o: FamilyRoutesOptio
       return same ? undefined : { ...policy, steps };
     };
 
+    /** Same equivalence as the WhatsApp router: a mobile with or without its extra 9 is one phone. */
     const phoneTaken = (family: Row[], phone: string, except?: string) =>
-      family.some((r) => r.caregiver.caregiver_id !== except && digits(r.caregiver.phone) === digits(phone));
+      family.some((r) => r.caregiver.caregiver_id !== except && samePhone(r.caregiver.phone, phone));
 
     /** Runs a write in the person lock; a Refusal becomes its status and code. */
     const write = async <T>(personId: string, reply: { code: (n: number) => { send: (b: unknown) => unknown } }, fn: () => Promise<T>) => {

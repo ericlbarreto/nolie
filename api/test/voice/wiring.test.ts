@@ -126,6 +126,23 @@ suite("o modulo dentro da API do Nolie", () => {
     await app.close();
   });
 
+  it("perfil do cuidador: telefone de outra pessoa da familia (mesmo sem o 9) e 409 phone_in_use e nada muda", async () => {
+    const { app, repository } = await boot();
+    const ana = (await repository.getCaregiver(DEMO_CAREGIVERS.ana))!;
+    await repository.upsertCaregiver({ ...ana, phone: "+5581999990003" });
+    const url = `/api/persons/${PERSON}/caregivers/${DEMO_CAREGIVERS.maria}/profile`;
+    for (const phone of ["+55 81 99999-0003", "+558199990003"]) {
+      const r = await app.inject({ method: "PUT", url, payload: { name: "Maria Souza", phone } });
+      expect(r.statusCode).toBe(409);
+      expect(r.json()).toEqual({ error: "phone_in_use" });
+    }
+    expect(await repository.getCaregiver(DEMO_CAREGIVERS.maria)).toMatchObject({ name: "Maria", phone: "+55 00 00000-0001" });
+    // her own phone, in the other spelling, is fine
+    await app.inject({ method: "PUT", url, payload: { phone: "+5581999990001" } });
+    expect((await app.inject({ method: "PUT", url, payload: { phone: "+558199990001" } })).statusCode).toBe(200);
+    await app.close();
+  });
+
   it("exame com dia e hora tambem vai ao Google Agenda: so 'Exame - <nome>' e o horario, sem o tipo do exame", async () => {
     const created: Array<{ calendarId: string; summary: string; startIso: string; description?: string }> = [];
     const google: GoogleCalendar = {
