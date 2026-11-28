@@ -80,7 +80,7 @@ const base: IncidentView = {
         wait_s: 120,
         status: "sending",
         sent_at: at("14:35:00"),
-        detail: "Chamando há 40 s, ligação com IA",
+        detail: "Chamando há 40 s",
       },
     ],
   },

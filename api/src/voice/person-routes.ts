@@ -17,8 +17,8 @@ import { SPECIALTIES } from "./extract/rules.js";
  * and from what the agent did; nothing here interprets health.
  */
 
-/** Screen categories. "Pedido" (a general request to the family) and "Sono" are not produced yet. */
-export type Category = "Remédio" | "Consulta" | "Saúde" | "Pedido" | "Sono";
+/** Screen categories. */
+export type Category = "Remédio" | "Consulta" | "Saúde";
 
 export const CATEGORY: Record<string, Category> = {
   medication_out: "Remédio", medication_missed: "Remédio",

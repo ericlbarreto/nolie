@@ -22,7 +22,7 @@ const DEMO_MEMBERS: Member[] = [
 const WEEK_MS = 7 * 86_400_000;
 const SHORT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const when = (iso: string) => `${SHORT[new Date(Date.parse(iso) - 3 * 3_600_000).getUTCDay()]} ${new Date(Date.parse(iso) - 3 * 3_600_000).getUTCDate()}, ${spTime(iso)}`;
-const category = (t: ApiTask) => (t.category === "Remédio" ? "Remédio" : "Consulta");
+const category = (t: ApiTask) => (t.category === "Remédio" || t.category === "Consulta" ? t.category : "Saúde");
 
 function Avatar({ name, dark = true, size = 32 }: { name: string; dark?: boolean; size?: number }) {
   return (
