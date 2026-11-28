@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Repository } from "./repository.js";
-import type { Caregiver } from "./types.js";
+import type { Caregiver, Channel, Membership, PolicyStep } from "./types.js";
 
 export const DEMO_PERSON_ID = "person_seu_jose";
 export const DEMO_DEVICE_ID = "wristband-001";
@@ -17,6 +17,12 @@ export interface SeedOptions {
   /** false = do not write the demo address (default true). An existing address is always kept. */
   address?: boolean;
 }
+
+/** The seed's alert order: WhatsApp to Maria, then a call to Pedro. */
+const DEMO_STEPS: PolicyStep[] = [
+  { order: 1, caregiver_id: DEMO_CAREGIVERS.maria, channel: "whatsapp_message", wait_s: 120 },
+  { order: 2, caregiver_id: DEMO_CAREGIVERS.pedro, channel: "phone_call", wait_s: 120 },
+];
 
 /** Not a secret: the demo device token is only a placeholder until real device authentication exists. */
 export const DEMO_DEVICE_TOKEN = "wristband-001-demo-token";
@@ -87,7 +93,7 @@ export async function seedDemoData(
       accepts_ai_calls: false,
     });
   }
-  await dropWhatsappCall(repo);
+  await convertWhatsappCall(repo);
 
   await repo.upsertDevice(
     fillMissing(
@@ -105,10 +111,7 @@ export async function seedDemoData(
     triage_wait_s: 20,
     failure_retry_s: 10,
     samu_guidance_after_s: 120,
-    steps: [
-      { order: 1, caregiver_id: DEMO_CAREGIVERS.maria, channel: "whatsapp_message", wait_s: 120 },
-      { order: 2, caregiver_id: DEMO_CAREGIVERS.pedro, channel: "phone_call", wait_s: 120 },
-    ],
+    steps: DEMO_STEPS,
   }, await repo.getPolicy(DEMO_PERSON_ID)));
 }
 
@@ -124,19 +127,66 @@ async function seedCaregiver(repo: Repository, seed: Caregiver, phone: string | 
 }
 
 /**
- * The WhatsApp call channel no longer exists: remove it from the demo person's memberships and policy steps.
- * Deliberately goes against "what is stored wins" (fillMissing): old databases hold it from earlier seeds.
+ * The WhatsApp call channel no longer exists: convert it, for every person in the database, in memberships and
+ * policy steps. Deliberately goes against "what is stored wins" (fillMissing): old databases hold it from earlier
+ * seeds, and a membership that still has it makes every later family edit drop the step (409 last_step).
+ * - Membership: `whatsapp_call` becomes `phone_call` when the member accepts AI calls; otherwise it is removed
+ *   (a WhatsApp message they already had stays). No consent is invented.
+ * - Step: becomes `phone_call` when the member accepts AI calls, else `whatsapp_message` when the member has that
+ *   channel, else it goes. A converted step equal to one already in the order is not repeated.
+ * - The order is never stored empty. If every step would go: the demo person gets the seed steps that its current
+ *   members allow; any other person (or the demo one when none of those is allowed) keeps the old steps untouched
+ *   and a warning is logged, since a real family's order cannot be invented and an empty one would call nobody.
  */
-async function dropWhatsappCall(repo: Repository): Promise<void> {
-  for (const membership of await repo.listMemberships(DEMO_PERSON_ID)) {
-    if (!membership.channels.includes(LEGACY_CHANNEL)) continue;
-    await repo.upsertMembership({ ...membership, channels: membership.channels.filter((c) => c !== LEGACY_CHANNEL) });
+async function convertWhatsappCall(repo: Repository): Promise<void> {
+  for (const personId of await repo.listPersonIds()) {
+    const members: Membership[] = [];
+    for (const membership of await repo.listMemberships(personId)) {
+      if (!membership.channels.includes(LEGACY_CHANNEL)) {
+        members.push(membership);
+        continue;
+      }
+      const kept = membership.channels.filter((c) => c !== LEGACY_CHANNEL);
+      const channels: Channel[] = membership.accepts_ai_calls && !kept.includes("phone_call") ? [...kept, "phone_call"] : kept;
+      const converted = { ...membership, channels };
+      await repo.upsertMembership(converted);
+      members.push(converted);
+    }
+
+    const policy = await repo.getPolicy(personId);
+    if (!policy?.steps.some((step) => step.channel === LEGACY_CHANNEL)) continue;
+    const steps: PolicyStep[] = [];
+    for (const step of policy.steps) {
+      const channel = step.channel === LEGACY_CHANNEL ? replacementChannel(members.find((m) => m.caregiver_id === step.caregiver_id)) : step.channel;
+      if (!channel) continue;
+      if (step.channel === LEGACY_CHANNEL && steps.some((s) => s.caregiver_id === step.caregiver_id && s.channel === channel)) continue;
+      steps.push({ ...step, channel });
+    }
+    if (steps.length === 0 && personId === DEMO_PERSON_ID) {
+      steps.push(...DEMO_STEPS.filter((step) => {
+        const m = members.find((x) => x.caregiver_id === step.caregiver_id);
+        return !!m && channelAllowed(m, step.channel);
+      }));
+    }
+    if (steps.length === 0) {
+      console.warn(`seed: the alert order of ${personId} has only whatsapp_call steps that cannot be converted; kept as is, fix it in the app`);
+      continue;
+    }
+    await repo.upsertPolicy({ ...policy, steps: steps.map((step, index) => ({ ...step, order: index + 1 })) });
   }
-  const policy = await repo.getPolicy(DEMO_PERSON_ID);
-  if (policy?.steps.some((step) => step.channel === LEGACY_CHANNEL)) {
-    const steps = policy.steps.filter((step) => step.channel !== LEGACY_CHANNEL).map((step, index) => ({ ...step, order: index + 1 }));
-    await repo.upsertPolicy({ ...policy, steps });
-  }
+}
+
+/** Same rule as `channelAllowed` (routes/policy.ts), kept here so the db layer does not import the routes. */
+function channelAllowed(member: Membership, channel: Channel): boolean {
+  return member.channels.includes(channel) && (channel !== "phone_call" || member.accepts_ai_calls);
+}
+
+/** The channel a legacy `whatsapp_call` step becomes for this member, or undefined when none is allowed. */
+function replacementChannel(member: Membership | undefined): Channel | undefined {
+  if (!member) return undefined;
+  if (channelAllowed(member, "phone_call")) return "phone_call";
+  if (channelAllowed(member, "whatsapp_message")) return "whatsapp_message";
+  return undefined;
 }
 
 const LEGACY_CHANNEL = "whatsapp_call" as const;

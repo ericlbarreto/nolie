@@ -114,6 +114,68 @@ describe("seedDemoData on a database that already has data", () => {
     expect(after.channels).toEqual(["phone_call"]);
     expect((await repo.getPolicy(DEMO_PERSON_ID))!.steps.map((s) => s.channel)).not.toContain("whatsapp_call");
   });
+
+  it("a legacy order with only a whatsapp_call step is converted, never left empty", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoData(repo);
+    const pedro = (await repo.listMemberships(DEMO_PERSON_ID)).find((m) => m.caregiver_id === DEMO_CAREGIVERS.pedro)!;
+    await repo.upsertMembership({ ...pedro, channels: ["whatsapp_call"] as never, accepts_ai_calls: true });
+    const policy = (await repo.getPolicy(DEMO_PERSON_ID))!;
+    await repo.upsertPolicy({ ...policy, steps: [{ order: 1, caregiver_id: DEMO_CAREGIVERS.pedro, channel: "whatsapp_call" as never, wait_s: 90 }] });
+    await seedDemoData(repo);
+    const after = (await repo.listMemberships(DEMO_PERSON_ID)).find((m) => m.caregiver_id === DEMO_CAREGIVERS.pedro)!;
+    expect(after.channels).toEqual(["phone_call"]);
+    expect((await repo.getPolicy(DEMO_PERSON_ID))!.steps).toEqual([{ order: 1, caregiver_id: DEMO_CAREGIVERS.pedro, channel: "phone_call", wait_s: 90 }]);
+  });
+
+  it("a demo order whose every step would go falls back to the seed steps", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoData(repo);
+    const ana = (await repo.listMemberships(DEMO_PERSON_ID)).find((m) => m.caregiver_id === DEMO_CAREGIVERS.ana)!;
+    await repo.upsertMembership({ ...ana, channels: ["whatsapp_call"] as never, accepts_ai_calls: false });
+    const policy = (await repo.getPolicy(DEMO_PERSON_ID))!;
+    await repo.upsertPolicy({ ...policy, steps: [{ order: 1, caregiver_id: DEMO_CAREGIVERS.ana, channel: "whatsapp_call" as never, wait_s: 90 }] });
+    await seedDemoData(repo);
+    expect((await repo.getPolicy(DEMO_PERSON_ID))!.steps).toEqual([
+      { order: 1, caregiver_id: DEMO_CAREGIVERS.maria, channel: "whatsapp_message", wait_s: 120 },
+      { order: 2, caregiver_id: DEMO_CAREGIVERS.pedro, channel: "phone_call", wait_s: 120 },
+    ]);
+  });
+});
+
+describe("seedDemoData converts whatsapp_call for every person", () => {
+  async function withOtherPerson(channels: string[], acceptsAiCalls: boolean) {
+    const repo = new InMemoryRepository();
+    await repo.upsertPerson({ person_id: "p_other", display_name: "Dona Lia" });
+    await repo.upsertCaregiver({ caregiver_id: "cg_x", name: "Rui", phone: "+5581999990009" });
+    await repo.upsertMembership({
+      person_id: "p_other", caregiver_id: "cg_x", label: "filho", kind: "family", role: "owner",
+      channels: channels as never, accepts_ai_calls: acceptsAiCalls,
+    });
+    await repo.upsertPolicy({
+      person_id: "p_other", triage_wait_s: 20, failure_retry_s: 10, samu_guidance_after_s: 120,
+      steps: [{ order: 1, caregiver_id: "cg_x", channel: "whatsapp_call" as never, wait_s: 60 }],
+    });
+    await seedDemoData(repo);
+    return repo;
+  }
+
+  it("turns a non-demo person's whatsapp_call into a message when that is all they consented to", async () => {
+    const repo = await withOtherPerson(["whatsapp_message", "whatsapp_call"], false);
+    expect((await repo.listMemberships("p_other"))[0]!.channels).toEqual(["whatsapp_message"]);
+    expect((await repo.getPolicy("p_other"))!.steps).toEqual([{ order: 1, caregiver_id: "cg_x", channel: "whatsapp_message", wait_s: 60 }]);
+  });
+
+  it("turns a non-demo person's whatsapp_call into a phone call when AI calls are accepted", async () => {
+    const repo = await withOtherPerson(["whatsapp_call"], true);
+    expect((await repo.listMemberships("p_other"))[0]!.channels).toEqual(["phone_call"]);
+    expect((await repo.getPolicy("p_other"))!.steps).toEqual([{ order: 1, caregiver_id: "cg_x", channel: "phone_call", wait_s: 60 }]);
+  });
+
+  it("keeps a non-demo order untouched instead of emptying it", async () => {
+    const repo = await withOtherPerson(["whatsapp_call"], false);
+    expect((await repo.getPolicy("p_other"))!.steps).toEqual([{ order: 1, caregiver_id: "cg_x", channel: "whatsapp_call", wait_s: 60 }]);
+  });
 });
 
 describe("seedDemoData address option", () => {

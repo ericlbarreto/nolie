@@ -47,6 +47,8 @@ export class DuplicateKeyError extends Error {
 export interface Repository {
   upsertPerson(person: Person): Promise<void>;
   getPerson(personId: string): Promise<Person | undefined>;
+  /** Every person id known to the database: people, plus anyone a membership or a policy points to. Sorted. */
+  listPersonIds(): Promise<string[]>;
 
   upsertCaregiver(caregiver: Caregiver): Promise<void>;
   getCaregiver(caregiverId: string): Promise<Caregiver | undefined>;

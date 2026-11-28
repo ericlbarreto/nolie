@@ -52,6 +52,15 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
       expect((await repo.getPerson("p1"))?.display_name).toBe("Depois");
     });
 
+    it("lists every person id, including ones only a membership or a policy points to", async () => {
+      await repo.upsertPerson({ person_id: "p2", display_name: "B" });
+      await repo.upsertPerson({ person_id: "p1", display_name: "A" });
+      await repo.upsertMembership({ person_id: "p3", caregiver_id: "cg1", label: "x", kind: "family", role: "owner", channels: [], accepts_ai_calls: false });
+      await repo.upsertPolicy({ person_id: "p4", triage_wait_s: 20, failure_retry_s: 10, samu_guidance_after_s: 120, steps: [] });
+      await repo.upsertMembership({ person_id: "p1", caregiver_id: "cg2", label: "y", kind: "family", role: "owner", channels: [], accepts_ai_calls: false });
+      expect(await repo.listPersonIds()).toEqual(["p1", "p2", "p3", "p4"]);
+    });
+
     it("lists the memberships of one person", async () => {
       const base: Membership = {
         person_id: "p1",

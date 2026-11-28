@@ -38,6 +38,11 @@ export class InMemoryRepository implements Repository {
     return copyOrUndefined(this.people.get(personId));
   }
 
+  async listPersonIds(): Promise<string[]> {
+    const ids = new Set([...this.people.keys(), ...[...this.memberships.values()].map((m) => m.person_id), ...this.policies.keys()]);
+    return [...ids].sort();
+  }
+
   async upsertCaregiver(caregiver: Caregiver): Promise<void> {
     this.caregivers.set(caregiver.caregiver_id, copy(caregiver));
   }

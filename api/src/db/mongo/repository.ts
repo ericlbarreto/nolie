@@ -56,6 +56,15 @@ export class MongoRepository implements Repository {
     return fromDoc<Person>(await PersonModel.findById(personId).lean(), "person_id");
   }
 
+  async listPersonIds(): Promise<string[]> {
+    const [people, members, policies] = await Promise.all([
+      PersonModel.distinct("_id"),
+      MembershipModel.distinct("person_id"),
+      PolicyModel.distinct("_id"),
+    ]);
+    return [...new Set([...people, ...members, ...policies].map(String))].sort();
+  }
+
   async upsertCaregiver(caregiver: Caregiver): Promise<void> {
     await CaregiverModel.replaceOne({ _id: caregiver.caregiver_id }, toDoc(withoutField(caregiver, "caregiver_id"), caregiver.caregiver_id), { upsert: true });
   }
