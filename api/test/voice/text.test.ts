@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { medMatches, norm, purposeMatches, purposeTerms } from "../../src/voice/text.js";
+import { autoAlias, medMatches, norm, purposeMatches, purposeTerms } from "../../src/voice/text.js";
 
 const losartana = { alias: "o da pressão", purpose: "pressão" };
 const metformina = { alias: "o da diabetes", purpose: "diabetes" };
 const sinvastatina = { alias: "o de colesterol", purpose: "colesterol" };
+
+describe("autoAlias", () => {
+  it("takes the first term of the purpose, without the comma", () => {
+    expect(autoAlias("pressão, coração", "Losartana")).toBe("o de pressão");
+    expect(autoAlias("pressão,coração", "Losartana")).toBe("o de pressão");
+    expect(autoAlias(" , ", "Losartana")).toBe("Losartana");
+    expect(autoAlias(null, "Losartana")).toBe("Losartana");
+  });
+});
 
 describe("purposeTerms", () => {
   it("splits on commas and adds the synonyms", () => {

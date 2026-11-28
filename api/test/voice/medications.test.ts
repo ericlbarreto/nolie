@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { DEMO_PERSON_ID } from "../../src/db/seed.js";
 import { suite } from "./harness.js";
 import { boot, useApiMongo } from "./boot.js";
@@ -55,6 +55,20 @@ suite("medicines of a person", () => {
     expect(r.statusCode).toBe(409);
     expect(r.json()).toEqual({ error: "medication_exists" });
     expect((await post({ name: "" })).statusCode).toBe(400);
+    await app.close();
+  });
+
+  it("an empty edit returns the medicine unchanged and writes nothing", async () => {
+    const { app, get, put, voice } = await meds();
+    const [first] = (await get(url)).items;
+    // MongoDB before 5.0 (and some Atlas tiers) refuse an empty $set, so the store must not send one.
+    const collection = (voice.store as unknown as { c: { medications: { updateOne: (...a: unknown[]) => unknown } } }).c.medications;
+    const spy = vi.spyOn(collection, "updateOne");
+    const r = await put(first.id, {});
+    expect(r.statusCode).toBe(200);
+    expect(r.json().item).toEqual(first);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
     await app.close();
   });
 

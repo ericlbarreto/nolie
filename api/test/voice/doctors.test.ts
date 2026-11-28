@@ -39,6 +39,15 @@ suite("doctors of a person", () => {
     await app.close();
   });
 
+  it("an empty edit returns the doctor unchanged", async () => {
+    const { app, post, put } = await docs();
+    const { item } = (await post({ name: "Dra. Ana", specialty: "cardiologista", phone: "81999990009" })).json();
+    const r = await put(item.id, {});
+    expect(r.statusCode).toBe(200);
+    expect(r.json().item).toEqual(item);
+    await app.close();
+  });
+
   it("specialty must be one of the known ones", async () => {
     const { app, post } = await docs();
     expect((await post({ name: "Dr. X", specialty: "astrologo", phone: "81999990009" })).statusCode).toBe(400);

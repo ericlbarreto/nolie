@@ -182,7 +182,8 @@ export class EscalationConductor {
     const caregiver = await repo.getCaregiver(step.caregiver_id);
     const membership = (await repo.listMemberships(incident.person_id)).find((m) => m.caregiver_id === step.caregiver_id);
     if (!person || !caregiver || !membership) {
-      await this.finishStep(incident.id, step.order, { status: "failed", detail: "Cuidador não cadastrado" }, now);
+      // Skipped, not failed: a failure waits the retry delay, but there is nobody to retry; the next step goes on time.
+      await this.finishStep(incident.id, step.order, { status: "skipped", detail: "Cuidador não cadastrado" }, now);
       return;
     }
 

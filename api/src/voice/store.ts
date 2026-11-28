@@ -216,9 +216,12 @@ export class Store {
   async updateMed(elderId: string, id: string, patch: Partial<Pick<MedRow, "name" | "dose" | "purpose" | "stock_status">>): Promise<MedRow | null> {
     const cur = row<MedRow>(await this.c.medications.findOne({ _id: id as never, elder_id: elderId }));
     if (!cur) return null;
-    const next: MedRow = { ...cur, ...patch };
-    const set: Partial<MedRow> = { ...patch };
-    if ("name" in patch || "purpose" in patch) set.alias = next.alias = autoAlias(next.purpose, next.name);
+    const changes = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as typeof patch;
+    // Nothing to change: no write (MongoDB before 5.0 refuses an empty $set).
+    if (!Object.keys(changes).length) return cur;
+    const next: MedRow = { ...cur, ...changes };
+    const set: Partial<MedRow> = { ...changes };
+    if ("name" in changes || "purpose" in changes) set.alias = next.alias = autoAlias(next.purpose, next.name);
     await this.c.medications.updateOne({ _id: id as never }, { $set: set });
     return next;
   }
