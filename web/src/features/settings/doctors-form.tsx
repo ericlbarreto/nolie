@@ -1,11 +1,11 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiCodeError, apiDeleteCoded, apiGet, apiPostCoded, apiPutCoded, API_URL } from "../../lib/api";
-import { doctorError, doctorsKey, doctorsPath, invalidateDoctors, specialtyLabel, SPECIALTIES, toDoctorBody, validateDoctor, NAME_MAX, type Doctor, type DoctorForm } from "./doctors";
+import { doctorError, doctorsKey, doctorsPath, invalidateDoctors, LEGACY_SPECIALTY, specialtyChoice, specialtyLabel, SPECIALTIES, toDoctorBody, validateDoctor, NAME_MAX, type Doctor, type DoctorForm } from "./doctors";
 import { formatPhone } from "./phone";
 import { Field, input, Note, primaryButton, secondaryButton, type NoteValue } from "./ui";
 
-/** The "Médicos" tab: the medicines and what each one is for, so "o médico da pressão" is understood. */
+/** The "Médicos" tab: the person's doctors, each with a specialty from the API's list and a WhatsApp phone. */
 
 const codeOf = (e: unknown) => (e instanceof ApiCodeError ? e.code : undefined);
 
@@ -37,7 +37,8 @@ export function DoctorsTab() {
   );
 }
 
-function DoctorFields({ uid, form, set, setPhone }: { uid: string; form: DoctorForm; set: (k: keyof DoctorForm) => (e: { target: { value: string } }) => void; setPhone: (v: string) => void }) {
+/** `legacy`: a specialty saved before the list existed, kept as its own option (see `specialtyChoice`). */
+function DoctorFields({ uid, form, set, setPhone, legacy = null }: { uid: string; form: DoctorForm; set: (k: keyof DoctorForm) => (e: { target: { value: string } }) => void; setPhone: (v: string) => void; legacy?: string | null }) {
   return (
     <>
       <Field id={`${uid}-name`} label="Nome"><input id={`${uid}-name`} className={input} value={form.name} onChange={set("name")} maxLength={NAME_MAX + 20} autoComplete="off" placeholder="Ex.: Dra. Ana Lima" /></Field>
@@ -45,6 +46,7 @@ function DoctorFields({ uid, form, set, setPhone }: { uid: string; form: DoctorF
         <Field id={`${uid}-specialty`} label="Especialidade">
           <select id={`${uid}-specialty`} className={input} value={form.specialty} onChange={set("specialty")}>
             <option value="">Sem especialidade</option>
+            {legacy && <option value={LEGACY_SPECIALTY}>{legacy} (antiga)</option>}
             {SPECIALTIES.map((sp) => <option key={sp} value={sp}>{specialtyLabel(sp)}</option>)}
           </select>
         </Field>
@@ -107,7 +109,8 @@ function DoctorCard({ doctor: m, onRemoved }: { doctor: Doctor; onRemoved: (text
 function EditDoctor({ doctor: m, onClose }: { doctor: Doctor; onClose: () => void }) {
   const qc = useQueryClient();
   const uid = useId();
-  const initial: DoctorForm = { name: m.name, specialty: m.specialty ?? "", phone: formatPhone(m.phone) || m.phone };
+  const choice = specialtyChoice(m.specialty);
+  const initial: DoctorForm = { name: m.name, specialty: choice.value, phone: formatPhone(m.phone) || m.phone };
   const [form, setForm] = useState(initial);
   const [note, setNote] = useState<NoteValue>(null);
   const [saving, setSaving] = useState(false);
@@ -134,7 +137,7 @@ function EditDoctor({ doctor: m, onClose }: { doctor: Doctor; onClose: () => voi
 
   return (
     <form onSubmit={save} className="flex flex-col gap-4" noValidate>
-      <DoctorFields uid={uid} form={form} set={set} setPhone={(v) => { setNote(null); setForm((f) => ({ ...f, phone: formatPhone(v) })); }} />
+      <DoctorFields uid={uid} form={form} set={set} legacy={choice.legacy} setPhone={(v) => { setNote(null); setForm((f) => ({ ...f, phone: formatPhone(v) })); }} />
       <Note note={note} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={!dirty || saving} className={primaryButton}>{saving ? "Salvando…" : "Salvar"}</button>

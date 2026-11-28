@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError, API_URL, CAREGIVER_ID } from "../lib/api";
 import { GoogleCard } from "../features/google/google-card";
@@ -20,8 +20,10 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
 ];
 
 /**
- * `/config/:userId`: the caregiver's settings. Tab Perfil (edit the profile), tab Família (the people, their channels and the
- * order of alerts), tab Endereço (`casa`, the home address) and tab Apps (the Google Agenda card). `?tab=<id>` opens a tab.
+ * `/config/:userId`: the caregiver's settings. Tabs: Perfil (edit the profile), Família (the people, their channels and the
+ * order of alerts), Remédios (the medicines and what each is for), Médicos (the doctors), Endereço (`casa`, the home
+ * address) and Apps (the Google Agenda card). `?tab=<id>` opens a tab. On a phone the tabs are one row that scrolls
+ * sideways; the chosen one is always scrolled into view.
  */
 export default function Config() {
   const { userId } = useParams();
@@ -40,6 +42,11 @@ function ConfigFor({ userId }: { userId: string }) {
     return asked ? asked.id : "perfil";
   });
   const profile = useProfile(userId);
+
+  // On a phone the row of tabs scrolls sideways: keep the chosen tab whole on screen (also when `?tab=` opens one at the end).
+  useEffect(() => {
+    document.getElementById(`config-tab-${tab}`)?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [tab]);
 
   const choose = (t: Tab) => { setTab(t); const next = new URLSearchParams(params); next.set("tab", t); next.delete("google"); next.delete("code"); next.delete("elder"); setParams(next, { replace: true }); };
 
