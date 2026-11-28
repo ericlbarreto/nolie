@@ -316,7 +316,7 @@ function RecadoCard({ e, onClaim }: { e: RecadoEntry; onClaim?: (taskId: string)
         <span className="flex flex-wrap items-center gap-2">
           <DiaryChip category={e.category} />
           {e.urgent && <span className="rounded-full bg-urgent-soft px-2.5 py-[3px] text-[13px] leading-4 font-medium text-urgent">Urgente</span>}
-          <span className="ml-auto text-sm leading-5 font-semibold whitespace-nowrap text-primary-strong group-hover:underline">Ver detalhes →</span>
+          <span className="ml-auto text-[12px] leading-4 font-medium whitespace-nowrap text-ink-muted transition-colors group-hover:text-primary-strong">Ver detalhes →</span>
         </span>
         <span className="text-[20px] leading-7 font-medium text-ink">“{e.quote.replace(/^"|"$/g, "")}”</span>
         <span className="text-sm leading-5 text-ink-muted">✦ {e.action}</span>
@@ -388,21 +388,19 @@ function QuedaCard({ e, ago, onAck, onFalseAlarm, busy }: { e: QuedaEntry; ago: 
     );
   return (
     <article className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#F2B8B2] bg-white">
-      <div className="flex flex-col gap-2.5 px-5 py-[18px]">
-        <span className="flex flex-wrap gap-2">
+      <Link to={`/alerta/${e.id}`} className="group flex flex-col gap-2.5 px-5 py-[18px] transition-colors hover:bg-[#FCFBFD]">
+        <span className="flex flex-wrap items-center gap-2">
           <DiaryChip category="Queda" />
           {e.resolution && (
             <span className={`rounded-full px-2.5 py-[3px] text-[13px] leading-4 font-medium ${e.resolution === "false_alarm" ? "bg-paper text-ink-muted" : "bg-resolved-soft text-resolved"}`}>{RESOLUTION_TEXT[e.resolution]}</span>
           )}
+          <span className="ml-auto text-[12px] leading-4 font-medium whitespace-nowrap text-ink-muted transition-colors group-hover:text-primary-strong">Ver detalhes →</span>
         </span>
         <h3 className="text-[20px] leading-7 font-medium text-ink">{e.title} às {e.time}</h3>
         {e.note && <p className="text-sm leading-5 text-ink-muted">“{e.note}”</p>}
-      </div>
-      <div className="flex items-center justify-between gap-3 border-t border-[#F6E3E0] bg-paper px-5 py-3">
+      </Link>
+      <div className="flex items-center gap-3 border-t border-[#F6E3E0] bg-paper px-5 py-3">
         <span className="text-sm leading-5 text-ink">{e.resolvedBy ? `${e.resolvedBy} encerrou o alerta` : "Alerta encerrado"}</span>
-        <Link to={`/alerta/${e.id}`} className="text-sm leading-5 font-semibold text-primary-strong hover:underline">
-          Ver alerta completo →
-        </Link>
       </div>
     </article>
   );
