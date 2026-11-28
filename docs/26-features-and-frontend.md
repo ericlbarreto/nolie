@@ -51,7 +51,7 @@ Five screens in one responsive web app. Fewer screens, better made. The final de
 | 4 | Family agent: tasks, messages, insights and conversation | `/agente` | Computer only for now |
 | 5 | Alert detail | `/alerta/:id` | Computer and phone |
 
-Left out: "Preparar a demo"; a separate conversation screen (the conversation with the agent is a modal inside the Agente screen); and settings (Seu José's contacts and address come ready in the demo data). The dashboard shows only an agent summary card and an insights card, with a shortcut to the Agente screen.
+Left out: "Preparar a demo"; a separate conversation screen (the conversation with the agent is a modal inside the Agente screen). Settings (family, medicines, doctors, address) came later: see "6. Settings". The dashboard shows only an agent summary card and an insights card, with a shortcut to the Agente screen.
 
 **[Open]** The phone layout of the dashboard has a bottom tab "Agente", but the Agente screen has no phone design yet. Until it does, that tab opens the desktop layout.
 
