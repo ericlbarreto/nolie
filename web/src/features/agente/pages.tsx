@@ -12,6 +12,9 @@ import { DarkButton, DrawnCheck, Initial } from "./ui";
 import { CategoryChip } from "./category";
 import { SeeMore } from "./see-more";
 import { canMap, PharmacyMap } from "./pharmacy-map";
+import { pharmacyPanel } from "./pharmacy-panel";
+import { PharmacyHint, useHomeAddress } from "./pharmacy-search";
+import { liveEnabled } from "./live";
 import { Sparkle } from "../../components/brand";
 
 /**
@@ -192,7 +195,9 @@ export function TaskDetailPage() {
   const { state } = useAgente();
   const back = { to: "/painel", label: "Painel" };
   const task = state.tasks.find((t) => t.id === taskId);
+  const home = useHomeAddress();
   if (!task) return <NotFound what="essa tarefa" back={back} />;
+  const panel = pharmacyPanel({ isMedicine: task.category === "Remédio", live: liveEnabled, pharmacyCount: task.pharmacies?.length ?? 0, hasAddress: home.has });
   const recado = state.recados.find((r) => r.taskId === task.id);
 
   const steps: { when: string; text: string; tone: "ink" | "primary" | "resolved" }[] = [{ when: task.requestedAt, text: "O Seu José pediu e o agente criou a tarefa.", tone: "ink" }];
@@ -211,6 +216,8 @@ export function TaskDetailPage() {
             {task.category === "Remédio" && (
               <Link to="/config?tab=remedios" className="w-fit rounded-sm text-[14px] leading-5 font-medium text-primary-strong underline-offset-4 hover:underline">Remédios cadastrados →</Link>
             )}
+
+            {(panel === "no-address" || panel === "search") && <PharmacyHint panel={panel} taskId={task.id} name={home.name} />}
 
             {task.pharmacies?.length ? (
               <>

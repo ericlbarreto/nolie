@@ -330,6 +330,11 @@ export class Store {
   async finishAction(id: string, status: "done" | "failed", v: { result?: unknown; error?: string }) {
     await this.c.actions.updateOne({ _id: id as never }, { $set: { status, result: v.result ?? null, error: v.error ?? null } });
   }
+  /** Merges fields into the stored result of an action (e.g. a later pharmacy search). */
+  async mergeActionResult(id: string, patch: Record<string, unknown>) {
+    const $set = Object.fromEntries(Object.entries(patch).map(([k, v]) => [`result.${k}`, v]));
+    await this.c.actions.updateOne({ _id: id as never }, { $set });
+  }
   async bumpAttempts(id: string) { await this.c.actions.updateOne({ _id: id as never }, { $inc: { attempts: 1 } }); }
 
   /** Acoes vencidas e prontas: evento nao rejeitado e nenhuma outra acao do evento em execucao. */

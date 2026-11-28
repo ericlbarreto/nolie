@@ -368,6 +368,24 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       });
     }
 
+    /** Searches the pharmacies near the CURRENT home again for a medicine task (the address may have been set after the task was made). */
+    app.post<{ Params: { personId: string; taskId: string } }>("/api/persons/:personId/tasks/:taskId/pharmacies", async (req, reply) => {
+      const { personId, taskId } = req.params;
+      const elder = await store.getElder(personId);
+      if (!elder) return reply.code(404).send({ error: "person_not_found" });
+      const t = await store.getTodo(taskId);
+      if (!t || t.elder_id !== personId || t.kind !== "buy_medication" || !t.source_event_id) return reply.code(404).send({ error: "task_not_found" });
+      if (!elder.address?.trim()) return reply.code(409).send({ error: "no_address" });
+      const quote = await store.doneActionOfKind(t.source_event_id, "price_quote");
+      if (!quote) return reply.code(404).send({ error: "task_not_found" });
+      let found;
+      try { found = await deps.pharmacies.nearby({ address: elder.address, city: elder.city ?? "" }); }
+      catch { return reply.code(502).send({ error: "pharmacy_search_failed" }); }
+      await store.mergeActionResult(quote.id, { pharmacies: found.pharmacies, pharmacies_source: found.source, pharmacies_home: found.home ?? null });
+      changed(deps, personId);
+      return { ok: true, task: (await taskItems(personId, taskId))[0] };
+    });
+
     /** `?status=open|done|all`, `?sort=importance` (nobody has it first, then asked in the group, then someone is on it) and `?limit=3` for the home. */
     app.get<{ Params: { personId: string }; Querystring: { status?: string; sort?: string; limit?: string } }>("/api/persons/:personId/tasks", async (req, reply) => {
       if (!(await known(req.params.personId))) return reply.code(404).send({ error: "person_not_found" });

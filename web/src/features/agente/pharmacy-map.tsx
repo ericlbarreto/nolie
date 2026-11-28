@@ -20,11 +20,12 @@ function worldPx(lat: number, lon: number, z: number) {
 
 /** The closest zoom that fits every point in the box, with some room for the labels. */
 export function fitZoom(points: Array<{ lat: number; lon: number }>, width: number, height: number): number {
+  const padX = Math.min(PAD_X, width * 0.25); // a phone is too narrow for the full side room
   for (let z = 18; z >= 3; z--) {
     const px = points.map((p) => worldPx(p.lat, p.lon, z));
     const w = Math.max(...px.map((p) => p.x)) - Math.min(...px.map((p) => p.x));
     const h = Math.max(...px.map((p) => p.y)) - Math.min(...px.map((p) => p.y));
-    if (w <= width - 2 * PAD_X && h <= height - 2 * PAD_Y) return z;
+    if (w <= width - 2 * padX && h <= height - 2 * PAD_Y) return z;
   }
   return 3;
 }
@@ -83,7 +84,7 @@ export function PharmacyMap({ home, pharmacies, height = 280 }: { home: { lat: n
         const first = i === 0;
         return (
           <span key={`${p.name}-${i}`} className="absolute flex -translate-x-1/2 -translate-y-full flex-col items-center" style={pos}>
-            <span className={`rounded-full px-2.5 py-1 text-[12px] leading-4 font-semibold whitespace-nowrap shadow-[0_2px_6px_rgba(29,23,41,0.2)] ${first ? "bg-ink text-white" : "border border-rule bg-white text-ink"}`}>{p.name}</span>
+            <span className={`max-w-[150px] truncate rounded-full px-2.5 py-1 text-[12px] leading-4 font-semibold whitespace-nowrap shadow-[0_2px_6px_rgba(29,23,41,0.2)] ${first ? "bg-ink text-white" : "border border-rule bg-white text-ink"}`}>{p.name}</span>
             <span className={`mt-0.5 size-2 rounded-full ring-2 ring-white ${first ? "bg-ink" : "bg-ink-muted"}`} />
           </span>
         );

@@ -469,3 +469,30 @@ suite("Tentar de novo num passo que falhou", () => {
     expect((await app.inject({ method: "POST", url: `/api/persons/${PERSON}/messages/evt_nao_existe/steps/x/retry` })).statusCode).toBe(404);
   });
 });
+
+suite("Buscar farmacias de uma tarefa depois do endereco", () => {
+  it("refaz a busca com o endereco atual; 409 sem endereco; 404 para tarefa desconhecida", async () => {
+    const { app, say, get, adv, voice } = await boot();
+    await say("A Losartana tá acabando.");
+    adv(11); await runDueActions(voice.deps);
+    const id = (await get(`/api/persons/${PERSON}/tasks`)).items[0].id;
+    const url = `/api/persons/${PERSON}/tasks/${id}/pharmacies`;
+    const calls: Array<{ address: string; city: string }> = [];
+    voice.deps.pharmacies = { async nearby(q) { calls.push(q); return { source: "osm", home: { lat: 1, lon: 2 }, pharmacies: [{ name: "Farmácia Nova", address: "Rua B, 2", distance_m: 120, lat: 1.001, lon: 2.001 }] }; } };
+    expect((await app.inject({ method: "POST", url: `/api/persons/${PERSON}/tasks/tarefa_x/pharmacies` })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/api/persons/nao_existe/tasks/${id}/pharmacies` })).statusCode).toBe(404);
+    await voice.deps.store.updateElder(PERSON, { address: "", city: "" });
+    const none = await app.inject({ method: "POST", url });
+    expect(none.statusCode).toBe(409);
+    expect(none.json()).toEqual({ error: "no_address" });
+    expect(calls).toHaveLength(0);
+    await app.inject({ method: "PUT", url: `/api/persons/${PERSON}/home`, payload: { address: "Rua Exemplo, 100", city: "Recife" } });
+    const ok = await app.inject({ method: "POST", url });
+    expect(ok.statusCode).toBe(200);
+    expect(calls).toEqual([{ address: "Rua Exemplo, 100", city: "Recife" }]);
+    const t = (await get(`/api/persons/${PERSON}/tasks`)).items[0];
+    expect(t.pharmacies).toMatchObject([{ name: "Farmácia Nova", distance: "120 m", lat: 1.001 }]);
+    expect(t.home).toEqual({ lat: 1, lon: 2 });
+    await app.close();
+  });
+});
