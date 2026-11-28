@@ -75,3 +75,9 @@ export function normalizeTranscript(text: string): string {
     return `${/^[A-ZÀ-Ý]/.test(m) ? base[0]!.toUpperCase() + base.slice(1) : base}-feira${/feiras$/i.test(m) ? "s" : ""}`;
   });
 }
+
+/** The phrase that finds a medicine in speech: "o de pressão" from its purpose, or its name when it has none. */
+export function autoAlias(purpose: string | null | undefined, name: string): string {
+  const first = purpose?.trim().split(/\s+/)[0];
+  return first ? `o de ${first}` : name;
+}

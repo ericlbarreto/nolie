@@ -11,11 +11,14 @@ export async function seedVoiceDemo(store: Store, personId: string, opts: { addr
   // has medicines is marked too, without inserting anything.
   if (!(await store.getElder(personId))?.meds_seeded) {
     if ((await store.medsOf(personId)).length === 0) {
-      await store.insertMed({ id: `md_pressao_${personId}`, elder_id: personId, alias: "o da pressão", name: "Losartana", dose: "50 mg", stock_status: "ok" });
-      await store.insertMed({ id: `md_diabetes_${personId}`, elder_id: personId, alias: "o da diabetes", name: "Metformina", dose: "850 mg", stock_status: "ok" });
+      await store.insertMed({ id: `md_pressao_${personId}`, elder_id: personId, alias: "o da pressão", name: "Losartana", dose: "50 mg", purpose: "pressão", stock_status: "ok" });
+      await store.insertMed({ id: `md_diabetes_${personId}`, elder_id: personId, alias: "o da diabetes", name: "Metformina", dose: "850 mg", purpose: "diabetes", stock_status: "ok" });
     }
     await store.setMedsSeeded(personId);
   }
+  // Medicines seeded before the purpose existed get it, but never over a purpose the family set or cleared.
+  await store.fillMedPurpose(personId, `md_pressao_${personId}`, "pressão");
+  await store.fillMedPurpose(personId, `md_diabetes_${personId}`, "diabetes");
   const elder = await store.getElder(personId);
   // The person's address comes from the incident seed (the same demo address); only the city is the module's own.
   // A real address (not the demo one) is never touched; it still needs a city to look for pharmacies.

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { autoAlias } from "./text.js";
 import { randomBytes } from "node:crypto";
 import type { Autonomy, Doctor } from "./tools.js";
 import type { Sealed } from "./secrets.js";
@@ -58,7 +59,8 @@ export interface ContactRow {
   /** False when the caregiver did not list WhatsApp as a channel: they are a member, but get no message from this module. Missing = yes. */
   consents_whatsapp?: boolean;
 }
-export interface MedRow { id: string; elder_id: string; alias: string; name: string; dose: string | null; stock_status: string }
+/** `purpose` is what the medicine is for ("pressão"); optional because older databases have none. */
+export interface MedRow { id: string; elder_id: string; alias: string; name: string; dose: string | null; purpose?: string | null; stock_status: string }
 export interface EventRow {
   id: string; utterance_id: string; elder_id: string; type: string; raw_quote: string; confidence: number;
   urgent: boolean; details: Record<string, unknown>; status: string; occurred_at: string; seq: number;
@@ -203,6 +205,19 @@ export class Store {
   async insertContact(r: ContactRow) { await this.c.contacts.insertOne(doc(r as never)); }
   async medsOf(elderId: string) { return rows<MedRow>(await this.c.medications.find({ elder_id: elderId }).sort({ _id: 1 }).toArray()); }
   async insertMed(r: MedRow) { await this.c.medications.insertOne(doc(r as never)); }
+  /** Applies a change; the alias the speech is matched against always follows the name and the purpose. */
+  async updateMed(elderId: string, id: string, patch: Partial<Pick<MedRow, "name" | "dose" | "purpose" | "stock_status">>): Promise<MedRow | null> {
+    const cur = row<MedRow>(await this.c.medications.findOne({ _id: id as never, elder_id: elderId }));
+    if (!cur) return null;
+    const next: MedRow = { ...cur, ...patch };
+    const set: Partial<MedRow> = { ...patch };
+    if ("name" in patch || "purpose" in patch) set.alias = next.alias = autoAlias(next.purpose, next.name);
+    await this.c.medications.updateOne({ _id: id as never }, { $set: set });
+    return next;
+  }
+  /** Fills the purpose only where the field does not exist (old databases); a purpose the family cleared (null) stays. */
+  async fillMedPurpose(elderId: string, id: string, purpose: string): Promise<void> { await this.c.medications.updateOne({ _id: id as never, elder_id: elderId, purpose: { $exists: false } }, { $set: { purpose } }); }
+  async deleteMed(elderId: string, id: string): Promise<boolean> { return (await this.c.medications.deleteOne({ _id: id as never, elder_id: elderId })).deletedCount === 1; }
 
   // ---------- falas e eventos ----------
   async insertUtterance(r: Omit<UtteranceRow, "seq" | "analysis_started_at" | "result" | "error">) {
@@ -455,6 +470,6 @@ export async function seedDemo(s: Store): Promise<void> {
   await s.insertContact({ id: "ct_maria", elder_id: DEMO_ELDER_ID, name: "Maria", phone: "+5500000000001", role: "dependent", is_checker: true, checker_order: 1 });
   await s.insertContact({ id: "ct_pedro", elder_id: DEMO_ELDER_ID, name: "Pedro", phone: "+5500000000002", role: "dependent", is_checker: true, checker_order: 2 });
   await s.insertContact({ id: "ct_ana", elder_id: DEMO_ELDER_ID, name: "Ana", phone: "+5500000000003", role: "companion", is_checker: false, checker_order: 0 });
-  await s.insertMed({ id: "md_pressao", elder_id: DEMO_ELDER_ID, alias: "o da pressão", name: "Losartana", dose: "50 mg", stock_status: "ok" });
-  await s.insertMed({ id: "md_diabetes", elder_id: DEMO_ELDER_ID, alias: "o da diabetes", name: "Metformina", dose: "850 mg", stock_status: "ok" });
+  await s.insertMed({ id: "md_pressao", elder_id: DEMO_ELDER_ID, alias: "o da pressão", name: "Losartana", dose: "50 mg", purpose: "pressão", stock_status: "ok" });
+  await s.insertMed({ id: "md_diabetes", elder_id: DEMO_ELDER_ID, alias: "o da diabetes", name: "Metformina", dose: "850 mg", purpose: "diabetes", stock_status: "ok" });
 }

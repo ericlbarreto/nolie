@@ -363,7 +363,7 @@ suite("seed da voz: remédios", () => {
     await store.updateElder(PERSON, { name: "Seu José" });
     await seedVoiceDemo(store, PERSON);
     expect(await store.medsOf(PERSON)).toHaveLength(2);
-    await mongoose.connection.db!.collection("voice_medications").deleteMany({ elder_id: PERSON });
+    for (const m of await store.medsOf(PERSON)) await store.deleteMed(PERSON, m.id);
     await seedVoiceDemo(store, PERSON);
     expect(await store.medsOf(PERSON)).toEqual([]);
   });

@@ -2,10 +2,11 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { phoneFieldSchema } from "@nolie/shared";
 import { z } from "zod";
 import { bearerAuthorizer } from "../routes/authorize.js";
+import { autoAlias, norm } from "./text.js";
 import { weekdayHour } from "./datetime.js";
 import { confirmationOf, medicationPatch } from "./check.js";
 import { changed, confirmEvent, rejectEvent, retryAction, type Deps } from "./engine.js";
-import type { ActionRow, EventRow, PeopleDirectory, TodoRow } from "./store.js";
+import { newId, type ActionRow, type EventRow, type MedRow, type PeopleDirectory, type TodoRow } from "./store.js";
 import { weeklySummary } from "./summary.js";
 
 /**
@@ -519,6 +520,53 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       if (patch.email !== undefined) await store.saveProfileExtra(caregiverId, { email: patch.email === "" ? null : patch.email });
       changed(deps, personId);
       return { ok: true, profile: await readProfile(personId, caregiverId) };
+    });
+
+    // ---- medicines ----
+    const medView = (m: MedRow) => ({ id: m.id, name: m.name, dose: m.dose, purpose: m.purpose ?? null, stock_status: m.stock_status });
+    const MedCreate = z.object({ name: z.string().trim().min(1).max(60), dose: z.string().trim().max(30).optional(), purpose: z.string().trim().max(80).optional() });
+    const MedPatch = z.object({ name: z.string().trim().min(1).max(60).optional(), dose: z.string().trim().max(30).optional(), purpose: z.string().trim().max(80).optional() }).strict();
+    /** An empty dose or purpose is "none". */
+    const orNull = (v: string | undefined) => (v === undefined || v === "" ? null : v);
+
+    app.get<{ Params: { personId: string } }>("/api/persons/:personId/medications", async (req, reply) => {
+      if (!(await known(req.params.personId))) return reply.code(404).send({ error: "person_not_found" });
+      return { items: (await store.medsOf(req.params.personId)).map(medView) };
+    });
+
+    app.post<{ Params: { personId: string } }>("/api/persons/:personId/medications", async (req, reply) => {
+      const { personId } = req.params;
+      const b = MedCreate.parse(req.body);
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      if ((await store.medsOf(personId)).some((m) => norm(m.name) === norm(b.name))) return reply.code(409).send({ error: "medication_exists" });
+      const purpose = orNull(b.purpose);
+      const row: MedRow = { id: newId("md"), elder_id: personId, alias: autoAlias(purpose, b.name), name: b.name, dose: orNull(b.dose), purpose, stock_status: "ok" };
+      await store.insertMed(row);
+      changed(deps, personId);
+      return { ok: true, item: medView(row) };
+    });
+
+    app.put<{ Params: { personId: string; medId: string } }>("/api/persons/:personId/medications/:medId", async (req, reply) => {
+      const { personId, medId } = req.params;
+      const b = MedPatch.parse(req.body);
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      if (b.name && (await store.medsOf(personId)).some((m) => m.id !== medId && norm(m.name) === norm(b.name!))) return reply.code(409).send({ error: "medication_exists" });
+      const patch: Parameters<typeof store.updateMed>[2] = {};
+      if (b.name !== undefined) patch.name = b.name;
+      if (b.dose !== undefined) patch.dose = orNull(b.dose);
+      if (b.purpose !== undefined) patch.purpose = orNull(b.purpose);
+      const item = await store.updateMed(personId, medId, patch);
+      if (!item) return reply.code(404).send({ error: "medication_not_found" });
+      changed(deps, personId);
+      return { ok: true, item: medView(item) };
+    });
+
+    app.delete<{ Params: { personId: string; medId: string } }>("/api/persons/:personId/medications/:medId", async (req, reply) => {
+      const { personId, medId } = req.params;
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      if (!(await store.deleteMed(personId, medId))) return reply.code(404).send({ error: "medication_not_found" });
+      changed(deps, personId);
+      return { ok: true };
     });
 
     void cfg;
