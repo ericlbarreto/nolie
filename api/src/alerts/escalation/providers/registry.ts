@@ -69,7 +69,7 @@ export function buildProviders(config: Config): Providers {
       phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID,
       apiVersion: config.WHATSAPP_API_VERSION,
     });
-    adapters.whatsapp_message = createWhatsAppMessageAdapter({ client: whatsapp, template: config.WHATSAPP_TEMPLATE_FALL });
+    adapters.whatsapp_message = createWhatsAppMessageAdapter({ client: whatsapp, template: config.WHATSAPP_TEMPLATE_FALL, webPublicUrl: config.WEB_PUBLIC_URL });
     if (config.WHATSAPP_APP_SECRET && config.WHATSAPP_VERIFY_TOKEN) {
       webhooks.whatsapp = { appSecret: config.WHATSAPP_APP_SECRET, verifyToken: config.WHATSAPP_VERIFY_TOKEN, phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID };
     }
