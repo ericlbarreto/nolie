@@ -71,6 +71,15 @@ export function recadoStatus(r: Recado, tasks: Task[]): { text: string; tone: "i
   }
 }
 
+/**
+ * The "Como está" line of a recado's detail page, or `null` when it would only repeat what the steps already say
+ * ("Registrado", "Agenda criada"). It is shown when the recado has a task: then it says who acts on it.
+ */
+export function recadoOwnerState(r: Recado, tasks: Task[]): ReturnType<typeof recadoStatus> | null {
+  if (!r.taskId || !tasks.some((t) => t.id === r.taskId)) return null;
+  return recadoStatus(r, tasks);
+}
+
 export const toneClass = { ink: "text-ink", pending: "text-pending", resolved: "text-resolved" };
 
 export function WeekView() {

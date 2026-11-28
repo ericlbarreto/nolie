@@ -4,7 +4,7 @@ import { mapsUrl, type Task } from "./data";
 import { RecadoRow, TaskRow, recadoPath, taskPath } from "./home-cards";
 import { rankTasks, recadoWeight } from "./priority";
 import { PriceOffers, AskMenu, OwnerLabel } from "./tasks";
-import { Proof, ViewToggle, WeekView, recadoStatus, toneClass, type RecadosView } from "./recados";
+import { Proof, ViewToggle, WeekView, recadoOwnerState, toneClass, type RecadosView } from "./recados";
 import { personById, taskStatus, useAgente } from "./state";
 import { AgentSteps } from "./agent-steps";
 import { CheckCard } from "./check-card";
@@ -302,14 +302,14 @@ export function TaskDetailPage() {
   );
 }
 
-/** One recado in full: the phrase, the state, what the agent did with it, the proof, and its task. */
+/** One recado in full: the phrase, who acts on it (when it has a task), the agent's steps, the prices and its task. */
 export function RecadoDetailPage() {
   const { recadoId } = useParams();
   const { state } = useAgente();
   const back = { to: "/agente/recados", label: "Recados" };
   const recado = state.recados.find((r) => r.id === recadoId);
   if (!recado) return <NotFound what="esse recado" back={back} />;
-  const s = recadoStatus(recado, state.tasks);
+  const s = recadoOwnerState(recado, state.tasks);
   const weight = recadoWeight(recado);
   const task = recado.taskId ? state.tasks.find((t) => t.id === recado.taskId) : undefined;
   // A message that waits for a person puts the confirmation first: it is the one thing to do on this page.
@@ -320,16 +320,10 @@ export function RecadoDetailPage() {
       <div className="grid max-w-[900px] grid-cols-[minmax(0,1fr)] gap-6">
         <CheckCard eventId={recado.id} quote={recado.quote} />
 
-        <section className={card} aria-labelledby="r-estado">
-          <h2 id="r-estado" className={h2}>Como está</h2>
-          <p className={`text-[16px] leading-6 font-medium ${weight >= 2 ? "text-pending" : toneClass[s.tone]}`}>{s.text || "Registrado"}</p>
-        </section>
-
-        {!waiting && (
-          <section className={card} aria-labelledby="r-agente">
-            <h2 id="r-agente" className={h2}>O que o agente fez</h2>
-            <p className="text-[15px] leading-6 text-ink">{recado.action}</p>
-            {hasLinks(recado) && <Proof proof={{ ...recado.proof, prices: undefined }} />}
+        {s && (
+          <section className={card} aria-labelledby="r-estado">
+            <h2 id="r-estado" className={h2}>Como está</h2>
+            <p className={`text-[16px] leading-6 font-medium ${weight >= 2 ? "text-pending" : toneClass[s.tone]}`}>{s.text}</p>
           </section>
         )}
 
