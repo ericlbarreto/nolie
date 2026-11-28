@@ -48,6 +48,8 @@ export interface QuedaEntry {
   title: string;
   /** Still running: the card and the day turn full red. */
   open: boolean;
+  /** Someone said "Estou indo" (the calls stop). */
+  acked: boolean;
   resolution?: IncidentView["resolution"];
   resolvedBy?: string;
   note?: string;
@@ -104,6 +106,7 @@ export function toEntries(messages: ApiMessage[], tasks: ApiTask[], incidents: I
       category: "Queda" as const,
       title: alert.title,
       open: !FINAL.includes(inc.status),
+      acked: inc.status === "acknowledged",
       ...(inc.resolution ? { resolution: inc.resolution } : {}),
       ...(inc.resolved_by ? { resolvedBy: names[inc.resolved_by] ?? undefined } : {}),
       ...(inc.note ? { note: inc.note } : {}),

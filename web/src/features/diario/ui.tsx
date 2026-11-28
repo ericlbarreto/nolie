@@ -394,7 +394,7 @@ export function DayList(p: { entries: DiaryEntry[]; empty: string; ago: (iso: st
               e={e}
               ago={p.ago(e.at)}
               busy={p.busy}
-              onAck={p.onAck ? () => p.onAck!(e.id) : undefined}
+              onAck={p.onAck && !e.acked ? () => p.onAck!(e.id) : undefined}
               onFalseAlarm={p.onFalseAlarm ? () => p.onFalseAlarm!(e.id) : undefined}
             />
           )}
