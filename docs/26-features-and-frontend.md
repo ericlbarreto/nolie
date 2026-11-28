@@ -160,6 +160,10 @@ Goal: show what happened and what the system already did.
 - Actions: "Falso alarme", "Marcar como resolvido" (on a phone, "Resolvido") and, while the fall is open and nobody answered yet, "Estou indo" (`POST /api/incidents/:id/ack`)
 - States: in progress and resolved on a computer; in progress on a phone. False alarm and uncertain AI come later.
 
+### 6. Settings
+
+`/config/:userId` (click the caregiver's name). Tabs: **Perfil**, **Família** (people, "Receber WhatsApp" and "Receber ligação automática", the order of alerts), **Remédios** (name, dose, what it is for), **Médicos** (name, specialty, phone), **Endereço** and **Apps** (Google Agenda). `?tab=` opens one. "Editar família" on Quem cuida opens Família. The settings screens work at 375 px (the tabs are one row that scrolls); the API is in `27-active-listening-api.md`. Categories are only Remédio, Consulta and Saúde.
+
 ### Visual rules for every screen
 
 - White base, dark purple for text and buttons, and a very light lilac ("paper") for card backgrounds. The brand lilac only in the logo, the avatar and the wristband

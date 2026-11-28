@@ -28,6 +28,18 @@ The alert has to reach the right people. The team called the family registration
 - Pair a wristband with a person.
 - Test notification ("send a test alert to this contact").
 
+## Family screen (built)
+
+Settings page `/config/:userId`, tab **Família** (`web/src/features/settings/`). It works at 375 px.
+
+- **People:** add and remove family members (name, relation, phone). The owner cannot be removed.
+- **Channels:** two switches per person, "Receber WhatsApp" and "Receber ligação automática". Switching on the call is the person's consent to automated calls.
+- **Order of alerts:** the steps (who, by which channel), the wait before the next step and the delay before the app tells the family to call SAMU. Saved with one `PUT /api/persons/:personId/escalation-policy`; it applies to the next incident. `phone_call` is refused without consent to automated calls.
+- Removing someone drops their steps and unassigns their open tasks.
+- **Refusals (409):** `cannot_remove_owner`, `last_whatsapp` (someone must still receive WhatsApp), `last_step` (the order cannot become empty), `phone_in_use` (one phone per family, with or without the extra 9).
+- "Editar família" on **Quem cuida** opens this tab.
+- The same settings page has **Remédios** (name, dose, what it is for) and **Médicos** (name, specialty from a fixed list, phone); see `27-active-listening-api.md`.
+
 ## Open
 
 - **[Open]** Authentication for the dashboard (the Mento prototype had none; Nolie handles sensitive data and probably needs login).
