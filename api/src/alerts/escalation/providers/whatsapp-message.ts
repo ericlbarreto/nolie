@@ -1,4 +1,4 @@
-import { phoneKey } from "../../../agent/channels/whatsapp/phone.js";
+import { maskPhone, phoneKey } from "../../../agent/channels/whatsapp/phone.js";
 import { fallButtons } from "../fall-replies.js";
 import type { ChannelAdapter, IncidentContext, SendResult } from "../types.js";
 import type { EscalationStep } from "../../../db/types.js";
@@ -17,6 +17,7 @@ export interface WhatsAppMessageOptions {
    */
   lastInboundAt?: (phoneKey: string) => Promise<Date | undefined>;
   now?: () => Date;
+  log?: (message: string) => void;
 }
 
 /** Meta's window is 24 h; keep a margin so a message never lands just after it closed. */
@@ -59,8 +60,14 @@ export function createWhatsAppMessageAdapter(options: WhatsAppMessageOptions): C
 
   async function windowOpen(phone: string): Promise<boolean> {
     if (!options.lastInboundAt || !options.client.sendButtons) return false;
-    const last = await options.lastInboundAt(phoneKey(phone));
-    return !!last && now().getTime() - last.getTime() < BUTTON_WINDOW_MS;
+    try {
+      const last = await options.lastInboundAt(phoneKey(phone));
+      return !!last && now().getTime() - last.getTime() < BUTTON_WINDOW_MS;
+    } catch (error) {
+      // Never lose the alert over the lookup: treat the window as closed and send the template.
+      options.log?.(`whatsapp: last inbound lookup failed (${maskPhone(phone)}): ${error instanceof Error ? error.name : "error"}`);
+      return false;
+    }
   }
 
   const toResult = (result: SendTemplateResult, context: IncidentContext): SendResult =>

@@ -369,6 +369,7 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
     }
 
     /** Searches the pharmacies near the CURRENT home again for a medicine task (the address may have been set after the task was made). */
+    const searching = new Set<string>();
     app.post<{ Params: { personId: string; taskId: string } }>("/api/persons/:personId/tasks/:taskId/pharmacies", async (req, reply) => {
       const { personId, taskId } = req.params;
       const elder = await store.getElder(personId);
@@ -377,13 +378,17 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       if (!t || t.elder_id !== personId || t.kind !== "buy_medication" || !t.source_event_id) return reply.code(404).send({ error: "task_not_found" });
       if (!elder.address?.trim()) return reply.code(409).send({ error: "no_address" });
       const quote = await store.doneActionOfKind(t.source_event_id, "price_quote");
-      if (!quote) return reply.code(404).send({ error: "task_not_found" });
-      let found;
-      try { found = await deps.pharmacies.nearby({ address: elder.address, city: elder.city ?? "" }); }
-      catch { return reply.code(502).send({ error: "pharmacy_search_failed" }); }
-      await store.mergeActionResult(quote.id, { pharmacies: found.pharmacies, pharmacies_source: found.source, pharmacies_home: found.home ?? null });
-      changed(deps, personId);
-      return { ok: true, task: (await taskItems(personId, taskId))[0] };
+      if (!quote) return reply.code(404).send({ error: "no_quote" });
+      if (searching.has(taskId)) return reply.code(409).send({ error: "search_in_progress" });
+      searching.add(taskId);
+      try {
+        let found;
+        try { found = await deps.pharmacies.nearby({ address: elder.address, city: elder.city ?? "" }); }
+        catch (e) { req.log.warn({ err: (e as Error).message, taskId }, "pharmacy search failed"); return reply.code(502).send({ error: "pharmacy_search_failed" }); }
+        await store.mergeActionResult(quote.id, { pharmacies: found.pharmacies, pharmacies_source: found.source, pharmacies_home: found.home ?? null, pharmacies_error: null });
+        changed(deps, personId);
+        return { ok: true, count: found.pharmacies.length, task: (await taskItems(personId, taskId))[0] };
+      } finally { searching.delete(taskId); }
     });
 
     /** `?status=open|done|all`, `?sort=importance` (nobody has it first, then asked in the group, then someone is on it) and `?limit=3` for the home. */

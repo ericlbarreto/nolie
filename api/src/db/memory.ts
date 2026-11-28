@@ -5,6 +5,7 @@ import {
   type DeviceStatusPatch,
   type ListIncidentsOptions,
   type Repository,
+  WHATSAPP_INBOUND_TTL_S,
 } from "./repository.js";
 import {
   isFinal,
@@ -96,6 +97,9 @@ export class InMemoryRepository implements Repository {
   async recordWhatsAppInbound(phoneKey: string, at: Date): Promise<void> {
     const last = this.whatsappInbound.get(phoneKey);
     if (!last || last < at) this.whatsappInbound.set(phoneKey, new Date(at));
+    // Bounded like the Mongo TTL index: what is older than 48 h is of no use for the 24 h window.
+    const oldest = at.getTime() - WHATSAPP_INBOUND_TTL_S * 1000;
+    for (const [key, time] of this.whatsappInbound) if (time.getTime() < oldest) this.whatsappInbound.delete(key);
   }
 
   async lastWhatsAppInbound(phoneKey: string): Promise<Date | undefined> {

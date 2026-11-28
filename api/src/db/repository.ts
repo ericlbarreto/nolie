@@ -44,6 +44,9 @@ export class DuplicateKeyError extends Error {
  * an in-memory twin (tests, no database) and MongoDB (Mongoose).
  * Both must pass the same contract suite (api/test/db/repository.contract.ts).
  */
+/** How long a phone's last inbound WhatsApp time is kept (48 h: twice Meta's 24 h window). */
+export const WHATSAPP_INBOUND_TTL_S = 48 * 3600;
+
 export interface Repository {
   upsertPerson(person: Person): Promise<void>;
   getPerson(personId: string): Promise<Person | undefined>;

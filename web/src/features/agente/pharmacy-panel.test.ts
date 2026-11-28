@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasHomeAddress, pharmacyPanel, searchFailure } from "./pharmacy-panel";
+import { emptySearchNote, hasHomeAddress, pharmacyPanel, searchFailure } from "./pharmacy-panel";
 
 const base = { isMedicine: true, live: true, pharmacyCount: 0, hasAddress: true };
 describe("pharmacyPanel", () => {
@@ -25,5 +25,13 @@ describe("searchFailure", () => {
     expect(searchFailure(409, "no_address")).toMatch(/endereço/);
     expect(searchFailure(502, undefined)).toMatch(/instantes/);
     expect(searchFailure(0, undefined)).toMatch(/agora/);
+  });
+});
+describe("more messages", () => {
+  it("maps no_quote and an empty search", () => {
+    expect(searchFailure(404, "no_quote")).toMatch(/busca de preços/);
+    expect(emptySearchNote(0)).toBe("Não achei farmácias perto desse endereço.");
+    expect(emptySearchNote(3)).toBeNull();
+    expect(emptySearchNote(undefined)).toBeNull();
   });
 });

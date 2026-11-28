@@ -64,7 +64,7 @@ export function PharmacyMap({ home, pharmacies, height = 280 }: { home: { lat: n
   const label = pins.map((p) => p.name).join(", ");
 
   return (
-    <div ref={ref} role="img" aria-label={`Mapa: a casa do Seu José e ${pins.length === 1 ? "a farmácia" : "as farmácias"} perto (${label}).`} className="relative overflow-hidden rounded-xl bg-[#EEF1F4]" style={{ height }}>
+    <div ref={ref} role="img" aria-label={`Mapa das farmácias perto de casa: ${label}.`} className="relative overflow-hidden rounded-xl bg-[#EEF1F4]" style={{ height }}>
       {tiles.map((t) => {
         const n = 2 ** z;
         const x = ((t.x % n) + n) % n;
@@ -90,7 +90,7 @@ export function PharmacyMap({ home, pharmacies, height = 280 }: { home: { lat: n
         );
       })}
       <span className="absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border-2 border-ink bg-white px-2.5 py-1 text-[12px] leading-4 font-semibold whitespace-nowrap text-ink shadow-[0_2px_6px_rgba(29,23,41,0.2)]" style={at(home)}>
-        Casa do Seu José
+        Casa
       </span>
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="absolute right-0 bottom-0 rounded-tl bg-white/85 px-1.5 py-0.5 text-[10px] leading-3 text-ink-muted">
         © OpenStreetMap

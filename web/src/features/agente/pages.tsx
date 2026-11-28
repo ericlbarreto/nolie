@@ -217,7 +217,7 @@ export function TaskDetailPage() {
               <Link to="/config?tab=remedios" className="w-fit rounded-sm text-[14px] leading-5 font-medium text-primary-strong underline-offset-4 hover:underline">Remédios cadastrados →</Link>
             )}
 
-            {(panel === "no-address" || panel === "search") && <PharmacyHint panel={panel} taskId={task.id} name={home.name} />}
+            {(panel === "no-address" || panel === "search") && <PharmacyHint panel={panel} taskId={task.id} />}
 
             {task.pharmacies?.length ? (
               <>

@@ -158,6 +158,23 @@ describe("fall alert with reply buttons", () => {
     expect(text).toContain("12:30");
   });
 
+  it("sends the template when the window lookup fails, and logs it", async () => {
+    const f = sequence(ok("wamid.tpl"));
+    const logs: string[] = [];
+    const adapter = createWhatsAppMessageAdapter({
+      client: createWhatsAppClient({ accessToken: "T", phoneNumberId: "1055", fetch: f.impl }),
+      template: "queda_detectada",
+      lastInboundAt: async () => { throw new Error("db down"); },
+      now: () => NOW,
+      log: (m) => logs.push(m),
+    });
+    const result = await adapter.send(step, context("+5511912345678"));
+    expect(result).toMatchObject({ status: "sent", provider_ref: "wamid.tpl" });
+    expect(f.body(0).type).toBe("template");
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).not.toContain("5511912345678");
+  });
+
   it("resends as the template for the safety net of a late window refusal", async () => {
     const f = sequence(ok("wamid.tpl2"));
     const result = await adapterWith(f.impl, hoursAgo(1)).resendOutsideWindow!(step, context("+5511912345678"));

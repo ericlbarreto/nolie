@@ -81,6 +81,7 @@ export function buildProviders(config: Config, deps: ProviderDeps = {}): Provide
       template: config.WHATSAPP_TEMPLATE_FALL,
       webPublicUrl: config.WEB_PUBLIC_URL,
       ...(webhookReady && deps.lastWhatsAppInbound ? { lastInboundAt: deps.lastWhatsAppInbound } : {}),
+      log: (message) => console.warn(message),
     });
     if (webhookReady) {
       webhooks.whatsapp = { appSecret: config.WHATSAPP_APP_SECRET!, verifyToken: config.WHATSAPP_VERIFY_TOKEN!, phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID };
