@@ -15,7 +15,7 @@ import { DiaryChip } from "../features/diario/ui";
 
 interface Member { id: string; name: string; role: string }
 const DEMO_MEMBERS: Member[] = [
-  { id: "cg_maria", name: caregiverNames.cg_maria!, role: "filha" },
+  { id: CAREGIVER_ID, name: caregiverNames[CAREGIVER_ID]!, role: "filha" },
   { id: "cg_pedro", name: caregiverNames.cg_pedro!, role: "filho" },
   { id: "cg_ana", name: caregiverNames.cg_ana!, role: "neta" },
 ];

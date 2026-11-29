@@ -275,3 +275,45 @@ describe("device client", () => {
     expect(nonHeartbeat(last()).map((m) => m.type)).toEqual(["sos"]);
   });
 });
+
+describe("device client with an access code", () => {
+  function setupAuth(access?: string) {
+    const onUnauthorized = vi.fn();
+    const statuses: string[] = [];
+    const client = createDeviceClient({
+      url: "ws://x/ws/device",
+      deviceId: "dev_a",
+      access,
+      onUnauthorized,
+      onCommand: () => {},
+      onStatus: (s) => statuses.push(s),
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    return { client, onUnauthorized, statuses };
+  }
+
+  it("sends the auth message before anything else", () => {
+    const { client } = setupAuth("code-a");
+    client.send(fall);
+    last().open();
+    expect(last().json()[0]).toEqual({ type: "auth", access: "code-a" });
+    expect(last().json().slice(1).some((m) => m.type === "fall_detected")).toBe(true);
+  });
+
+  it("sends no auth message without a code", () => {
+    setupAuth(undefined);
+    last().open();
+    expect(last().json().some((m) => m.type === "auth")).toBe(false);
+  });
+
+  it("on 4401 tells the page once and stops reconnecting", () => {
+    const { onUnauthorized } = setupAuth("code-a");
+    last().open();
+    const s = last();
+    s.readyState = 3;
+    (s.onclose as unknown as (e: { code: number }) => void)({ code: 4401 });
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+});

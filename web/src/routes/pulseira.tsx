@@ -3,7 +3,8 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { IncidentView, Overview, ServerCommand } from "@nolie/shared";
 import { easeOutSoft } from "../components/motion";
 import { demoActions } from "../lib/demo-store";
-import { API_URL, ApiError, DEVICE_ID, PERSON_ID, apiGet, connectDashboard, wsUrl } from "../lib/api";
+import { ACCESS_CODE, API_URL, ApiError, DEVICE_ID, PERSON_ID, apiGet, connectDashboard, wsUrl } from "../lib/api";
+import { expireSession } from "../lib/session";
 import { isFinal } from "../features/painel/map";
 import {
   CHECK_WAIT_MS,
@@ -420,6 +421,8 @@ function LivePulseira() {
     const client = createDeviceClient({
       url: wsUrl("/ws/device"),
       deviceId: DEVICE_ID,
+      access: ACCESS_CODE,
+      onUnauthorized: expireSession,
       onCommand,
       onStatus: (s) => {
         setConn(s);

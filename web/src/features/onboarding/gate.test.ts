@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { gateTarget } from "./gate";
+
+describe("gateTarget", () => {
+  it("lets everything through when signup is not required", () => {
+    for (const p of ["/painel", "/config/cg_maria", "/comecar", "/pulseira", "/"]) {
+      expect(gateTarget(false, false, p)).toBeNull();
+      expect(gateTarget(false, true, p)).toBeNull();
+    }
+  });
+
+  it("sends the platform to /comecar without a session, keeping where it was going", () => {
+    expect(gateTarget(true, false, "/painel")).toBe("/comecar?next=%2Fpainel");
+    expect(gateTarget(true, false, "/config/cg_a?tab=apps")).toBe("/comecar?next=%2Fconfig%2Fcg_a%3Ftab%3Dapps");
+    expect(gateTarget(true, false, "/alerta/inc_1")).toBe("/comecar?next=%2Falerta%2Finc_1");
+    expect(gateTarget(true, false, "/insights")).toBe("/comecar?next=%2Finsights");
+    expect(gateTarget(true, false, "/agente/tarefas")).toBe("/comecar?next=%2Fagente%2Ftarefas");
+  });
+
+  it("locks an unknown path too (fail safe)", () => {
+    expect(gateTarget(true, false, "/qualquer")).toBe("/comecar?next=%2Fqualquer");
+  });
+
+  it("says why when the saved session was just refused", () => {
+    expect(gateTarget(true, false, "/painel", true)).toBe("/comecar?motivo=expirou&next=%2Fpainel");
+  });
+
+  it("opens the platform with a valid session", () => {
+    expect(gateTarget(true, true, "/painel")).toBeNull();
+    expect(gateTarget(true, true, "/config/cg_a")).toBeNull();
+  });
+
+  it("skips /comecar once signed up, and keeps it open before", () => {
+    expect(gateTarget(true, true, "/comecar")).toBe("/painel");
+    expect(gateTarget(true, true, "/comecar?motivo=expirou")).toBe("/painel");
+    expect(gateTarget(true, false, "/comecar")).toBeNull();
+    expect(gateTarget(true, false, "/comecar?motivo=expirou&next=%2Fpainel")).toBeNull();
+  });
+
+  it("always allows the public pages and the wristband", () => {
+    for (const p of ["/", "/entrada", "/landing", "/pronto", "/entrar", "/entrar/abc123", "/pulseira", "/pulseira?c=abc"]) {
+      expect(gateTarget(true, false, p)).toBeNull();
+      expect(gateTarget(true, true, p)).toBeNull();
+    }
+  });
+
+  it("does not mistake a lookalike path for a public one", () => {
+    expect(gateTarget(true, false, "/pulseira-x")).toBe("/comecar?next=%2Fpulseira-x");
+    expect(gateTarget(true, false, "/prontos")).toBe("/comecar?next=%2Fprontos");
+  });
+});

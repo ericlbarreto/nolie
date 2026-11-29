@@ -4,6 +4,7 @@
  * Seu José, Maria, Pedro and Ana are fictional; all data is synthetic.
  */
 import type { IncidentView } from "@nolie/shared";
+import { CAREGIVER_ID, PERSON_ID } from "../../lib/api";
 
 type Resolution = NonNullable<IncidentView["resolution"]>;
 
@@ -12,7 +13,7 @@ const day = "2026-11-21";
 const at = (hms: string) => `${day}T${hms}.000-03:00`;
 
 export const caregiverNames: Record<string, string> = {
-  cg_maria: "Maria",
+  [CAREGIVER_ID]: "Maria",
   cg_pedro: "Pedro",
   cg_ana: "Ana",
 };
@@ -22,7 +23,7 @@ export const CLIP_SECONDS = 30;
 
 const base: IncidentView = {
   id: "inc_demo_1432",
-  person_id: "person_seu_jose",
+  person_id: PERSON_ID,
   device_id: "dev_pulseira_01",
   type: "fall",
   status: "escalating",
@@ -66,7 +67,7 @@ const base: IncidentView = {
     steps: [
       {
         order: 1,
-        caregiver_id: "cg_maria",
+        caregiver_id: CAREGIVER_ID,
         channel: "whatsapp_message",
         wait_s: 120,
         status: "delivered",
@@ -102,7 +103,7 @@ export function getIncident(state: "active" | "resolved", resolution: Resolution
     updated_at: at("14:41:00"),
     closed_at: at("14:41:00"),
     resolution,
-    resolved_by: "cg_maria",
+    resolved_by: CAREGIVER_ID,
     note: falseAlarm ? undefined : "Ele escorregou, já está sentado e bem.",
     escalation: { ...base.escalation!, next_due_at: undefined, samu_guidance_at: undefined, steps },
   };

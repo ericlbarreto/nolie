@@ -9,11 +9,14 @@ import { useProfile } from "./profile";
  */
 export function ProfileLink({ compact = false }: { compact?: boolean }) {
   const profile = useProfile();
-  const name = profile.data?.name ?? "Maria";
-  const relation = profile.data?.relation ?? "Filha do Seu José";
+  // The fixture caregiver only without the API; with it, nothing until the saved profile arrives (an evaluator
+  // must never see "Maria" as themselves).
+  const fixture = API_URL === undefined;
+  const name = profile.data?.name ?? (fixture ? "Maria" : "");
+  const relation = profile.data?.relation ?? (fixture ? "Filha do Seu José" : "");
   const who = (
     <>
-      <Avatar initial={(name.trim()[0] ?? "M").toUpperCase()} />
+      <Avatar initial={(name.trim()[0] ?? "").toUpperCase()} />
       {!compact && (
         <div className="flex flex-col text-left">
           <span className="text-[14px] leading-[18px] font-medium text-ink">{name}</span>
@@ -26,7 +29,7 @@ export function ProfileLink({ compact = false }: { compact?: boolean }) {
   return (
     <NavLink
       to={`/config/${encodeURIComponent(profile.data?.caregiver_id ?? CAREGIVER_ID)}`}
-      aria-label={`Configurações de ${name}`}
+      aria-label={name ? `Configurações de ${name}` : "Configurações"}
       className={({ isActive }) => `flex items-center gap-2.5 rounded-full py-1 pr-3 pl-1 transition-colors hover:bg-[#F2F1F4] ${isActive ? "bg-[#F2F1F4]" : ""}`}
     >
       {who}
