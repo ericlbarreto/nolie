@@ -53,7 +53,7 @@ export function registerLocationRoutes(
           accuracy_m: parsed.data.accuracy_m,
           captured_at,
         },
-      });
+      }, { personId: request.params.personId }); // evaluator mode: only this person's dashboard gets it
       return { ok: true };
     },
   );

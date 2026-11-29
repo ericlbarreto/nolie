@@ -19,14 +19,14 @@ export function PriceOffers({ prices }: { prices: PriceInfo }) {
       </div>
       <ul className="flex flex-col gap-1">
         {[...prices.offers].sort((a, b) => priceValue(a.price) - priceValue(b.price)).map((o, i) => (
-          <li key={o.url} className={`flex items-center justify-between gap-3 rounded-md px-3 py-2 ${i === 0 ? "bg-resolved-soft" : ""}`}>
+          <li key={o.url} className={`flex min-w-0 items-center justify-between gap-3 rounded-md px-3 py-2 ${i === 0 ? "bg-resolved-soft" : ""}`}>
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate text-sm leading-5 text-ink">{o.store}</span>
               {i === 0 && prices.offers.length > 1 && <span className="shrink-0 rounded-full bg-resolved px-2 py-px text-[12px] leading-4 font-medium text-white">mais barato</span>}
             </span>
             <span className="flex shrink-0 items-center gap-3">
               <span className={`leading-5 font-semibold ${i === 0 ? "text-[17px] text-resolved" : "text-sm text-ink"}`}>{o.price}</span>
-              <a href={o.url} target="_blank" rel="noreferrer" className="text-xs leading-[18px] font-medium text-ink underline-offset-4 hover:underline">
+              <a href={o.url} target="_blank" rel="noreferrer" className="text-xs leading-[18px] font-medium whitespace-nowrap text-ink underline-offset-4 hover:underline">
                 Ver na loja ↗
               </a>
             </span>

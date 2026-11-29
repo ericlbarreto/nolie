@@ -27,7 +27,7 @@ export function makeLlmExtractor(opts: LlmExtractorOptions) {
   const f = opts.fetchImpl ?? fetch;
   const schema = z.toJSONSchema(Extraction) as Record<string, unknown>;
   return async function extract(transcript: string, ctx: ExtractCtx): Promise<ExtractedEvent[]> {
-    const meds = ctx.medications.map((m) => `${m.alias} -> ${m.name}`).join("; ") || "nenhum";
+    const meds = ctx.medications.map((m) => `${m.alias} -> ${m.name}${m.purpose ? ` (para ${m.purpose})` : ""}`).join("; ") || "nenhum";
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), opts.timeoutMs ?? 8000);
     try {

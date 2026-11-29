@@ -5,7 +5,7 @@ const iso = (date: Date): string => date.toISOString();
 const isoOrUndefined = (date: Date | undefined): string | undefined => (date ? date.toISOString() : undefined);
 
 /** The incident as the dashboard receives it: ISO times, no internal fields (`key`, `version`), the clip as a URL. */
-export function toIncidentView(incident: Incident, clipUrl: (clipId: string) => string): IncidentView {
+export function toIncidentView(incident: Incident, clipUrl: (clipId: string, incident: Incident) => string): IncidentView {
   return {
     id: incident.id,
     person_id: incident.person_id,
@@ -23,7 +23,7 @@ export function toIncidentView(incident: Incident, clipUrl: (clipId: string) => 
       ? {
           clip_id: incident.clip.clip_id,
           seconds: incident.clip.seconds,
-          url: clipUrl(incident.clip.clip_id),
+          url: clipUrl(incident.clip.clip_id, incident),
           received_at: iso(incident.clip.received_at),
         }
       : undefined,

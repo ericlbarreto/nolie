@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from "react-router";
 import { FamilyLayout } from "./components/layout";
+import { SessionGate } from "./features/onboarding/session-gate";
 
 /** Each screen loads on demand, so the wristband page on a phone stays light. */
 const page = (load: () => Promise<{ default: React.ComponentType }>) => async () => ({ Component: (await load()).default });
@@ -9,27 +10,37 @@ const named = <K extends string>(load: () => Promise<Record<K, React.ComponentTy
 const agentePages = () => import("./features/agente/pages");
 
 export const router = createBrowserRouter([
-  { path: "/", lazy: page(() => import("./routes/landing")) },
-  /** The previous entrance (intro video), kept for the demo. */
-  { path: "/entrada", lazy: page(() => import("./routes/entrada")) },
-  { path: "/landing", element: <Navigate to="/" replace /> },
-  { path: "/pulseira", lazy: page(() => import("./routes/pulseira")) },
   {
-    element: <FamilyLayout />,
+    // The evaluator-mode lock wraps every page (no-op in mode "0").
+    element: <SessionGate />,
     children: [
-      { path: "/painel", lazy: page(() => import("./routes/painel")) },
-      { path: "/painel/quem-cuida", lazy: page(() => import("./routes/quem-cuida")) },
-      { path: "/insights", lazy: page(() => import("./routes/insights")) },
-      { path: "/alerta/:id", lazy: page(() => import("./routes/alerta")) },
-      // The Agente home became the Painel (the diary); its lists and detail pages stay (WhatsApp links point to them).
-      { path: "/agente", element: <Navigate to="/painel" replace /> },
-      { path: "/agente/tarefas", lazy: named(agentePages, "TasksPage") },
-      { path: "/agente/tarefas/:taskId", lazy: named(agentePages, "TaskDetailPage") },
-      { path: "/agente/recados", lazy: named(agentePages, "RecadosPage") },
-      { path: "/agente/recados/:recadoId", lazy: named(agentePages, "RecadoDetailPage") },
-      { path: "/config", lazy: page(() => import("./routes/config")) },
-      { path: "/config/:userId", lazy: page(() => import("./routes/config")) },
+      // The evaluator signup, its ready screen, and reopening a session by the evaluator's own link.
+      { path: "/comecar", lazy: page(() => import("./routes/comecar")) },
+      { path: "/pronto", lazy: page(() => import("./routes/pronto")) },
+      { path: "/entrar/:code?", lazy: page(() => import("./routes/entrar")) },
+      { path: "/", lazy: page(() => import("./routes/landing")) },
+      /** The previous entrance (intro video), kept for the demo. */
+      { path: "/entrada", lazy: page(() => import("./routes/entrada")) },
+      { path: "/landing", element: <Navigate to="/" replace /> },
+      { path: "/pulseira", lazy: page(() => import("./routes/pulseira")) },
+      {
+        element: <FamilyLayout />,
+        children: [
+          { path: "/painel", lazy: page(() => import("./routes/painel")) },
+          { path: "/painel/quem-cuida", lazy: page(() => import("./routes/quem-cuida")) },
+          { path: "/insights", lazy: page(() => import("./routes/insights")) },
+          { path: "/alerta/:id", lazy: page(() => import("./routes/alerta")) },
+          // The Agente home became the Painel (the diary); its lists and detail pages stay (WhatsApp links point to them).
+          { path: "/agente", element: <Navigate to="/painel" replace /> },
+          { path: "/agente/tarefas", lazy: named(agentePages, "TasksPage") },
+          { path: "/agente/tarefas/:taskId", lazy: named(agentePages, "TaskDetailPage") },
+          { path: "/agente/recados", lazy: named(agentePages, "RecadosPage") },
+          { path: "/agente/recados/:recadoId", lazy: named(agentePages, "RecadoDetailPage") },
+          { path: "/config", lazy: page(() => import("./routes/config")) },
+          { path: "/config/:userId", lazy: page(() => import("./routes/config")) },
+        ],
+      },
+      { path: "*", element: <Navigate to="/" replace /> },
     ],
   },
-  { path: "*", element: <Navigate to="/" replace /> },
 ]);

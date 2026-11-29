@@ -40,7 +40,7 @@ describe("ClarifyPort.held", () => {
     ]);
     const held = await port.held("p1");
     expect(held.map((h) => h.eventId)).toEqual(["e1", "e6"]);
-    expect(held[0]).toEqual({ eventId: "e1", personId: "p1", quote: "Faltou o remédio", options: [{ id: "m1", name: "Losartana", dose: "50 mg" }] });
+    expect(held[0]).toEqual({ eventId: "e1", personId: "p1", quote: "Faltou o remédio", options: [{ id: "m1", name: "Losartana", dose: "50 mg", purpose: null }] });
   });
 });
 

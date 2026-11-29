@@ -4,8 +4,12 @@ import { easeOutSoft } from "../../components/motion";
 
 const QUESTIONS: { q: string; a: string }[] = [
   {
+    q: "Preciso da pulseira para testar?",
+    a: "A Nolie foi feita para a pulseira, e tudo funciona nela: a escuta, a detecção de queda e o botão para dizer que está tudo bem. Para testar sem ela, o seu celular simula a pulseira com o microfone e os sensores de movimento dele.",
+  },
+  {
     q: "Ela fica ouvindo o tempo todo?",
-    a: "Não. Ela só ouve quando ele aperta o botão para falar, ou logo depois de uma possível queda, para entender se ele está bem.",
+    a: "Sim, ela escuta enquanto está ligada, para entender quando ele fala de um remédio, de uma consulta ou de como está se sentindo. O áudio não fica guardado; a família vê o que virou recado.",
   },
   {
     q: "E se for alarme falso?",
@@ -17,7 +21,7 @@ const QUESTIONS: { q: string; a: string }[] = [
   },
   {
     q: "Quem recebe os avisos?",
-    a: "Os familiares que vocês cadastrarem, na ordem que combinarem: primeiro uma mensagem no WhatsApp, depois uma ligação.",
+    a: "Os familiares que vocês cadastrarem, na ordem que vocês montarem: mensagem no WhatsApp, ligação, ou os dois.",
   },
   {
     q: "A Nolie substitui o SAMU?",

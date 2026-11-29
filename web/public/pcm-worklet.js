@@ -1,4 +1,4 @@
-// AudioWorklet for the fall clip (web/src/features/pulseira/clip.ts). Plain JS: it is loaded as is with
+// AudioWorklet for the fall clip (web/src/features/pulseira/clip.ts) and continuous listening (voice.ts). Plain JS: it is loaded as is with
 // `audioWorklet.addModule("/pcm-worklet.js")`. Posts mono Float32Array blocks at the context's sample rate.
 const BLOCK = 2048;
 

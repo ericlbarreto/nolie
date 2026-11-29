@@ -12,7 +12,7 @@ import type { Store } from "./store.js";
 import { VOICE_PREFIX } from "./paths.js";
 
 /** Monta as dependencias (provedores) compartilhadas pela API e pelo worker. */
-export function buildDeps(o: { cfg: Config; store: Store; now?: () => Date; notifier?: Notifier; prices?: PriceProvider; pharmacies?: PharmacyProvider; extractFn?: ExtractFn | null; planner?: Planner; google?: GoogleCalendar | null; googleFactory?: (a: ServiceAccount) => GoogleCalendar; googleOAuth?: GoogleOAuthApi | null; notify?: (elderId: string) => void }): { deps: Deps; priceProviders: PriceProvider[]; llm: boolean } {
+export function buildDeps(o: { cfg: Config; store: Store; now?: () => Date; notifier?: Notifier; prices?: PriceProvider; pharmacies?: PharmacyProvider; extractFn?: ExtractFn | null; planner?: Planner; google?: GoogleCalendar | null; googleFactory?: (a: ServiceAccount) => GoogleCalendar; googleOAuth?: GoogleOAuthApi | null; notify?: (elderId: string) => void; signLink?: (path: string, elderId: string, via?: "whatsapp") => string; evaluatorMode?: boolean }): { deps: Deps; priceProviders: PriceProvider[]; llm: boolean } {
   const { cfg, store } = o;
   const now = o.now ?? (() => new Date());
   const priceProviders: PriceProvider[] = [];
@@ -27,7 +27,7 @@ export function buildDeps(o: { cfg: Config; store: Store; now?: () => Date; noti
     store, cfg, now, extract: makeExtractor(primary), planner, google,
     googleFactory: o.googleFactory ?? ((account) => makeGoogleCalendar({ account, now })), googleCache: new Map(),
     googleOAuth: o.googleOAuth !== undefined ? o.googleOAuth : cfg.googleOAuthClientId && cfg.googleOAuthClientSecret ? makeGoogleOAuth({ clientId: cfg.googleOAuthClientId, clientSecret: cfg.googleOAuthClientSecret, redirectUri: `${cfg.baseUrl}${VOICE_PREFIX}/oauth/google/callback`, now }) : null,
-    notifier: o.notifier ?? mockNotifier, notify: o.notify,
+    notifier: o.notifier ?? mockNotifier, notify: o.notify, signLink: o.signLink, evaluatorMode: o.evaluatorMode,
     prices: o.prices ?? (priceProviders.length ? firstWorking(priceProviders) : demoPrices(now)),
     pharmacies: o.pharmacies ?? (cfg.osm ? osmPharmacies({ store, now }) : demoPharmacies),
   };

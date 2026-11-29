@@ -1,4 +1,4 @@
-import type { Store } from "./store.js";
+import { geoCacheKey, type Store } from "./store.js";
 import type { Pharmacy, PharmacyProvider } from "./providers.js";
 
 /**
@@ -65,7 +65,7 @@ export function osmPharmacies(o: { store: Store; now: () => Date; fetchImpl?: ty
   const mirrors = o.mirrors ?? OVERPASS_MIRRORS;
 
   async function geocode(address: string, city: string): Promise<{ lat: number; lon: number } | null> {
-    const key = `${address}|${city}`.toLowerCase();
+    const key = geoCacheKey(address, city);
     const cached = await o.store.getGeo(key);
     if (cached) return { lat: cached.lat, lon: cached.lon };
     const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&q=${encodeURIComponent(`${address}, ${city}`)}`;

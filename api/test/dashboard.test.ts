@@ -63,7 +63,7 @@ describe("overview", () => {
     expect(body.device).toMatchObject({ device_id: DEMO_DEVICE_ID, online: false });
     expect(body.active_incident).toBeNull();
     expect(body.members.map((m) => [m.name, m.channels])).toEqual(
-      expect.arrayContaining([["Maria", ["whatsapp_message"]], ["Pedro", ["phone_call", "whatsapp_call"]]]),
+      expect.arrayContaining([["Maria", ["whatsapp_message"]], ["Pedro", ["phone_call"]]]),
     );
     expect(body.policy?.steps.map((s) => [s.order, s.caregiver_name, s.channel])).toEqual([
       [1, "Maria", "whatsapp_message"],

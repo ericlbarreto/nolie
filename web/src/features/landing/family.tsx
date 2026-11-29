@@ -1,4 +1,5 @@
 import { motion, useReducedMotion } from "motion/react";
+import { LogoMark } from "../../components/brand";
 import { easeOutSoft } from "../../components/motion";
 import { WhatsAppGlyph } from "./cards";
 
@@ -49,43 +50,6 @@ function Bubble({ me = false, children, time }: { me?: boolean; children: React.
 
 const body = "text-[15px] leading-[20px] text-[#111B21]";
 
-const WAVE = [4, 8, 14, 6, 18, 10, 4, 12, 20, 8, 14, 6, 4, 10, 16, 8, 12, 4, 6, 14, 10, 4, 8, 6, 4];
-
-function VoiceNote() {
-  const reduce = useReducedMotion();
-  return (
-    <div className="flex items-center gap-2.5 py-1 pr-1">
-      <span className="relative shrink-0">
-        <span className="flex size-[42px] items-center justify-center rounded-full bg-[#DFE5E7] text-[15px] font-semibold text-[#54656F]">J</span>
-        <span className="absolute -right-1 -bottom-0.5 flex size-4 items-center justify-center rounded-full bg-white">
-          <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden>
-            <rect x="9" y="3" width="6" height="11" rx="3" fill={TICK} />
-            <path d="M5 11a7 7 0 0 0 14 0M12 18v3" stroke={TICK} strokeWidth="2.4" strokeLinecap="round" fill="none" />
-          </svg>
-        </span>
-      </span>
-      <svg width="14" height="16" viewBox="0 0 14 16" aria-hidden className="shrink-0">
-        <path d="M1 1.5v13a1 1 0 0 0 1.5.9l10.5-6.5a1 1 0 0 0 0-1.8L2.5.6A1 1 0 0 0 1 1.5z" fill="#54656F" />
-      </svg>
-      <span className="flex flex-col gap-1">
-        <span className="flex h-5 items-center gap-[2px]">
-          <span className="mr-0.5 size-2.5 rounded-full bg-[#34B7F1]" />
-          {WAVE.map((h, i) => (
-            <motion.span
-              key={i}
-              className="w-[2.5px] rounded-full bg-[#B3BBBF]"
-              style={{ height: h }}
-              animate={reduce ? undefined : { scaleY: [1, 0.5, 1] }}
-              transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.04, ease: "easeInOut" }}
-            />
-          ))}
-        </span>
-        <span className="text-[11px] leading-[13px] text-[#667781]">0:07</span>
-      </span>
-    </div>
-  );
-}
-
 function StatusBar() {
   return (
     <div className="flex items-center justify-between px-7 pt-3.5 pb-1 text-[15px] font-semibold text-black">
@@ -118,7 +82,9 @@ function Header() {
         </svg>
         <span className="ml-1 text-[17px] leading-5">12</span>
       </span>
-      <span className="flex size-9 items-center justify-center rounded-full bg-gradient-to-br from-[#C9B6F2] to-[#8E6CD9] text-[14px] font-semibold text-white">N</span>
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink" aria-hidden>
+        <LogoMark size={20} color="#fff" />
+      </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-center gap-1 truncate text-[16px] leading-5 font-semibold text-black">
           Nolie
@@ -194,7 +160,6 @@ function Phone() {
           </motion.div>
           <motion.div variants={item}>
             <Bubble time="09:12">
-              <VoiceNote />
               <span className={body}>
                 Maria, o Seu José disse: “o remédio da pressão tá acabando”. <b>Você consegue comprar?</b>
               </span>
@@ -268,7 +233,7 @@ export function Family({ onOpenPanel }: { onOpenPanel: () => void }) {
               onClick={onOpenPanel}
               className="rounded-full bg-white px-6 py-3.5 text-[17px] leading-[22px] font-medium text-ink transition-transform duration-200 ease-out-soft hover:-translate-y-0.5 active:scale-[0.98]"
             >
-              Ver o painel
+              Entrar na plataforma
             </button>
           </div>
           <div className="flex flex-wrap gap-2.5 pt-2">

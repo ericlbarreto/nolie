@@ -46,6 +46,47 @@ export const policyUpdateSchema = z.object({
 });
 export type PolicyUpdate = z.infer<typeof policyUpdateSchema>;
 
+/**
+ * A phone the alerts can send to, stored as E.164 ("+5581999990001"). Without "+", a 10-11 digit number is
+ * Brazilian with DDD and gets 55 (the same rule as the web field).
+ */
+export const phoneFieldSchema = z
+  .string()
+  .trim()
+  .regex(/^\+?[0-9][0-9 ()-]{7,19}$/, "invalid_phone")
+  .transform((s) => {
+    const d = s.replace(/\D/g, "");
+    return `+${!s.startsWith("+") && (d.length === 10 || d.length === 11) ? `55${d}` : d}`;
+  })
+  .refine((s) => /^\+\d{10,15}$/.test(s), "invalid_phone");
+
+/**
+ * One person of the family settings. `receive_whatsapp` is the WhatsApp message channel; `receive_call` is the
+ * phone call channel together with the consent to automated calls. The owner cannot be removed.
+ */
+export const familyMemberSchema = z.object({
+  caregiver_id: z.string(),
+  name: z.string(),
+  phone: z.string(),
+  label: z.string(),
+  is_owner: z.boolean(),
+  receive_whatsapp: z.boolean(),
+  receive_call: z.boolean(),
+});
+export type FamilyMember = z.infer<typeof familyMemberSchema>;
+
+export const familyCreateSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  phone: phoneFieldSchema,
+  label: z.string().trim().max(30),
+  receive_whatsapp: z.boolean(),
+  receive_call: z.boolean(),
+});
+export type FamilyCreate = z.infer<typeof familyCreateSchema>;
+
+export const familyPatchSchema = familyCreateSchema.partial().strict();
+export type FamilyPatch = z.infer<typeof familyPatchSchema>;
+
 /** The last 7 days. A false alarm is an incident cancelled, dismissed or closed as false alarm. */
 export const weekStatsSchema = z.object({
   falls: z.number().int(),

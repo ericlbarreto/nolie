@@ -20,6 +20,7 @@ export function isFinal(status: IncidentStatus): boolean {
 
 export type Resolution = "false_alarm" | "ok_confirmed" | "help_arrived" | "emergency_called";
 
+/** `whatsapp_call` is @deprecated: it is no longer offered; the value stays only to read old databases. */
 export type Channel = "whatsapp_message" | "whatsapp_call" | "phone_call";
 
 export type StepStatus =
@@ -156,6 +157,22 @@ export interface Incident {
 /** What a caller supplies to create an incident (the repository adds `id` and `version`). */
 export type NewIncident = Omit<Incident, "id" | "version">;
 
+/**
+ * What makes a person a demonstration one: an evaluator's own Seu José, created at sign-up in evaluator mode
+ * (ONBOARDING_REQUIRED=1). Codes are never stored, only their HMAC (ACCESS_SECRET).
+ */
+export interface DemoInfo {
+  /** HMACs of the access codes that open this person. Several can be active at once. */
+  access_hashes: string[];
+  /** `phoneKey` of the verified WhatsApp number of the evaluator. At most one ACTIVE demo person per key. */
+  owner_phone_key: string;
+  created_at: Date;
+  last_used_at: Date;
+  /** False once the evaluator left or the demo expired; the access codes then no longer open anything. */
+  active: boolean;
+  deactivated_at?: Date;
+}
+
 export interface Person {
   person_id: string;
   display_name: string;
@@ -163,7 +180,12 @@ export interface Person {
   phone?: string;
   address?: string;
   rooms?: string[];
+  /** Only on demonstration persons (evaluator mode). */
+  demo?: DemoInfo;
 }
+
+/** The name a caregiver of a removed demo person gets, so no evaluator data is left behind. */
+export const REMOVED_EVALUATOR_NAME = "Avaliador removido";
 
 export interface Caregiver {
   caregiver_id: string;
@@ -182,7 +204,12 @@ export interface Membership {
   role: "owner" | "caregiver" | "viewer";
   channels: Channel[];
   accepts_ai_calls: boolean;
+  /** When the family added this person in the app. Seeded members have none. */
+  created_at?: Date;
+  /** Last time a channel was switched on. */
   consented_at?: Date;
+  /** Who switched it on: a caregiver id, or "app" while there is no login. */
+  consented_by?: string;
 }
 
 export interface Device {

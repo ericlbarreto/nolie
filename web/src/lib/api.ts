@@ -1,31 +1,50 @@
-/**
- * `VITE_API_URL=same-origin` means "the page's own origin" (the phone opens one HTTPS tunnel and Vite proxies
- * `/api` and `/ws` to the API). Otherwise the value without a trailing slash, or `undefined` when unset.
- */
-export function resolveApiUrl(raw: string | undefined, origin: string | undefined): string | undefined {
-  if (raw === "same-origin") return origin;
-  return raw?.replace(/\/$/, "") || undefined;
-}
+import { expireSession, getBoot } from "./session";
+
+export { API_URL, resolveApiUrl } from "./api-url";
+import { API_URL } from "./api-url";
 
 /**
- * The server the screens read from. With `VITE_API_URL` unset the app keeps using its built-in demo data
- * (fixtures), so the web app still works on its own. See `.env.example`.
+ * The evaluator's session, as the boot settled it before this module loaded (`main.tsx`). `null` in mode "0"
+ * and with fixtures: then every id below is the fixed demo one. Read once: a session change reloads the page.
  */
-export const API_URL = resolveApiUrl(import.meta.env.VITE_API_URL as string | undefined, globalThis.location?.origin);
-/** The WebSocket address of `path` on the API (`https` becomes `wss`). Call only when `API_URL` is set. */
+const SESSION = getBoot().session;
+/** The WebSocket address of `path` on the API (`https` becomes `wss`). Call only when `API_URL` is set. The access
+ * code never goes in the URL: it is the socket's first message. */
 export function wsUrl(path: string): string {
   return `${(API_URL ?? "").replace(/^http/, "ws")}${path}`;
 }
-/** The wristband this browser stands in for (the seeded one). One wristband is active at a time. */
-export const DEVICE_ID = (import.meta.env.VITE_DEVICE_ID as string | undefined) || "wristband-001";
+/** The wristband this browser stands in for: the evaluator's, or the seeded one. One wristband is active at a time. */
+export const DEVICE_ID = SESSION?.deviceId ?? ((import.meta.env.VITE_DEVICE_ID as string | undefined) || "wristband-001");
 /** Only needed when the API runs with LOCATION_TOKEN. */
 export const LOCATION_TOKEN = (import.meta.env.VITE_LOCATION_TOKEN as string | undefined) || undefined;
-/** The person the dashboard shows. The demo person has this id in the API seed. */
-export const PERSON_ID = (import.meta.env.VITE_PERSON_ID as string | undefined) || "person_seu_jose";
-/** The caregiver who uses the app (there is no login yet): the settings menu edits this one. */
-export const CAREGIVER_ID = (import.meta.env.VITE_CAREGIVER_ID as string | undefined) || "cg_maria";
-/** Only needed when the server runs with DEMO_TOKEN. */
-const TOKEN = (import.meta.env.VITE_API_TOKEN as string | undefined) || undefined;
+/** The person the dashboard shows: the evaluator's Seu José, or the demo person of the API seed. */
+export const PERSON_ID = SESSION?.personId ?? ((import.meta.env.VITE_PERSON_ID as string | undefined) || "person_seu_jose");
+/** The caregiver who uses the app (the evaluator, or the seeded one): the settings menu edits this one. */
+export const CAREGIVER_ID = SESSION?.caregiverId ?? ((import.meta.env.VITE_CAREGIVER_ID as string | undefined) || "cg_maria");
+/** The evaluator's access code (evaluator mode only): the bearer of every call and the first message of every socket. */
+export const ACCESS_CODE = SESSION?.accessCode;
+/** The access code, or `DEMO_TOKEN` when the server runs with it (mode "0"). */
+const TOKEN = ACCESS_CODE ?? ((import.meta.env.VITE_API_TOKEN as string | undefined) || undefined);
+
+/** Close code of a socket whose access code the API refused. */
+export const WS_UNAUTHORIZED = 4401;
+
+/** A 401 on the evaluator's code means the session died: forget it and leave. Without a session, nothing new. */
+function checkAuth(status: number): void {
+  if (status === 401 && ACCESS_CODE) expireSession();
+}
+
+/** The first message of a socket in evaluator mode; nothing in mode "0". */
+function sendAuth(ws: WebSocket): void {
+  if (ACCESS_CODE) ws.send(JSON.stringify({ type: "auth", access: ACCESS_CODE }));
+}
+
+/** Whether the socket closed because the code was refused: then the page leaves and nothing reconnects. */
+function refused(e: { code?: number } | undefined): boolean {
+  if (e?.code !== WS_UNAUTHORIZED || !ACCESS_CODE) return false;
+  expireSession();
+  return true;
+}
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -40,7 +59,10 @@ async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, 
     headers: { ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) throw new ApiError(res.status, `${method} ${path} → HTTP ${res.status}`);
+  if (!res.ok) {
+    checkAuth(res.status);
+    throw new ApiError(res.status, `${method} ${path} → HTTP ${res.status}`);
+  }
   return (await res.json()) as T;
 }
 
@@ -59,15 +81,16 @@ export function connectLive(onVoiceUpdated: () => void): () => void {
   let closed = false;
   let wait = 1000;
   const open = () => {
-    ws = new WebSocket(wsUrl("/ws/dashboard"));
-    ws.onopen = () => { wait = 1000; };
+    const sock = new WebSocket(wsUrl("/ws/dashboard"));
+    ws = sock;
+    ws.onopen = () => { wait = 1000; sendAuth(sock); };
     ws.onmessage = (e) => {
       try {
         const m = JSON.parse(String(e.data)) as { event?: { type?: string; person_id?: string } };
         if (m.event?.type === "voice_updated" && m.event.person_id === PERSON_ID) onVoiceUpdated();
       } catch { /* not a message of ours */ }
     };
-    ws.onclose = () => { if (!closed) { setTimeout(open, wait); wait = Math.min(wait * 2, 15_000); } };
+    ws.onclose = (e) => { if (refused(e)) closed = true; if (!closed) { setTimeout(open, wait); wait = Math.min(wait * 2, 15_000); } };
   };
   open();
   return () => { closed = true; ws?.close(); };
@@ -80,7 +103,7 @@ export class ApiCodeError extends ApiError {
   }
 }
 
-async function codedCall<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+async function codedCall<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
   if (!API_URL) throw new ApiCodeError(0, "VITE_API_URL is not set", undefined);
   let res: Response;
   try {
@@ -93,6 +116,7 @@ async function codedCall<T>(method: "POST" | "DELETE", path: string, body?: unkn
     throw new ApiCodeError(0, `${method} ${path} → network error`, undefined);
   }
   if (!res.ok) {
+    checkAuth(res.status);
     const code = await res.json().then((j: { error?: unknown }) => (typeof j.error === "string" ? j.error : undefined)).catch(() => undefined);
     throw new ApiCodeError(res.status, `${method} ${path} → HTTP ${res.status}`, code);
   }
@@ -103,6 +127,8 @@ async function codedCall<T>(method: "POST" | "DELETE", path: string, body?: unkn
 
 /** Like `apiPost`, but a failed call rejects with an `ApiCodeError` so the screen can say what went wrong. */
 export const apiPostCoded = <T,>(path: string, body: unknown = {}) => codedCall<T>("POST", path, body);
+/** Like `apiPut`, with the same `ApiCodeError` rejections. */
+export const apiPutCoded = <T,>(path: string, body: unknown) => codedCall<T>("PUT", path, body);
 /** Like `apiDelete`, with the same `ApiCodeError` rejections. */
 export const apiDeleteCoded = <T,>(path: string) => codedCall<T>("DELETE", path);
 
@@ -119,15 +145,16 @@ export function connectDashboard(onMessage: (event: { type?: string } & Record<s
   let timer: ReturnType<typeof setTimeout> | undefined;
   const open = () => {
     if (closed) return;
-    ws = new WebSocket(wsUrl("/ws/dashboard"));
-    ws.onopen = () => { wait = 1000; onOpen?.(); };
+    const sock = new WebSocket(wsUrl("/ws/dashboard"));
+    ws = sock;
+    ws.onopen = () => { wait = 1000; sendAuth(sock); onOpen?.(); };
     ws.onmessage = (e) => {
       try {
         const m = JSON.parse(String(e.data)) as { event?: { type?: string } & Record<string, unknown> };
         if (m.event) onMessage(m.event);
       } catch { /* not a message of ours */ }
     };
-    ws.onclose = () => { if (!closed) { timer = setTimeout(open, wait); wait = Math.min(wait * 2, 15_000); } };
+    ws.onclose = (e) => { if (refused(e)) closed = true; if (!closed) { timer = setTimeout(open, wait); wait = Math.min(wait * 2, 15_000); } };
   };
   open();
   return () => { closed = true; clearTimeout(timer); ws?.close(); };
@@ -147,6 +174,7 @@ export async function apiPostRaw<T>(path: string, body: Blob, contentType: strin
     throw new ApiCodeError(0, `POST ${path} → network error`, undefined);
   }
   if (!res.ok) {
+    checkAuth(res.status);
     const code = await res.json().then((j: { error?: unknown }) => (typeof j.error === "string" ? j.error : undefined)).catch(() => undefined);
     throw new ApiCodeError(res.status, `POST ${path} → HTTP ${res.status}`, code);
   }

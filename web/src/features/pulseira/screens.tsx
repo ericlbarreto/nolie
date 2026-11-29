@@ -335,7 +335,7 @@ export function StartBody({ inAppBrowser }: { inAppBrowser: boolean }) {
   return (
     <div className={body}>
       <p className="m-0 text-[20px] leading-[28px] font-semibold text-ink">
-        Este celular vai funcionar como a pulseira do Seu José. Ele vai ouvir o que você fala e perceber se você cair. É uma demonstração: não fale dados pessoais.
+        Este celular vai simular a pulseira do Seu José: ouvir o que você fala e perceber se você cair, como a pulseira de verdade faz. É uma demonstração: não fale dados pessoais.
       </p>
       {inAppBrowser && <p className="m-0 rounded-md bg-urgent-soft px-3.5 py-2.5 text-sm leading-[20px] font-semibold text-urgent">Abra este link no Safari ou no Chrome.</p>}
     </div>
@@ -426,7 +426,7 @@ export function LiveAjudaBody({ view, incident, names }: { view: "steps" | "wait
   return (
     <div className="flex flex-1 flex-col gap-3 px-5 pt-5 pb-4">
       <h2 className="m-0 text-lg leading-tight font-bold text-ink">Estamos chamando sua família.</h2>
-      {view === "steps" && incident && <Escalation rows={escalationRows(incident, names, true)} desktop={false} />}
+      {view === "steps" && incident && <Escalation rows={escalationRows(incident, names, true)} large />}
       {view === "waiting" && <p className="m-0 text-base leading-normal text-ink">Pedimos ajuda. Aguardando resposta da família.</p>}
       {view === "sending" && <p className="m-0 text-base leading-normal text-ink-muted">Avisando a família…</p>}
     </div>

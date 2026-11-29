@@ -7,7 +7,7 @@ import { createFamilyAgent } from "../agent/agent.js";
 import { claudeComplete } from "../agent/claude.js";
 import { storeAgentData } from "../agent/data.js";
 import type { Complete } from "../agent/loop.js";
-import { createChannelRouter } from "../agent/channels/whatsapp/router.js";
+import { createChannelRouter, type RouterOptions } from "../agent/channels/whatsapp/router.js";
 import { storeConversations } from "../agent/channels/whatsapp/conversation-port.js";
 import { transcriberFromConfig } from "../agent/channels/whatsapp/stt.js";
 import type { WhatsAppGateway } from "../agent/channels/whatsapp/gateway.js";
@@ -25,10 +25,15 @@ import { registerConversationRoutes } from "./conversation-routes.js";
 import { repositoryDirectory } from "./directory.js";
 import type { Deps } from "./engine.js";
 import { registerLab } from "./lab.js";
+import { registerFamilyRoutes } from "./family-routes.js";
 import { registerPersonRoutes } from "./person-routes.js";
 import { registerVoiceRoutes, type VoiceRoutesOptions } from "./routes.js";
 import { seedVoiceDemo } from "./seed.js";
 import { newId, Store } from "./store.js";
+import { mockNotifier } from "./providers.js";
+import { ownersOnlyGateway, ownersOnlyNotifier, type OutboundGate } from "../onboarding/outbound.js";
+import { demoPhoneRules } from "../onboarding/phones.js";
+import { SIGNUP_HINT } from "../agent/channels/whatsapp/router.js";
 import { startWorker, type WorkerHandle } from "./worker.js";
 
 export interface VoiceHandle {
@@ -40,6 +45,8 @@ export interface VoiceHandle {
   proactive?: { run: () => ReturnType<typeof runProactive> };
   /** The clarification pass (asks a checker which medicine), for tests to run one pass (present when a WhatsApp gateway exists). */
   clarify?: { run: () => ReturnType<typeof runClarifications> };
+  /** Evaluator mode: erases everything this module and the agent keep about one elder (and its caregivers' extras). */
+  retireElder(personId: string, caregiverIds: string[]): Promise<void>;
   /** Stops the embedded worker (the API calls it on close). */
   stop(): Promise<void>;
 }
@@ -53,6 +60,10 @@ export interface VoiceOptions {
   /** Origin of the web app: where the Google sign-in may send the person back to. */
   webOrigin?: string;
   demoToken?: string;
+  /** Evaluator mode: signs the `.ics` links for one elder (the access guard opens a signed link without the code). */
+  signLink?: (path: string, elderId: string, via?: "whatsapp") => string;
+  /** Evaluator mode: the public `/api/voice/health` says only `{ ok: true, stt }` (the recogniser's name). */
+  minimalHealth?: boolean;
   /** The person of the demo data (the incident seed creates it). */
   demoPersonId?: string;
   /** false = the voice seed writes no demo address (SEED_ADDRESS=0). */
@@ -62,6 +73,18 @@ export interface VoiceOptions {
   startWorker?: boolean;
   /** The WhatsApp channel of the agent: with a gateway, messages that arrive are answered. */
   whatsapp?: { gateway?: WhatsAppGateway };
+  /** Evaluator mode: the WhatsApp router hands "NOLIE <code>" messages to this first. */
+  onboarding?: RouterOptions["onboarding"];
+  /**
+   * Evaluator mode: every active demo person is served (not `demoPersonId`); WhatsApp goes only to each one's
+   * verified owner, within its daily budget; the sender of a message is resolved only by that owner phone; the owner's
+   * phone is locked; the lab and the server's Google calendar are off.
+   */
+  evaluator?: {
+    outbound: OutboundGate;
+    /** "Used now" for a demo person whose owner wrote on WhatsApp (throttled by the access guard). */
+    markUsed?: (personId: string) => Promise<void>;
+  };
   /** The proactive agent: off unless `enabled`. `everyS` is how often the worker runs it. */
   agent?: { proactive?: PolicyConfig & { everyS: number } };
   log?: (message: string) => void;
@@ -80,7 +103,10 @@ const PROPOSAL_TTL_MS = 30 * 60_000;
  * and the worker that analyses what was heard and runs the decided actions.
  */
 export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Promise<VoiceHandle> {
-  const directory = repositoryDirectory(o.repository);
+  const evaluator = o.evaluator;
+  const directory = repositoryDirectory(o.repository, { whatsappOwnerOnly: !!evaluator });
+  /** Mode "0": the fixed Seu José. Evaluator mode: every active demo person (the fixed one stays off). */
+  const personIds = evaluator ? () => o.repository.listActiveDemoPersonIds() : async () => (o.demoPersonId ? [o.demoPersonId] : []);
   const store = await Store.fromDb(o.db, { directory });
   if (o.demoPersonId) await seedVoiceDemo(store, o.demoPersonId, { address: o.seedAddress }).catch((e: Error) => o.log?.(`voice: demo data not seeded: ${e.message}`));
 
@@ -94,11 +120,15 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
   };
 
   const { answerer, complete: _complete, gateway: _gateway, transcribe: _transcribe, ...providers } = o.overrides ?? {};
+  const log = o.log ?? (() => {});
   const { deps } = registerVoiceRoutes(app, {
-    cfg: o.config, store, now: o.clock, demoToken: o.demoToken, notify,
+    cfg: o.config, store, now: o.clock, demoToken: o.demoToken, notify, signLink: o.signLink, minimalHealth: o.minimalHealth,
     returnOrigins: o.webOrigin ? [o.webOrigin] : [], ...providers,
+    ...(evaluator ? { notifier: ownersOnlyNotifier(providers.notifier ?? mockNotifier, evaluator.outbound, log), evaluatorMode: true } : {}),
   });
-  registerPersonRoutes(app, { deps, directory, demoToken: o.demoToken });
+  const phoneRules = evaluator ? demoPhoneRules(o.repository) : undefined;
+  registerPersonRoutes(app, { deps, directory, demoToken: o.demoToken, phoneRules });
+  registerFamilyRoutes(app, { deps, repository: o.repository, demoToken: o.demoToken, phoneRules });
   const model: Complete | undefined = o.overrides?.complete ?? (answerer ? undefined : o.config.anthropicKey ? claudeComplete({ apiKey: o.config.anthropicKey, model: o.config.agentModel }) : undefined);
   const agentStore = await createAgentStore(o.db);
   const port: WritePort = {
@@ -143,17 +173,21 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
   registerAgentRoutes(app, { store: agentStore, directory, demoToken: o.demoToken, port, now: deps.now });
   registerConsultationRoutes(app, { store: agentStore, directory, transcribe, appointmentsFrom, demoToken: o.demoToken, now: deps.now });
   let inbound: VoiceHandle["inbound"];
-  const gateway = o.overrides?.gateway ?? o.whatsapp?.gateway;
+  const rawGateway = o.overrides?.gateway ?? o.whatsapp?.gateway;
+  // Evaluator mode: the proactive agent, the clarifications and the agent's answers reach only verified owners.
+  const gateway = rawGateway && evaluator ? ownersOnlyGateway(rawGateway, evaluator.outbound, log) : rawGateway;
   const clarify = createClarifyPort(deps);
   if (gateway) {
     const router = createChannelRouter({
       agent, gateway, store: agentStore, directory,
       conversations: storeConversations(store),
-      personIds: () => (o.demoPersonId ? [o.demoPersonId] : []),
+      personIds,
+      ...(evaluator ? { ownerOf: (phone: string) => evaluator.outbound.ownerOf(phone), markUsed: evaluator.markUsed, replyGateway: rawGateway, unknownReply: SIGNUP_HINT } : {}),
       transcribe,
       clarify,
       proposals: { execute: (id, caregiverId, decision) => executeProposal(agentStore, port, id, caregiverId, deps.now(), decision) },
       consultations: { save: (c) => agentStore.saveConsultation(c) },
+      onboarding: o.onboarding,
       webUrl: o.webOrigin, now: deps.now, log: o.log,
     });
     // One delivery at a time: two overlapping webhooks must not race on the same conversation.
@@ -162,20 +196,21 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
       try { await router.handle(messages); } catch (e) { o.log?.(`whatsapp inbound failed: ${e instanceof Error ? e.message : "error"}`); }
     }));
   }
-  if (o.config.devTools) registerLab(app, { personId: o.demoPersonId ?? "person_seu_jose", webUrl: o.webOrigin });
+  // The lab has no authentication and works on one fixed person: never in evaluator mode.
+  if (o.config.devTools && !evaluator) registerLab(app, { personId: o.demoPersonId ?? "person_seu_jose", webUrl: o.webOrigin });
 
   const proactive = o.agent?.proactive;
   let engine: EngineDeps | undefined;
   if (proactive) {
     const { everyS: _everyS, ...policy } = proactive;
     engine = {
-      personIds: () => (o.demoPersonId ? [o.demoPersonId] : []),
+      personIds,
       data: (personId) => storeAgentData({ store, directory, personId, now: deps.now, consultations: consultationsOf }),
       directory, store: agentStore, feed: storeFeed(store, notify), gateway, policy, now: deps.now, log: o.log,
     };
   }
   const clarifyDeps: ClarifyDeps | undefined = gateway
-    ? { personIds: () => (o.demoPersonId ? [o.demoPersonId] : []), directory, clarify, store: agentStore, gateway, now: deps.now, log: o.log }
+    ? { personIds, directory, clarify, store: agentStore, gateway, now: deps.now, log: o.log }
     : undefined;
   const runClarify = clarifyDeps ? () => runClarifications(clarifyDeps) : undefined;
   const runEngine = engine ? () => runProactive(engine) : undefined;
@@ -191,6 +226,10 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
   }
   return {
     deps, store, inbound, ...(runEngine ? { proactive: { run: runEngine } } : {}), ...(runClarify ? { clarify: { run: runClarify } } : {}),
+    async retireElder(personId, caregiverIds) {
+      await agentStore.deletePersonData(personId, caregiverIds);
+      await store.retireElder(personId, caregiverIds);
+    },
     async stop() {
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();

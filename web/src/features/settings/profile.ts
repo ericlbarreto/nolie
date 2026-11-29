@@ -25,3 +25,13 @@ export function useProfile(caregiverId: string = CAREGIVER_ID) {
     queryFn: () => apiGet<Profile>(profilePath(caregiverId)),
   });
 }
+
+/**
+ * Who the top bar shows. Mode "0" keeps today's caregiver ("Maria") until, or without, the saved profile;
+ * evaluator mode shows nothing until it arrives, so an evaluator never sees "Maria" as themselves.
+ */
+export function topBarIdentity(saved: Pick<Profile, "name" | "relation"> | undefined, evaluator: boolean): { name: string; relation: string; initial: string } {
+  const name = saved?.name ?? (evaluator ? "" : "Maria");
+  const relation = saved?.relation ?? (evaluator ? "" : "Filha do Seu José");
+  return { name, relation, initial: (name.trim()[0] ?? (evaluator ? "" : "M")).toUpperCase() };
+}

@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { Link } from "react-router";
 import { motion, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import { CalendarCard, VoiceChip, WhatsAppNotification } from "./cards";
@@ -47,7 +48,11 @@ function FloatingCard({
   );
 }
 
-export function Hero({ onOpenQr }: { onOpenQr: () => void }) {
+const primaryButton =
+  "group inline-flex items-center gap-2 rounded-full bg-ink px-7 py-4 text-[17px] leading-[22px] font-medium text-white transition-transform duration-200 ease-out-soft hover:-translate-y-0.5 active:scale-[0.98]";
+
+/** `entry`: in evaluator mode, the main button is "Entrar na plataforma" (signup first) instead of the QR. */
+export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string }) {
   const reduce = useReducedMotion();
   const ref = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end start"] });
@@ -120,14 +125,17 @@ export function Hero({ onOpenQr }: { onOpenQr: () => void }) {
             transition={{ duration: 0.6, ease: easeOutSoft, delay: 0.55 }}
             className="flex flex-wrap items-center gap-5 pt-2"
           >
-            <button
-              type="button"
-              onClick={onOpenQr}
-              className="group inline-flex items-center gap-2 rounded-full bg-ink px-7 py-4 text-[17px] leading-[22px] font-medium text-white transition-transform duration-200 ease-out-soft hover:-translate-y-0.5 active:scale-[0.98]"
-            >
-              Testar no celular
-              <span className="transition-transform duration-200 ease-out-soft group-hover:translate-x-1">→</span>
-            </button>
+            {entry ? (
+              <Link to={entry} className={primaryButton}>
+                Entrar na plataforma
+                <span className="transition-transform duration-200 ease-out-soft group-hover:translate-x-1">→</span>
+              </Link>
+            ) : (
+              <button type="button" onClick={onOpenQr} className={primaryButton}>
+                Simular no celular
+                <span className="transition-transform duration-200 ease-out-soft group-hover:translate-x-1">→</span>
+              </button>
+            )}
             <a href="#como-funciona" onClick={onAnchorClick} className="text-[17px] leading-[22px] font-medium text-ink underline underline-offset-4 hover:text-primary-strong">
               Ver como funciona
             </a>

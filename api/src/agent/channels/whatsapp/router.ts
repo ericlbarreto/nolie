@@ -10,6 +10,7 @@ import type { WhatsAppGateway } from "./gateway.js";
 import type { InboundMessage } from "./inbound.js";
 import { maskPhone, samePhone, toE164 } from "./phone.js";
 import { renderForWhatsApp } from "./render.js";
+import { parseNolieMessage } from "../../../onboarding/codes.js";
 
 export interface ConversationPort {
   /** The caregiver's conversation updated in the last 24 h, else a new one. */
@@ -23,8 +24,23 @@ export interface RouterOptions {
   store: AgentStore;
   directory: PeopleDirectory;
   conversations: ConversationPort;
-  /** The people this deployment serves (demo: one). */
-  personIds: () => string[];
+  /** The people this deployment serves (mode "0": the fixed Seu José). Unused when `ownerOf` is given. */
+  personIds: () => Promise<string[]>;
+  /**
+   * Evaluator mode: the sender is only ever the verified owner of an active demo person (this lookup). A number that
+   * is only someone's "outra pessoa", or any other member's, is an unknown number here.
+   */
+  ownerOf?: (phone: string) => Promise<string | undefined>;
+  /** Evaluator mode: a message from a resolved owner counts as use of that demo person (the idle expiry reads it). */
+  markUsed?: (personId: string) => Promise<void>;
+  /**
+   * Answers to the message being handled for a number that is not resolved to a caregiver (the "NOLIE <code>"
+   * answers, the unknown-number hint). Evaluator mode passes the ungated gateway: such a number just wrote to Nolie,
+   * but it is not a verified owner, so `gateway` would refuse it. Default: `gateway`.
+   */
+  replyGateway?: Pick<WhatsAppGateway, "sendText">;
+  /** What an unknown number hears (at most once an hour). Default: ask the family to add them. */
+  unknownReply?: string;
   transcribe?: (audio: Buffer, mime: string) => Promise<string>;
   /** Answers to the medicine question; without it the router never treats a text as an answer. */
   clarify?: ClarifyPort;
@@ -32,12 +48,19 @@ export interface RouterOptions {
   proposals?: { execute(id: string, caregiverId: string, decision: "confirm" | "cancel"): ReturnType<typeof executeProposal> };
   /** Keeps what was said in a consultation (the text only). */
   consultations?: { save(c: { personId: string; caregiverId: string; transcript: string; at: Date }): Promise<unknown> };
+  /**
+   * Evaluator mode: a "NOLIE <6 digits>" message confirms a signup. Handled before anything else; returns the
+   * reply (undefined = stay silent). Leave out (mode "0") and such a message is an ordinary one.
+   */
+  onboarding?: { confirm(waId: string, code: string): Promise<string | undefined> };
   webUrl?: string;
   now: () => Date;
   log?: (message: string) => void;
 }
 
 const UNKNOWN_REPLY = "Não reconheço este número. Peça a quem cuida de quem você acompanha para incluir você no Nolie.";
+/** Evaluator mode: an unknown number hears how to sign up, nothing else. */
+export const SIGNUP_HINT = "Não reconheço este número. Para testar a Nolie, faça o cadastro no site e mande daqui a mensagem com o código que aparece na tela.";
 const APOLOGY = "Não consegui responder agora. Tente de novo em instantes.";
 const UNSUPPORTED_REPLY = "Por enquanto eu só entendo texto e áudio.";
 const CONFIRM = /^\s*(sim|s|confirmo|ok)\s*[.!]?\s*$/i;
@@ -61,17 +84,21 @@ export function createChannelRouter(o: RouterOptions): { handle(messages: Inboun
 
   async function resolve(from: string): Promise<{ personId: string; caregiver: ContactRow } | undefined> {
     const phone = toE164(from);
-    for (const personId of o.personIds()) {
+    const owned = o.ownerOf ? await o.ownerOf(phone) : undefined;
+    const personIds = o.ownerOf ? (owned ? [owned] : []) : await o.personIds();
+    for (const personId of personIds) {
       const caregiver = (await o.directory.caregivers(personId)).find((c) => samePhone(c.phone, phone));
       if (caregiver) return { personId, caregiver };
     }
     return undefined;
   }
 
-  async function send(to: string, text: string): Promise<void> {
-    const res = await o.gateway.sendText(to, text);
+  async function send(to: string, text: string, gateway: Pick<WhatsAppGateway, "sendText"> = o.gateway): Promise<void> {
+    const res = await gateway.sendText(to, text);
     if (!res.ok) log(`whatsapp-router: send failed (${maskPhone(to)})`);
   }
+  /** An answer to the message just handled, for a number that is no caregiver (yet). */
+  const reply = (to: string, text: string) => send(to, text, o.replyGateway ?? o.gateway);
 
   /** Steps 1 to 3 of the order of handling. True when the text was an answer and needs no agent. */
   async function answered(text: string, to: string, who: { personId: string; caregiver: ContactRow }): Promise<boolean> {
@@ -170,11 +197,19 @@ export function createChannelRouter(o: RouterOptions): { handle(messages: Inboun
     let who: { personId: string; caregiver: ContactRow } | undefined;
     try {
       if (!(await o.store.claimInbound(m.id, o.now()))) return;
-      who = await resolve(m.from);
-      if (!who) {
-        if (await o.store.claimUnknownReply(m.from, o.now(), UNKNOWN_WINDOW_MS)) await send(toE164(m.from), UNKNOWN_REPLY);
+      // Before the agent and before the "unknown number" answer: the sender has no signup yet.
+      const code = o.onboarding && m.kind === "text" ? parseNolieMessage(m.text) : undefined;
+      if (code) {
+        const answer = await o.onboarding!.confirm(m.from, code);
+        if (answer) await reply(toE164(m.from), answer);
         return;
       }
+      who = await resolve(m.from);
+      if (!who) {
+        if (await o.store.claimUnknownReply(m.from, o.now(), UNKNOWN_WINDOW_MS)) await reply(toE164(m.from), o.unknownReply ?? UNKNOWN_REPLY);
+        return;
+      }
+      await o.markUsed?.(who.personId);
       if (who.caregiver.consents_whatsapp === false) {
         log(`whatsapp-router: no WhatsApp consent (${maskPhone(toE164(m.from))})`);
         return;

@@ -48,6 +48,18 @@ export function createDownsampler(fromRate: number, toRate = CLIP_RATE): { push(
 
 const modules = new WeakMap<AudioContext, Promise<void>>();
 
+/** Loads `/pcm-worklet.js` once per context (shared by the fall clip and continuous listening). Rejects without AudioWorklet. */
+export function loadPcmWorklet(ctx: AudioContext): Promise<void> {
+  if (!ctx.audioWorklet) return Promise.reject(new Error("no AudioWorklet"));
+  let loaded = modules.get(ctx);
+  if (!loaded) {
+    loaded = ctx.audioWorklet.addModule("/pcm-worklet.js");
+    loaded.catch(() => modules.delete(ctx));
+    modules.set(ctx, loaded);
+  }
+  return loaded;
+}
+
 /**
  * Records `ms` of the open microphone into a clip tied to the fall (`incident_ref` = the fall_detected id).
  * `onRecorded` runs once, as soon as the recording stops (or could not start), so listening can resume
@@ -75,12 +87,7 @@ export async function recordClip(o: {
   };
   try {
     if (!ctx.audioWorklet) return false;
-    let loaded = modules.get(ctx);
-    if (!loaded) {
-      loaded = ctx.audioWorklet.addModule("/pcm-worklet.js");
-      modules.set(ctx, loaded);
-    }
-    await loaded;
+    await loadPcmWorklet(ctx);
     let clip: ClipWriter | undefined;
     const ds = createDownsampler(ctx.sampleRate);
     src = ctx.createMediaStreamSource(stream);

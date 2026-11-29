@@ -4,6 +4,7 @@ import { updateIncidentWithRetry } from "../../db/update.js";
 import { describeLocation } from "../incident/location.js";
 import type { Effect } from "../incident/state-machine.js";
 import type { AdapterRegistry, IncidentContext } from "./types.js";
+import type { OutboundGate } from "../../onboarding/outbound.js";
 
 /** A step stuck in "sending" for this long is treated as failed (the server probably restarted). */
 export const SENDING_TIMEOUT_MS = 60_000;
@@ -20,7 +21,14 @@ export interface ConductorDeps {
   /** Multiplies every wait. `0.05` makes a 120 s wait last 6 s, for rehearsals. Default 1. */
   timeScale?: number;
   logger?: { warn: (message: string) => void; error: (message: string) => void };
+  /**
+   * Evaluator mode: a WhatsApp step reaches only the verified owner of the demo person (anyone else is skipped as
+   * "Sem consentimento"; calls still go out), and every send counts against that Seu José's daily budget.
+   */
+  outbound?: Pick<OutboundGate, "isOwner" | "take">;
 }
+
+const DAILY_LIMIT = { whatsapp: "Limite diário de mensagens atingido: não enviado", call: "Limite diário de ligações atingido: não enviado" } as const;
 
 function entry(
   at: Date,
@@ -182,13 +190,17 @@ export class EscalationConductor {
     const caregiver = await repo.getCaregiver(step.caregiver_id);
     const membership = (await repo.listMemberships(incident.person_id)).find((m) => m.caregiver_id === step.caregiver_id);
     if (!person || !caregiver || !membership) {
-      await this.finishStep(incident.id, step.order, { status: "failed", detail: "Cuidador não cadastrado" }, now);
+      // Skipped, not failed: a failure waits the retry delay, but there is nobody to retry; the next step goes on time.
+      await this.finishStep(incident.id, step.order, { status: "skipped", detail: "Cuidador não cadastrado" }, now);
       return;
     }
 
     // 2. Consent: the channel must be listed, and an automated call needs `accepts_ai_calls`.
     const isCall = step.channel === "phone_call" || step.channel === "whatsapp_call";
-    if (!membership.channels.includes(step.channel) || (isCall && !membership.accepts_ai_calls)) {
+    const isWhatsApp = step.channel === "whatsapp_message" || step.channel === "whatsapp_call";
+    const outbound = this.deps.outbound;
+    const notOwner = isWhatsApp && !!outbound && !(await outbound.isOwner(incident.person_id, caregiver.phone));
+    if (!membership.channels.includes(step.channel) || (isCall && !membership.accepts_ai_calls) || notOwner) {
       await this.finishStep(
         incident.id,
         step.order,
@@ -210,7 +222,14 @@ export class EscalationConductor {
       return;
     }
 
-    // 4. Send.
+    // 4. The demo person's daily budget (evaluator mode). Skipped, so the next step goes on time.
+    const kind = isCall ? "call" : "whatsapp";
+    if (outbound && !outbound.take(incident.person_id, kind)) {
+      await this.finishStep(incident.id, step.order, { status: "skipped", detail: DAILY_LIMIT[kind] }, this.now());
+      return;
+    }
+
+    // 5. Send.
     const adapter = this.deps.adapters[step.channel];
     let result: { status: "sent" | "failed"; provider_ref?: string; detail?: string };
     if (!adapter) {
@@ -329,6 +348,55 @@ export class EscalationConductor {
     });
     if (stored) this.deps.publish(stored, now);
     return stored;
+  }
+
+  /**
+   * Safety net for a WhatsApp step that Meta accepted and then refused for the closed 24 h window (131047):
+   * sends it again as the template, once, while the alert is still escalating. False when nothing was resent,
+   * so the caller marks the step failed as before.
+   */
+  async resendOutsideWindow(incidentId: string, order: number): Promise<boolean> {
+    const incident = await this.deps.repo.getIncident(incidentId);
+    const step = incident?.escalation?.steps.find((s) => s.order === order);
+    if (!incident || !step || incident.status !== "escalating" || (step.status !== "sent" && step.status !== "delivered")) return false;
+    if (incident.timeline.some((t) => t.data?.order === order && t.data?.resent === "template")) return false;
+    const adapter = this.deps.adapters[step.channel];
+    if (!adapter?.resendOutsideWindow) return false;
+    const now = this.now();
+    const context = await this.contextFor(incident, step, now);
+    if (!context) return false;
+    const outbound = this.deps.outbound;
+    if (outbound && (!(await outbound.isOwner(incident.person_id, context.caregiver.phone)) || !outbound.take(incident.person_id, "whatsapp"))) return false;
+    let result: { status: "sent" | "failed"; provider_ref?: string };
+    try {
+      result = await adapter.resendOutsideWindow(step, context);
+    } catch {
+      return false;
+    }
+    if (result.status !== "sent") return false;
+    const stored = await updateIncidentWithRetry(this.deps.repo, incidentId, (current) => {
+      const target = current.escalation?.steps.find((s) => s.order === order);
+      if (!target || (target.status !== "sent" && target.status !== "delivered")) return undefined;
+      const next = structuredClone(current);
+      const nextStep = next.escalation!.steps.find((s) => s.order === order)!;
+      nextStep.status = "sent";
+      if (result.provider_ref) nextStep.provider_ref = result.provider_ref;
+      next.updated_at = now;
+      next.timeline.push(entry(now, "step_sent", "WhatsApp fora da janela: reenviado como modelo", { order, channel: nextStep.channel, resent: "template" }, nextStep.caregiver_id));
+      return next;
+    });
+    if (stored) this.deps.publish(stored, now);
+    return !!stored;
+  }
+
+  private async contextFor(incident: Incident, step: EscalationStep, now: Date): Promise<IncidentContext | undefined> {
+    const { repo } = this.deps;
+    const person = await repo.getPerson(incident.person_id);
+    const caregiver = await repo.getCaregiver(step.caregiver_id);
+    const membership = (await repo.listMemberships(incident.person_id)).find((m) => m.caregiver_id === step.caregiver_id);
+    if (!person || !caregiver || !membership) return undefined;
+    const place = describeLocation(incident.location, now);
+    return { incident, person, caregiver, membership, at: now, locationText: place.text, locationLink: place.link };
   }
 
   /** Development only: answers as if the caregiver had replied. */

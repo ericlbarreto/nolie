@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createChannelRouter, type ConversationPort } from "../../../src/agent/channels/whatsapp/router.js";
+import { createChannelRouter, SIGNUP_HINT, type ConversationPort } from "../../../src/agent/channels/whatsapp/router.js";
 import type { FamilyAgent, Reply, Turn } from "../../../src/agent/agent.js";
 import type { AgentStore } from "../../../src/agent/store.js";
 import { createMemoryAgentStore } from "../memory-store.js";
@@ -15,7 +15,7 @@ const APOLOGY = "Não consegui responder agora. Tente de novo em instantes.";
 const contact = (id: string, name: string, phone: string, over: Partial<ContactRow> = {}): ContactRow =>
   ({ id, elder_id: "p1", name, phone, role: "filha", is_checker: true, checker_order: 1, ...over });
 
-function setup(o: { caregivers?: ContactRow[]; agent?: (t: Turn) => Promise<Reply>; transcribe?: (a: Buffer, m: string) => Promise<string>; noTranscribe?: boolean; download?: MediaResult; send?: () => Promise<SendResult> } = {}) {
+function setup(o: { caregivers?: ContactRow[]; agent?: (t: Turn) => Promise<Reply>; transcribe?: (a: Buffer, m: string) => Promise<string>; noTranscribe?: boolean; download?: MediaResult; send?: () => Promise<SendResult>; ownerOf?: (phone: string) => Promise<string | undefined> } = {}) {
   let clock = T0;
   const turns: Turn[] = [];
   const agent: FamilyAgent = {
@@ -69,11 +69,39 @@ function setup(o: { caregivers?: ContactRow[]; agent?: (t: Turn) => Promise<Repl
   };
   const log = vi.fn();
   const transcribe = o.noTranscribe ? undefined : (o.transcribe ?? (async () => "tomei o remédio"));
-  const router = createChannelRouter({ agent, gateway, store, directory, conversations, personIds: () => ["p1"], transcribe, webUrl: "https://nolie.example", now: () => clock, log });
-  return { router, turns, sent, downloads, conversationsList, log, setNow: (d: Date) => { clock = d; } };
+  const replies: { to: string; text: string }[] = [];
+  const evaluator = o.ownerOf
+    ? { ownerOf: o.ownerOf, unknownReply: SIGNUP_HINT, replyGateway: { async sendText(to: string, t: string) { replies.push({ to, text: t }); return { ok: true as const, id: "r" }; } } }
+    : {};
+  const personIds = vi.fn(async () => ["p1"]);
+  const router = createChannelRouter({ agent, gateway, store, directory, conversations, personIds, transcribe, webUrl: "https://nolie.example", now: () => clock, log, ...evaluator });
+  return { router, turns, sent, replies, personIds, downloads, conversationsList, log, setNow: (d: Date) => { clock = d; } };
 }
 
 const text = (id: string, body: string, from = "558988161225"): InboundMessage => ({ id, from, at: T0.toISOString(), kind: "text", text: body });
+
+describe("channel router in evaluator mode (ownerOf)", () => {
+  const ownerIsMaria = async (phone: string) => (phone.replace(/\D/g, "").endsWith("88161225") ? "p1" : undefined);
+
+  it("a verified owner reaches the agent of their own Seu José", async () => {
+    const s = setup({ ownerOf: ownerIsMaria });
+    await s.router.handle([text("m1", "oi")]);
+    expect(s.turns.map((t) => [t.personId, t.caregiverId])).toEqual([["p1", "c1"]]);
+    expect(s.sent).toEqual([{ to: MARIA, text: "Resposta." }]);
+    expect(s.personIds).not.toHaveBeenCalled();
+  });
+
+  it("a member who is not the verified owner is an unknown number: the signup hint, through the reply gateway, and no agent", async () => {
+    const s = setup({ ownerOf: ownerIsMaria });
+    await s.router.handle([text("m1", "oi", "5511911112222")]);
+    expect(s.turns).toEqual([]);
+    expect(s.sent).toEqual([]);
+    expect(s.replies).toEqual([{ to: "+5511911112222", text: SIGNUP_HINT }]);
+    // At most once an hour.
+    await s.router.handle([text("m2", "oi de novo", "5511911112222")]);
+    expect(s.replies).toHaveLength(1);
+  });
+});
 
 describe("channel router", () => {
   it("answers a caregiver whose number lacks the ninth digit and records the conversation", async () => {

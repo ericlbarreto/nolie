@@ -1,6 +1,7 @@
 import { afterAll, beforeAll,  expect, it } from "vitest";
 import { loadVoiceConfig as loadConfig } from "../../src/voice/config.js";
 import { DEMO_ELDER_ID } from "../../src/voice/store.js";
+import { autoAlias } from "../../src/voice/text.js";
 import { buildVoiceApp as buildApp, all, one, settle, useMongo, suite } from "./harness.js";
 import { runDueActions, runDueReminders } from "../../src/voice/engine.js";
 import { demoPrices, openaiTranscriber, type Notifier, type PriceProvider } from "../../src/voice/providers.js";
@@ -69,15 +70,15 @@ suite("remedio acabando (alta confianca)", () => {
     expect(todos.filter((t) => t.text === "Comprar remédio da pressão (Losartana 50 mg)")).toHaveLength(1);
   });
 
-  it("'remedio da pressao' sem dizer o nome: a tarefa e o aviso ficam com as palavras dele, nunca o remedio do cadastro", async () => {
+  it("'remedio da pressao' sem dizer o nome: a tarefa e o aviso trazem as palavras dele e o remedio do cadastro", async () => {
     const { deps, post, db, sent } = await setup();
     await post("Meu remédio da pressão acabou, alguém precisa comprar.");
     advance(11);
     await runDueActions(deps);
     const todos = await db.todosOf(ELDER, 50);
-    expect(todos.map((t) => t.text)).toEqual(["Comprar remédio da pressão"]);
+    expect(todos.map((t) => t.text)).toEqual(["Comprar remédio da pressão (Losartana 50 mg)"]);
     expect(sent.length).toBeGreaterThan(0);
-    for (const m of sent) expect(JSON.stringify(m)).not.toMatch(/Losartana|50 mg/);
+    for (const m of sent) expect(m.text).toContain("remédio da pressão (Losartana 50 mg)");
   });
 
   it("a busca de preco recebe so remedio, dose e cidade (nunca o nome do idoso)", async () => {
@@ -123,6 +124,66 @@ suite("remedio acabando (alta confianca)", () => {
     expect(sent).toHaveLength(3); // so a mensagem do esquecimento
     expect(sent[0]!.text).toContain("esqueceu de tomar");
     expect(sent[0]!.text).toContain("não orienta dose");
+  });
+});
+
+suite("a finalidade do remedio diz qual remedio do cadastro ele quis dizer", () => {
+  it("o remedio da pressao acabou preenche a Losartana", async () => {
+    const { post } = await setup();
+    const { body } = await post("O remédio da pressão acabou.");
+    expect(body.events.map((e: any) => e.type)).toEqual(["medication_out"]);
+    expect(body.events[0].details).toMatchObject({
+      medication_id: "md_pressao", medication_name: "Losartana", medication_dose: "50 mg", medication_source: "purpose", medication_spoken: "remédio da pressão",
+    });
+    expect(body.needs_confirmation).toBe(false);
+    expect(body.actions.map((a: any) => a.kind)).toContain("price_quote");
+  });
+  it("dois remedios para pressao ficam para conferencia", async () => {
+    const { post, db } = await setup();
+    await db.insertMed({ id: "md_anlo", elder_id: ELDER, alias: "o de pressão", name: "Anlodipino", dose: "5 mg", purpose: "pressão", stock_status: "ok" });
+    const { body } = await post("O remédio da pressão acabou.");
+    expect(body.needs_confirmation).toBe(true);
+    expect(body.events[0].details.medication_name).toBeUndefined();
+    expect(body.events[0].details.medication_id).toBeUndefined();
+  });
+  it("a pressao acabou de subir nao vira compra", async () => {
+    const { post } = await setup();
+    const { body } = await post("A pressão acabou de subir.");
+    expect(body.events.map((e: any) => e.type)).not.toContain("medication_out");
+    expect(body.actions.map((a: any) => a.kind)).not.toContain("price_quote");
+  });
+  for (const medication_text of ["o remédio do colesterol", "colesterol"]) {
+    it(`remedio cadastrado pelo app (finalidade colesterol), evento do LLM com medication_text "${medication_text}": preenche a Sinvastatina`, async () => {
+      const extractFn = async () => [{ type: "medication_out" as const, raw_quote: "acabou o remédio do colesterol", confidence: 0.95, urgent: false, medication_text }];
+      const { post, db } = await setup({}, { extractFn });
+      // the alias the medicines route stores: autoAlias("colesterol", "Sinvastatina")
+      await db.insertMed({ id: "md_sinva", elder_id: ELDER, alias: autoAlias("colesterol", "Sinvastatina"), name: "Sinvastatina", dose: "20 mg", purpose: "colesterol", stock_status: "ok" });
+      const { body } = await post("acabou o remédio do colesterol");
+      expect(body.events[0].details).toMatchObject({ medication_id: "md_sinva", medication_name: "Sinvastatina", medication_dose: "20 mg", medication_source: "purpose" });
+      expect(body.needs_confirmation).toBe(false);
+      expect(body.actions.map((a: any) => a.kind)).toContain("price_quote");
+    });
+  }
+  it("o medication_text do LLM que ele nao falou nao escolhe remedio do cadastro", async () => {
+    const extractFn = async () => [{ type: "medication_out" as const, raw_quote: "Acabou meu remédio.", confidence: 0.95, urgent: false, medication_text: "remédio da pressão" }];
+    const { post } = await setup({}, { extractFn });
+    const { body } = await post("Acabou meu remédio.");
+    const med = body.events.find((e: any) => e.type === "medication_out");
+    expect(med.details.medication_id).toBeUndefined();
+    expect(med.details.medication_name).toBeUndefined();
+    // no price search runs on its own: a held one waits for the caregiver to name the medicine
+    expect(body.actions.filter((a: any) => a.kind === "price_quote" && a.status !== "needs_confirmation")).toEqual([]);
+    expect(body.needs_confirmation).toBe(true);
+  });
+  it("acabou o remedio. A dor voltou nao preenche remedio de dor", async () => {
+    const { post, db } = await setup();
+    await db.insertMed({ id: "md_dipirona", elder_id: ELDER, alias: "o de dor", name: "Dipirona", dose: "500 mg", purpose: "dor", stock_status: "ok" });
+    const { body } = await post("Acabou o remédio. A dor voltou.");
+    const med = body.events.find((e: any) => e.type === "medication_out");
+    expect(med).toBeDefined();
+    expect(med.details.medication_name).toBeUndefined();
+    expect(med.details.medication_id).toBeUndefined();
+    expect(body.needs_confirmation).toBe(true);
   });
 });
 

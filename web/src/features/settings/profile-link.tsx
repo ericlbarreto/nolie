@@ -1,7 +1,8 @@
 import { NavLink } from "react-router";
 import { Avatar } from "../../components/brand";
 import { API_URL, CAREGIVER_ID } from "../../lib/api";
-import { useProfile } from "./profile";
+import { getBoot } from "../../lib/session";
+import { topBarIdentity, useProfile } from "./profile";
 
 /**
  * The caregiver in the top bar. With the API on, it is a link to the settings page (`/config/:userId`);
@@ -9,11 +10,10 @@ import { useProfile } from "./profile";
  */
 export function ProfileLink({ compact = false }: { compact?: boolean }) {
   const profile = useProfile();
-  const name = profile.data?.name ?? "Maria";
-  const relation = profile.data?.relation ?? "Filha do Seu José";
+  const { name, relation, initial } = topBarIdentity(profile.data, getBoot().required);
   const who = (
     <>
-      <Avatar initial={(name.trim()[0] ?? "M").toUpperCase()} />
+      <Avatar initial={initial} />
       {!compact && (
         <div className="flex flex-col text-left">
           <span className="text-[14px] leading-[18px] font-medium text-ink">{name}</span>
@@ -26,7 +26,7 @@ export function ProfileLink({ compact = false }: { compact?: boolean }) {
   return (
     <NavLink
       to={`/config/${encodeURIComponent(profile.data?.caregiver_id ?? CAREGIVER_ID)}`}
-      aria-label={`Configurações de ${name}`}
+      aria-label={name ? `Configurações de ${name}` : "Configurações"}
       className={({ isActive }) => `flex items-center gap-2.5 rounded-full py-1 pr-3 pl-1 transition-colors hover:bg-[#F2F1F4] ${isActive ? "bg-[#F2F1F4]" : ""}`}
     >
       {who}

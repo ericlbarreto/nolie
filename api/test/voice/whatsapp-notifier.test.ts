@@ -25,6 +25,11 @@ describe("metaWhatsAppNotifier (safety)", () => {
     expect((await n.send({ name: "M", phone: MINE }, "2")).error).toBe("send_limit_reached");
     expect(f.calls).toHaveLength(1);
   });
+  it("evaluator mode (allowAny): no allow-list, the owners-only gate in front of it has checked the recipient", async () => {
+    const { n, f } = mkMeta(undefined, { allowTo: [], allowAny: true });
+    expect((await n.send({ name: "A", phone: "+5511999990000" }, "x")).ok).toBe(true);
+    expect(f.calls).toHaveLength(1);
+  });
   it("a refusal (window closed) is reported without the number or the token", async () => {
     const logs: string[] = [];
     const { n } = mkMeta(fake(400, { error: { code: 131047, message: `Re-engagement message to ${MINE.slice(1)}` } }), { log: (m) => logs.push(m) });

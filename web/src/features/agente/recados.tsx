@@ -43,10 +43,10 @@ export function ViewToggle({ view, onView }: { view: RecadosView; onView: (v: Re
 
 /** Links that prove what the agent did: the event in Google Agenda, the Nolie agenda file, the cheapest offer found. */
 export function Proof({ proof }: { proof: NonNullable<Recado["proof"]> }) {
-  const link = "font-medium text-ink underline underline-offset-4";
+  const link = "font-medium text-ink underline underline-offset-4 [overflow-wrap:anywhere]";
   const cheapest = proof.prices ? [...proof.prices.offers].sort((a, b) => a.price.localeCompare(b.price, "pt-BR", { numeric: true }))[0] : undefined;
   return (
-    <p className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs leading-[18px] text-ink-muted" data-testid="proof">
+    <p className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs leading-[18px] [overflow-wrap:anywhere] text-ink-muted" data-testid="proof">
       {proof.googleLink && <a className={link} href={proof.googleLink} target="_blank" rel="noreferrer">Ver o evento no Google Agenda ↗</a>}
       {proof.agendaIcs && <a className={link} href={proof.agendaIcs}>Baixar o evento (.ics)</a>}
       {proof.prices && cheapest && (
@@ -69,6 +69,15 @@ export function recadoStatus(r: Recado, tasks: Task[]): { text: string; tone: "i
     default:
       return { text: "Sem responsável", tone: "pending" };
   }
+}
+
+/**
+ * The "Como está" line of a recado's detail page, or `null` when it would only repeat what the steps already say
+ * ("Registrado", "Agenda criada"). It is shown when the recado has a task: then it says who acts on it.
+ */
+export function recadoOwnerState(r: Recado, tasks: Task[]): ReturnType<typeof recadoStatus> | null {
+  if (!r.taskId || !tasks.some((t) => t.id === r.taskId)) return null;
+  return recadoStatus(r, tasks);
 }
 
 export const toneClass = { ink: "text-ink", pending: "text-pending", resolved: "text-resolved" };
@@ -138,12 +147,12 @@ export function WeekView() {
                   return (
                     <li
                       key={it.time}
-                      className={`flex items-center gap-3 md:gap-[20px] ${
+                      className={`flex flex-wrap items-center gap-x-3 gap-y-1 md:flex-nowrap md:gap-[20px] ${
                         many ? `py-[14px] ${last ? "" : "border-b border-primary-soft"}` : "pt-[14px] pb-[18px]"
                       }`}
                     >
                       <span className="w-[48px] shrink-0 text-base leading-[22px] font-semibold text-ink md:w-[56px]">{it.time}</span>
-                      <span className="min-w-0 grow basis-0 text-base leading-[22px] font-semibold text-ink">{it.quote}</span>
+                      <span className="min-w-0 grow basis-0 text-base leading-[22px] font-semibold [overflow-wrap:anywhere] text-ink">{it.quote}</span>
                       {doneBy && <span className="shrink-0 text-xs leading-[18px] font-medium text-resolved">Feito por {doneBy}</span>}
                       <CategoryChip category={it.category} />
                     </li>

@@ -101,7 +101,8 @@ export function elevenlabsSpeaker(o: { apiKey: string; voiceId: string; fetchImp
 
 // ---------- Notificacao (WhatsApp) ----------
 export interface Notifier {
-  send(to: { name: string; phone: string }, text: string): Promise<{ ok: boolean; id?: string; error?: string }>;
+  /** `ctx.elderId`: the elder the message is about (evaluator mode sends only to that elder's verified owner). */
+  send(to: { name: string; phone: string }, text: string, ctx?: { elderId: string }): Promise<{ ok: boolean; id?: string; error?: string }>;
 }
 
 /** Nao envia nada de verdade: a mensagem fica registrada no outbox (previa para o front/demo). */

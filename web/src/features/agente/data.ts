@@ -6,7 +6,7 @@
 
 /** The demo people are `maria`, `pedro`, `ana`; with the API on it is the server's caregiver id. */
 export type PersonId = string;
-export type Category = "Remédio" | "Consulta" | "Saúde" | "Pedido" | "Sono";
+export type Category = "Remédio" | "Consulta" | "Saúde";
 
 export interface Person {
   id: PersonId;
@@ -106,16 +106,6 @@ export const initialTasks: Task[] = [
     detail: "Hospital Santa Clara · Av. Central, 900",
     owner: { kind: "person", person: "maria", since: "às 10h52", via: "pelo WhatsApp" },
   },
-  {
-    id: "lampada",
-    category: "Pedido",
-    requestedAt: "ontem",
-    title: "Trocar a lâmpada da cozinha",
-    short: "Lâmpada da cozinha",
-    quote: "\"Preciso de alguém pra trocar a lâmpada\"",
-    owner: { kind: "person", person: "pedro", since: "ontem" },
-    done: { by: "pedro", when: "ontem, 18h", quoteWhen: "ontem" },
-  },
 ];
 
 /* ------------------------------------------------------------------ Recados */
@@ -205,11 +195,6 @@ export const weekGroups: WeekGroup[] = [
     ],
   },
   {
-    id: "d14",
-    label: "Sábado, 14",
-    items: [{ time: "16h30", quote: "\"Preciso de alguém pra trocar a lâmpada\"", category: "Pedido", taskId: "lampada" }],
-  },
-  {
     id: "d13",
     label: "Sexta, 13",
     items: [{ time: "16h20", quote: "\"Fiquei tonto quando levantei do sofá\"", category: "Saúde" }],
@@ -218,11 +203,6 @@ export const weekGroups: WeekGroup[] = [
     id: "d11",
     label: "Quarta, 11",
     items: [{ time: "14h05", quote: "\"Tô meio tonto depois do almoço\"", category: "Saúde" }],
-  },
-  {
-    id: "d9",
-    label: "Segunda, 9",
-    items: [{ time: "8h40", quote: "\"Dormi mal essa noite\"", category: "Sono" }],
   },
 ];
 

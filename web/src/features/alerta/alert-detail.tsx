@@ -40,21 +40,19 @@ function useAgo(startedAt: string) {
   return { long: `há ${h} ${h === 1 ? "hora" : "horas"}`, short: `há ${h} h` };
 }
 
-function SamuCard({ desktop }: { desktop: boolean }) {
+function SamuCard() {
   return (
     <motion.section
       key="samu"
       initial={false}
       exit={{ opacity: 0, height: 0 }}
       transition={{ duration: 0.4, ease: easeOutSoft }}
-      className={`flex flex-col gap-3 overflow-hidden rounded-lg border-2 border-urgent-soft ${desktop ? "px-7 py-6" : "p-5"}`}
+      className="flex flex-col gap-3 overflow-hidden rounded-lg border border-urgent-soft bg-white p-5 md:p-7"
     >
-      <p className="text-base/normal text-ink">Se você acha que é grave, não espere a Nolie.</p>
+      <p className="text-[15px] leading-6 text-ink">Se você acha que é grave, não espere a Nolie.</p>
       <a
         href="tel:192"
-        className={`flex h-touch shrink-0 items-center justify-center rounded-md bg-urgent text-base leading-[22px] text-white transition-opacity duration-200 hover:opacity-90 ${
-          desktop ? "font-bold" : "font-medium"
-        }`}
+        className="flex min-h-11 shrink-0 items-center justify-center rounded-md bg-urgent px-[18px] text-[15px] leading-5 font-semibold text-white transition-opacity duration-200 hover:opacity-90"
       >
         Ligar para o SAMU 192
       </a>
@@ -107,11 +105,11 @@ function DetailView(p: DetailProps) {
       onAck={p.onAck}
     />
   );
-  const escalation = <Escalation rows={rows} desktop={desktop} />;
+  const escalation = <Escalation rows={rows} />;
   const chart = <MotionChart desktop={desktop} impactG={incident.sensor_trace.impact_g} live={p.live} />;
   const clipOnly = audioPlacement(!!p.triage, p.clip) === "clip-only";
   const triageCard = clipOnly ? (
-    <ClipCard desktop={desktop} seconds={incident.clip?.seconds ?? CLIP_SECONDS} clip={p.clip ?? null} pending={p.clipPending} />
+    <ClipCard seconds={incident.clip?.seconds ?? CLIP_SECONDS} clip={p.clip ?? null} pending={p.clipPending} />
   ) : (
     p.triage && <Triage
       desktop={desktop}
@@ -123,14 +121,14 @@ function DetailView(p: DetailProps) {
       pending={p.clipPending}
     />
   );
-  const samu = <AnimatePresence initial={false}>{!resolved && <SamuCard desktop={desktop} />}</AnimatePresence>;
+  const samu = <AnimatePresence initial={false}>{!resolved && <SamuCard />}</AnimatePresence>;
 
   if (desktop) {
     return (
       <>
         {header}
-        <div className="flex items-start gap-12 px-16 pt-10 pb-12">
-          <div className="flex min-w-0 grow-[2] basis-0 flex-col gap-8">
+        <div className="flex max-w-[1228px] items-start gap-6 px-16 pt-7 pb-14">
+          <div className="flex min-w-0 grow-[2] basis-0 flex-col gap-6">
             {chart}
             {triageCard}
           </div>
@@ -146,7 +144,7 @@ function DetailView(p: DetailProps) {
   return (
     <>
       {header}
-      <div className="flex flex-col gap-5 px-4 pt-5 pb-6">
+      <div className="flex flex-col gap-6 px-5 pt-6 pb-14">
         {escalation}
         {chart}
         {triageCard}
@@ -202,8 +200,8 @@ const VERDICT: Record<NonNullable<IncidentView["triage"]>["verdict"], { label: s
 function BackToPainel({ message }: { message: string }) {
   return (
     <div className="flex flex-col items-start gap-4 px-5 py-10 md:px-16">
-      <p className="text-lg/normal text-ink">{message}</p>
-      <Link to="/painel" className="text-base font-bold text-ink underline underline-offset-4">
+      <p className="text-base leading-[26px] text-ink">{message}</p>
+      <Link to="/painel" className="text-[14px] leading-5 font-medium text-ink underline underline-offset-4">
         Voltar ao painel
       </Link>
     </div>

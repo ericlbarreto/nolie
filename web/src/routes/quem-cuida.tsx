@@ -15,14 +15,14 @@ import { DiaryChip } from "../features/diario/ui";
 
 interface Member { id: string; name: string; role: string }
 const DEMO_MEMBERS: Member[] = [
-  { id: "cg_maria", name: caregiverNames.cg_maria!, role: "filha" },
+  { id: CAREGIVER_ID, name: caregiverNames[CAREGIVER_ID]!, role: "filha" },
   { id: "cg_pedro", name: caregiverNames.cg_pedro!, role: "filho" },
   { id: "cg_ana", name: caregiverNames.cg_ana!, role: "neta" },
 ];
 const WEEK_MS = 7 * 86_400_000;
 const SHORT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const when = (iso: string) => `${SHORT[new Date(Date.parse(iso) - 3 * 3_600_000).getUTCDay()]} ${new Date(Date.parse(iso) - 3 * 3_600_000).getUTCDate()}, ${spTime(iso)}`;
-const category = (t: ApiTask) => (t.category === "Remédio" ? "Remédio" : "Consulta");
+const category = (t: ApiTask) => (t.category === "Remédio" || t.category === "Consulta" ? t.category : "Saúde");
 
 function Avatar({ name, dark = true, size = 32 }: { name: string; dark?: boolean; size?: number }) {
   return (
@@ -44,7 +44,7 @@ function TaskCard({ t, members, onAssign, busy }: { t: ApiTask; members: Member[
         {t.owner.kind === "person" ? `Assumiu ${when(t.owner.since)}` : t.owner.kind === "group" ? "Perguntado à família, sem resposta" : `Recado de ${when(t.requested_at)} · ninguém assumiu`}
       </span>
       {nobody && onAssign && (
-        <span className="mt-1 flex items-center gap-1.5">
+        <span className="mt-1 flex flex-wrap items-center gap-1.5">
           <span className="text-[12px] leading-4 text-ink-muted">Dar para</span>
           {members.map((m) => (
             <button
@@ -93,10 +93,10 @@ export default function QuemCuida() {
   };
 
   const stats = [
-    { n: open.length, label: open.length === 1 ? "tarefa aberta" : "tarefas abertas", accent: false },
-    { n: nobody.length, label: "sem responsável", accent: nobody.length > 0 },
-    { n: doneWeek.length, label: "feitas nos últimos 7 dias", accent: false },
-    { n: members.length, label: members.length === 1 ? "pessoa da família" : "pessoas da família", accent: false },
+    { n: open.length, label: open.length === 1 ? "tarefa aberta" : "tarefas abertas", accent: false, edit: false },
+    { n: nobody.length, label: "sem responsável", accent: nobody.length > 0, edit: false },
+    { n: doneWeek.length, label: "feitas nos últimos 7 dias", accent: false, edit: false },
+    { n: members.length, label: members.length === 1 ? "pessoa da família" : "pessoas da família", accent: false, edit: true },
   ];
 
   return (
@@ -122,6 +122,11 @@ export default function QuemCuida() {
             <div key={s.label} className={`flex flex-1 flex-col gap-0.5 ${i > 0 ? "md:border-l md:border-white/20 md:pl-7" : ""} ${i % 2 ? "pl-5 md:pl-7" : ""}`}>
               <span className={`text-[40px] leading-[44px] font-semibold tracking-[-0.02em] ${s.accent ? "text-[#FFD08A]" : "text-white"}`}>{tasks ? s.n : "–"}</span>
               <span className="text-sm leading-5 text-[#C9C4D3]">{s.label}</span>
+              {s.edit && (
+                <Link to="/config?tab=familia" className="mt-1 w-fit text-sm leading-5 font-semibold text-white underline underline-offset-4 hover:text-primary">
+                  Editar família
+                </Link>
+              )}
             </div>
           ))}
         </div>
@@ -171,13 +176,13 @@ export default function QuemCuida() {
           </div>
           {doneWeek.length === 0 && <p className="text-sm text-ink-muted">Nenhuma tarefa marcada como feita nesta semana.</p>}
           {doneWeek.map((t) => (
-            <Link key={t.id} to={taskPath(t.id)} className="flex items-center gap-3.5 border-t border-[#F0EDF4] py-3 hover:bg-[#FCFBFD]">
-              <span className="w-24 shrink-0">
+            <Link key={t.id} to={taskPath(t.id)} className="flex flex-col items-start gap-1 border-t border-[#F0EDF4] py-3 hover:bg-[#FCFBFD] md:flex-row md:items-center md:gap-3.5">
+              <span className="shrink-0 md:w-24">
                 <DiaryChip category={category(t)} />
               </span>
-              <span className="flex-1 text-[15px] leading-5 font-medium text-ink">{t.title}</span>
+              <span className="min-w-0 text-[15px] leading-5 font-medium [overflow-wrap:anywhere] text-ink md:flex-1">{t.title}</span>
               <span className="text-sm leading-5 font-medium text-ink-muted">{t.done!.name}</span>
-              <span className="w-[110px] text-right text-[13px] leading-[18px] text-[#8E879B]">{when(t.done!.at)}</span>
+              <span className="text-[13px] md:w-[110px] md:text-right leading-[18px] text-[#8E879B]">{when(t.done!.at)}</span>
             </Link>
           ))}
         </section>

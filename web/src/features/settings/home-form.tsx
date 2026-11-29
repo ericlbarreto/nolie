@@ -1,6 +1,7 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiPut, PERSON_ID } from "../../lib/api";
+import { Field, input, Note, SaveBar, type NoteValue } from "./ui";
 
 /**
  * The "Casa" tab: the home address of the person being looked after. It is what the agent uses to look for pharmacies
@@ -9,17 +10,6 @@ import { ApiError, apiGet, apiPut, PERSON_ID } from "../../lib/api";
 interface Home { person_id: string; name: string; address: string; city: string; state: string; postal_code: string }
 
 const path = `/api/persons/${PERSON_ID}/home`;
-const input = "w-full rounded-[10px] border border-rule bg-white px-3 py-2 text-[14px] leading-5 text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink";
-
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-[13px] leading-5 font-medium text-ink">{label}</label>
-      {children}
-      {hint && <p className="text-xs leading-[18px] text-ink-muted">{hint}</p>}
-    </div>
-  );
-}
 
 export function HomeForm() {
   const q = useQuery({ queryKey: ["voice", "home"], queryFn: () => apiGet<Home>(path) });
@@ -32,7 +22,7 @@ function HomeFields({ home }: { home: Home }) {
   const uid = useId();
   const initial = { address: home.address, city: home.city, state: home.state, postal_code: home.postal_code };
   const [form, setForm] = useState(initial);
-  const [note, setNote] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [note, setNote] = useState<NoteValue>(null);
   const [saving, setSaving] = useState(false);
   const dirty = (Object.keys(initial) as (keyof typeof initial)[]).some((k) => form[k] !== initial[k]);
   // A fresh address from the server (after saving) fills the form again, unless something is being typed.
@@ -66,11 +56,8 @@ function HomeFields({ home }: { home: Home }) {
         <Field id={`${uid}-state`} label="UF"><input id={`${uid}-state`} className={input} value={form.state} onChange={set("state")} maxLength={2} autoComplete="address-level1" placeholder="PE" /></Field>
         <Field id={`${uid}-cep`} label="CEP"><input id={`${uid}-cep`} className={input} inputMode="numeric" value={form.postal_code} onChange={set("postal_code")} maxLength={9} autoComplete="postal-code" placeholder="00000-000" /></Field>
       </div>
-      {note && <p role="status" className={`rounded-[10px] px-3 py-2 text-[13px] leading-5 ${note.tone === "ok" ? "bg-resolved-soft text-resolved" : "bg-[#FDECEA] text-[#7A1710]"}`}>{note.text}</p>}
-      <div className="flex gap-2">
-        <button type="submit" disabled={!dirty || saving} className="cursor-pointer rounded-full bg-ink px-4 py-2 text-[14px] leading-5 font-medium text-white transition-colors hover:bg-primary-strong disabled:cursor-default disabled:opacity-50">{saving ? "Salvando…" : "Salvar"}</button>
-        {dirty && <button type="button" onClick={() => { setForm(initial); setNote(null); }} className="cursor-pointer rounded-full border border-rule px-4 py-2 text-[14px] leading-5 font-medium text-ink hover:bg-[#F2F1F4]">Descartar</button>}
-      </div>
+      <Note note={note} />
+      <SaveBar dirty={dirty} saving={saving} onDiscard={() => { setForm(initial); setNote(null); }} />
     </form>
   );
 }

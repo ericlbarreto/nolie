@@ -49,7 +49,7 @@ Decision (Eric): the system must not name a room, because nothing in the product
 
 ## Real channels on a trial account (2026-11-23)
 
-- **Twilio call**: a trial refuses inline `Twiml` and any parameter beyond `To`, `From`, `Url`, `StatusCallback`. The adapter sends `Url` and Twilio fetches the script at `POST /api/webhooks/twilio/voice/twiml`. The trial proxy (`TwilioProxy`) sends no `X-Twilio-Signature`, so `TWILIO_ALLOW_UNSIGNED=1` (default `0`, trial/demo only) accepts requests with no signature; a wrong signature is still refused. After an upgrade, leave it at `0`.
+- **Twilio call**: a trial refuses inline `Twiml` and any parameter beyond `To`, `From`, `Url`, `StatusCallback`. The adapter sends `Url` and Twilio fetches the script at `POST /api/webhooks/twilio/voice/twiml`. The trial proxy (`TwilioProxy`) sends no `X-Twilio-Signature`, so `TWILIO_ALLOW_UNSIGNED=1` (default `0`, trial/demo only) accepts requests with no signature; a wrong signature is still refused. After an upgrade, leave it at `0`. `TWILIO_CALLS=off` (default `on`) keeps the call step in every alert and the screens still read "Ligando para ...", but nothing is dialed: it saves the trial's call quota while testing.
 - **WhatsApp**: the Twilio trial accepts only pre-defined content, so the alert uses the Meta Cloud API (approved template `queda_detectada`). A Twilio WhatsApp adapter (`TWILIO_WHATSAPP_FROM`, free text) exists for a paid account; Meta wins when both are configured.
 - Tried against the real Meta test number and the real Twilio trial: the WhatsApp message was delivered and read (receipts arrived signed); the call rang and the script was served. Pressing 1 (`gather`) was not confirmed.
 

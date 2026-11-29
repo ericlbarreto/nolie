@@ -206,3 +206,16 @@ suite("rotas: configurar o Google Agenda pela tela", () => {
     expect((await app.inject({ method: "GET", url: "/api/voice/v1/elders/nao/integrations/google" })).statusCode).toBe(404);
   });
 });
+
+suite("modo avaliador (ONBOARDING_REQUIRED=1)", () => {
+  it("a agenda do servidor (.env, GOOGLE_CALENDAR_ID) nunca vale para um Seu José de demonstração", async () => {
+    const store = await h.fresh();
+    const elder = (await store.getElder(DEMO_ELDER_ID))!;
+    const cfg = loadConfig({ OSM: "0", GOOGLE_CALENDAR_ID: "equipe@group.calendar.google.com" });
+    const server = buildDeps({ cfg, store, google: fakeClient() }).deps;
+    expect(await resolveGoogle(server, elder)).toMatchObject({ source: "env", calendarId: "equipe@group.calendar.google.com" });
+    const evaluator = buildDeps({ cfg, store, google: fakeClient(), evaluatorMode: true }).deps;
+    expect(await resolveGoogle(evaluator, elder)).toBeNull();
+    expect(await resolveGoogle(evaluator, { ...elder, google_calendar_id: "equipe@group.calendar.google.com" })).toBeNull();
+  });
+});

@@ -135,12 +135,12 @@ const week_summary: Tool = {
 
 const medications: Tool = {
   name: "medications",
-  description: "Os remédios cadastrados (apelido, nome, dose registrada, situação do estoque). Só informa o cadastro; nunca orienta uso.",
+  description: "Os remédios cadastrados (apelido, nome, dose registrada, para que serve, situação do estoque). Só informa o cadastro; nunca orienta uso.",
   input_schema: { type: "object", properties: {}, additionalProperties: false },
   async run(_input, env) {
     const meds = await env.data.medications();
     if (!meds.length) return { text: "Nenhum remédio cadastrado." };
-    return { text: meds.map((m) => `- ${esc(m.alias)} → ${esc(m.name)}${m.dose ? ` ${esc(m.dose)}` : ""} (estoque: ${esc(m.stock_status)})`).join("\n") };
+    return { text: meds.map((m) => `- ${esc(m.alias)} → ${esc(m.name)}${m.dose ? ` ${esc(m.dose)}` : ""} (${m.purpose ? `para: ${esc(m.purpose)}; ` : ""}estoque: ${esc(m.stock_status)})`).join("\n") };
   },
 };
 

@@ -15,7 +15,7 @@ const fade = {
 function BackArrow({ size }: { size: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className="shrink-0">
-      <path d="M15 18l-6-6 6-6" fill="none" stroke="#2B1747" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -68,17 +68,17 @@ function ActionError({ error }: { error?: string | null }) {
   ) : null;
 }
 
-function AlertStatus({ resolved, resolvedAt, desktop }: { resolved: boolean; resolvedAt: string; desktop: boolean }) {
-  const cls = desktop ? "h-9 text-base leading-[22px] font-semibold" : "h-7 gap-[6px]! text-sm leading-[18px] font-semibold";
+function AlertStatus({ resolved, resolvedAt }: { resolved: boolean; resolvedAt: string }) {
+  const cls = "h-7 gap-[6px]! text-[14px] leading-5 font-semibold";
   return (
     <AnimatePresence mode="wait" initial={false}>
       <motion.span key={resolved ? "r" : "a"} {...fade} className="flex shrink-0">
         {resolved ? (
-          <Status tone="resolved" className={cls} dotSize={desktop ? 8 : 6}>
+          <Status tone="resolved" className={cls} dotSize={7}>
             Resolvido às {resolvedAt}
           </Status>
         ) : (
-          <Status tone="urgent" live className={cls} dotSize={desktop ? 8 : 6}>
+          <Status tone="urgent" live className={cls} dotSize={7}>
             Em andamento
           </Status>
         )}
@@ -87,25 +87,30 @@ function AlertStatus({ resolved, resolvedAt, desktop }: { resolved: boolean; res
   );
 }
 
+/** Same scale as the buttons of the recado and task detail pages, at least 44 px tall so a thumb hits them. */
 const button =
-  "flex h-touch items-center justify-center rounded-md bg-bg text-base leading-[22px] text-ink transition-colors duration-200 hover:bg-primary-soft cursor-pointer";
+  "flex min-h-11 cursor-pointer items-center justify-center rounded-md border border-rule bg-white px-[18px] text-sm leading-5 font-medium text-ink transition-colors duration-200 hover:bg-primary-soft";
+const ackButton =
+  "flex min-h-11 cursor-pointer items-center justify-center rounded-md bg-urgent px-[18px] text-[15px] leading-5 font-semibold text-white transition-colors duration-200 hover:bg-[#B02318]";
+const back = "flex w-fit items-center gap-1.5 rounded-sm text-[14px] leading-5 font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline";
+const title = "text-xl leading-[115%] font-semibold tracking-[-0.02em] text-ink md:text-2xl md:leading-[38px] md:tracking-[-0.025em]";
 
 /** Paper-coloured band at the top: back link, title, status, actions. */
 export function AlertHeader(p: HeaderProps) {
   if (p.desktop) {
     return (
-      <section className="flex flex-wrap items-end justify-between gap-8 bg-paper px-16 pt-7 pb-8">
+      <section className="flex flex-wrap items-end justify-between gap-6 bg-paper px-16 pt-9 pb-7">
         <div className="flex min-w-0 flex-col gap-3">
-          <Link to="/painel" className="flex w-fit items-center gap-2 text-base leading-[22px] font-bold text-ink">
-            <BackArrow size={18} />
+          <Link to="/painel" className={back}>
+            <BackArrow size={16} />
             Voltar ao painel
           </Link>
-          <div className="flex flex-wrap items-baseline gap-x-5">
-            <h1 className="font-display text-[44px] leading-tight font-semibold tracking-[-0.01em] text-ink">{p.title}</h1>
-            <AlertStatus resolved={p.resolved} resolvedAt={p.resolvedAt} desktop />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <h1 className={title}>{p.title}</h1>
+            <AlertStatus resolved={p.resolved} resolvedAt={p.resolvedAt} />
           </div>
           <AnimatePresence mode="wait" initial={false}>
-            <motion.p key={p.resolved ? "r" : "a"} {...fade} className="text-lg leading-[28px] text-ink">
+            <motion.p key={p.resolved ? "r" : "a"} {...fade} className="max-w-[760px] text-base leading-[26px] text-ink-muted">
               {p.resolved ? join([...placeParts(p.place), p.resolvedSummary]) : join([...placeParts(p.place), p.lead === undefined ? DEMO_LEAD : p.lead, p.ago.long])}
             </motion.p>
           </AnimatePresence>
@@ -113,15 +118,15 @@ export function AlertHeader(p: HeaderProps) {
         <AnimatePresence initial={false}>
           {!p.resolved && (
             <motion.div key="actions" {...fade} className="flex shrink-0 flex-col items-end gap-2">
-              <div className="flex items-center gap-3">
-                <button type="button" disabled={p.busy} onClick={p.onFalseAlarm} className={`${button} px-5 font-bold disabled:opacity-60`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" disabled={p.busy} onClick={p.onFalseAlarm} className={`${button} disabled:opacity-60`}>
                   Falso alarme
                 </button>
-                <button type="button" disabled={p.busy} onClick={p.onResolve} className={`${button} px-5 font-bold disabled:opacity-60`}>
+                <button type="button" disabled={p.busy} onClick={p.onResolve} className={`${button} disabled:opacity-60`}>
                   Marcar como resolvido
                 </button>
                 {p.onAck && (
-                  <button type="button" disabled={p.busy} onClick={p.onAck} className="cursor-pointer rounded-md bg-urgent px-5 py-3 text-sm leading-5 font-bold text-white transition-colors hover:bg-[#B02318] disabled:opacity-60">
+                  <button type="button" disabled={p.busy} onClick={p.onAck} className={`${ackButton} disabled:opacity-60`}>
                     Estou indo
                   </button>
                 )}
@@ -135,33 +140,33 @@ export function AlertHeader(p: HeaderProps) {
   }
 
   return (
-    <section className="flex flex-col gap-[10px] bg-paper px-5 pt-4 pb-5">
-      <Link to="/painel" className="flex w-fit items-center gap-[6px] text-sm leading-[18px] font-medium text-ink">
+    <section className="flex flex-col gap-3 bg-paper px-5 pt-7 pb-5">
+      <Link to="/painel" className={back}>
         <BackArrow size={16} />
         Painel
       </Link>
-      <h1 className="font-display text-xl/tight font-semibold text-ink">{p.title}</h1>
+      <h1 className={title}>{p.title}</h1>
       <div className="flex flex-wrap items-center gap-x-[10px]">
-        <AlertStatus resolved={p.resolved} resolvedAt={p.resolvedAt} desktop={false} />
-        <span className="text-sm leading-[18px] text-ink">{p.resolved ? join(placeParts(p.place)) : join([...placeParts(p.place), p.ago.short])}</span>
+        <AlertStatus resolved={p.resolved} resolvedAt={p.resolvedAt} />
+        <span className="text-[14px] leading-5 text-ink-muted">{p.resolved ? join(placeParts(p.place)) : join([...placeParts(p.place), p.ago.short])}</span>
       </div>
       <AnimatePresence initial={false} mode="popLayout">
         {p.resolved ? (
-          <motion.p key="summary" {...fade} className="text-sm leading-[18px] text-ink">
+          <motion.p key="summary" {...fade} className="text-[15px] leading-6 text-ink-muted">
             {p.resolvedSummary}
           </motion.p>
         ) : (
           <motion.div key="actions" {...fade} className="flex flex-col gap-2 pt-[6px]">
             {p.onAck && (
-              <button type="button" disabled={p.busy} onClick={p.onAck} className="w-full cursor-pointer rounded-md bg-urgent py-3 text-sm leading-5 font-semibold text-white disabled:opacity-60">
+              <button type="button" disabled={p.busy} onClick={p.onAck} className={`${ackButton} w-full disabled:opacity-60`}>
                 Estou indo
               </button>
             )}
             <div className="flex gap-2">
-              <button type="button" disabled={p.busy} onClick={p.onFalseAlarm} className={`${button} grow basis-0 font-medium disabled:opacity-60`}>
+              <button type="button" disabled={p.busy} onClick={p.onFalseAlarm} className={`${button} grow basis-0 disabled:opacity-60`}>
                 Falso alarme
               </button>
-              <button type="button" disabled={p.busy} onClick={p.onResolve} className={`${button} grow basis-0 font-medium disabled:opacity-60`}>
+              <button type="button" disabled={p.busy} onClick={p.onResolve} className={`${button} grow basis-0 disabled:opacity-60`}>
                 Resolvido
               </button>
             </div>

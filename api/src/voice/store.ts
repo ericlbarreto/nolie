@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { autoAlias } from "./text.js";
 import { randomBytes } from "node:crypto";
 import type { Autonomy, Doctor } from "./tools.js";
 import type { Sealed } from "./secrets.js";
@@ -37,7 +38,12 @@ export interface PeopleDirectory {
  * Operacoes que disputam estado (claim de acao, lembrete enviado, "visperas" da consulta) sao atomicas
  * (updateOne com condicao), entao a API e N workers podem rodar ao mesmo tempo sem duplicar envios.
  */
+/** The geocoding cache key of a home (the pharmacy search, `osm.ts`). */
+export const geoCacheKey = (address: string, city: string): string => `${address}|${city}`.toLowerCase();
+
 export const newId = (prefix: string): string => `${prefix}_${randomBytes(5).toString("hex")}`;
+/** An id that is also a credential (the caregiver's one-time `/c/` link): 128 random bits. Older 40-bit ones still work. */
+export const newToken = (prefix: string): string => `${prefix}_${randomBytes(16).toString("hex")}`;
 let counter = 0;
 /** Ordem de insercao monotonica por processo (substitui o rowid). */
 export const seq = (): number => Date.now() * 1000 + (counter++ % 1000);
@@ -50,13 +56,18 @@ export interface ElderRow {
   doctors?: Doctor[];
   autonomy?: Autonomy;
   google_calendar_id?: string | null;
+  /** Set once the demo medicines were seeded, so ones the family deleted are not seeded back on restart. */
+  meds_seeded?: boolean;
+  /** Set once the demo doctors were seeded (evaluator mode), so ones the family removed are not seeded back. */
+  doctors_seeded?: boolean;
 }
 export interface ContactRow {
   id: string; elder_id: string; name: string; phone: string; role: string; is_checker: boolean; checker_order: number;
   /** False when the caregiver did not list WhatsApp as a channel: they are a member, but get no message from this module. Missing = yes. */
   consents_whatsapp?: boolean;
 }
-export interface MedRow { id: string; elder_id: string; alias: string; name: string; dose: string | null; stock_status: string }
+/** `purpose` is what the medicine is for ("pressão"); optional because older databases have none. */
+export interface MedRow { id: string; elder_id: string; alias: string; name: string; dose: string | null; purpose?: string | null; stock_status: string }
 export interface EventRow {
   id: string; utterance_id: string; elder_id: string; type: string; raw_quote: string; confidence: number;
   urgent: boolean; details: Record<string, unknown>; status: string; occurred_at: string; seq: number;
@@ -188,18 +199,43 @@ export class Store {
     if (!this.directory) return settings;
     const p = await this.directory.person(id);
     if (!p) return undefined;
-    return { id, name: p.name, age: p.age ?? null, address: settings?.address ?? p.address ?? null, city: settings?.city ?? null, state: settings?.state ?? null, postal_code: settings?.postal_code ?? null, doctors: settings?.doctors, autonomy: settings?.autonomy, google_calendar_id: settings?.google_calendar_id };
+    return { id, name: p.name, age: p.age ?? null, address: settings?.address ?? p.address ?? null, city: settings?.city ?? null, state: settings?.state ?? null, postal_code: settings?.postal_code ?? null, doctors: settings?.doctors, autonomy: settings?.autonomy, google_calendar_id: settings?.google_calendar_id, meds_seeded: settings?.meds_seeded, doctors_seeded: settings?.doctors_seeded };
   }
   async insertElder(r: ElderRow) { await this.c.elders.insertOne(doc(r as never)); }
   async updateElder(id: string, patch: Partial<Pick<ElderRow, "name" | "address" | "city" | "state" | "postal_code" | "autonomy" | "google_calendar_id">>) { await this.c.elders.updateOne({ _id: id as never }, { $set: patch }, { upsert: true }); }
+  async setMedsSeeded(elderId: string): Promise<void> { await this.c.elders.updateOne({ _id: elderId as never }, { $set: { meds_seeded: true } }, { upsert: true }); }
+  async setDoctorsSeeded(elderId: string): Promise<void> { await this.c.elders.updateOne({ _id: elderId as never }, { $set: { doctors_seeded: true } }, { upsert: true }); }
   async addDoctor(elderId: string, d: Doctor) { await this.c.elders.updateOne({ _id: elderId as never }, { $push: { doctors: d } } as never, { upsert: true }); }
   async removeDoctor(elderId: string, doctorId: string): Promise<boolean> { return (await this.c.elders.updateOne({ _id: elderId as never }, { $pull: { doctors: { id: doctorId } } } as never)).modifiedCount === 1; }
+  async updateDoctor(elderId: string, doctorId: string, patch: Partial<Pick<Doctor, "name" | "specialty" | "phone">>): Promise<Doctor | null> {
+    const set: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(patch)) if (v !== undefined) set[`doctors.$.${k}`] = v;
+    if (!Object.keys(set).length) return ((await this.c.elders.findOne({ _id: elderId as never, "doctors.id": doctorId } as never)) as unknown as ElderRow | null)?.doctors?.find((d) => d.id === doctorId) ?? null;
+    const r = (await this.c.elders.findOneAndUpdate({ _id: elderId as never, "doctors.id": doctorId } as never, { $set: set } as never, { returnDocument: "after" })) as unknown as ElderRow | null;
+    return r?.doctors?.find((d) => d.id === doctorId) ?? null;
+  }
   /** Who may be messaged: with a directory, only the caregivers that accepted WhatsApp (the same consent the fall alert uses). */
   async contactsOf(elderId: string): Promise<ContactRow[]> { if (this.directory) return (await this.directory.caregivers(elderId)).filter((c) => c.consents_whatsapp !== false); return rows<ContactRow>(await this.c.contacts.find({ elder_id: elderId }).sort({ checker_order: 1, _id: 1 }).toArray()); }
   async checkersOf(elderId: string) { return (await this.contactsOf(elderId)).filter((x) => x.is_checker); }
   async insertContact(r: ContactRow) { await this.c.contacts.insertOne(doc(r as never)); }
   async medsOf(elderId: string) { return rows<MedRow>(await this.c.medications.find({ elder_id: elderId }).sort({ _id: 1 }).toArray()); }
   async insertMed(r: MedRow) { await this.c.medications.insertOne(doc(r as never)); }
+  /** Applies a change; the alias the speech is matched against always follows the name and the purpose. */
+  async updateMed(elderId: string, id: string, patch: Partial<Pick<MedRow, "name" | "dose" | "purpose" | "stock_status">>): Promise<MedRow | null> {
+    const cur = row<MedRow>(await this.c.medications.findOne({ _id: id as never, elder_id: elderId }));
+    if (!cur) return null;
+    const changes = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as typeof patch;
+    // Nothing to change: no write (MongoDB before 5.0 refuses an empty $set).
+    if (!Object.keys(changes).length) return cur;
+    const next: MedRow = { ...cur, ...changes };
+    const set: Partial<MedRow> = { ...changes };
+    if ("name" in changes || "purpose" in changes) set.alias = next.alias = autoAlias(next.purpose, next.name);
+    await this.c.medications.updateOne({ _id: id as never }, { $set: set });
+    return next;
+  }
+  /** Fills the purpose only where the field does not exist (old databases); a purpose the family cleared (null) stays. */
+  async fillMedPurpose(elderId: string, id: string, purpose: string): Promise<void> { await this.c.medications.updateOne({ _id: id as never, elder_id: elderId, purpose: { $exists: false } }, { $set: { purpose } }); }
+  async deleteMed(elderId: string, id: string): Promise<boolean> { return (await this.c.medications.deleteOne({ _id: id as never, elder_id: elderId })).deletedCount === 1; }
 
   // ---------- falas e eventos ----------
   async insertUtterance(r: Omit<UtteranceRow, "seq" | "analysis_started_at" | "result" | "error">) {
@@ -302,6 +338,11 @@ export class Store {
   async finishAction(id: string, status: "done" | "failed", v: { result?: unknown; error?: string }) {
     await this.c.actions.updateOne({ _id: id as never }, { $set: { status, result: v.result ?? null, error: v.error ?? null } });
   }
+  /** Merges fields into the stored result of an action (e.g. a later pharmacy search). */
+  async mergeActionResult(id: string, patch: Record<string, unknown>) {
+    const $set = Object.fromEntries(Object.entries(patch).map(([k, v]) => [`result.${k}`, v]));
+    await this.c.actions.updateOne({ _id: id as never }, { $set });
+  }
   async bumpAttempts(id: string) { await this.c.actions.updateOne({ _id: id as never }, { $inc: { attempts: 1 } }); }
 
   /** Acoes vencidas e prontas: evento nao rejeitado e nenhuma outra acao do evento em execucao. */
@@ -391,6 +432,11 @@ export class Store {
   /** Returns false when the task does not exist. */
   async patchTodo(id: string, patch: Partial<Omit<TodoRow, "id">>): Promise<boolean> { return (await this.c.todo_items.updateOne({ _id: id as never }, { $set: patch })).matchedCount === 1; }
   async insertTodo(r: Omit<TodoRow, "done">) { await this.c.todo_items.insertOne(doc({ ...r, done: false } as never)); }
+  /** Open tasks this caregiver had go back to nobody (they left the family). Returns how many. */
+  async unassignTasksOf(elderId: string, caregiverId: string): Promise<number> {
+    const r = await this.c.todo_items.updateMany({ elder_id: elderId, done: false, owner_kind: "person", owner_id: caregiverId }, { $set: { owner_kind: null, owner_id: null, owner_since: null, owner_via: null } });
+    return r.modifiedCount;
+  }
   async todosOf(elderId: string, limit = 100) { return rows<TodoRow>(await this.c.todo_items.find({ elder_id: elderId }).sort({ created_at: -1, _id: -1 }).limit(limit).toArray()); }
 
   // ---------- conversations with the family agent ----------
@@ -436,6 +482,25 @@ export class Store {
   async deleteElderData(elderId: string) {
     for (const k of ["actions", "events", "utterances", "todo_items", "reminders", "appointments", "outbox"] as const) await this.c[k].deleteMany({ elder_id: elderId });
   }
+  /**
+   * Evaluator mode, when a demo person is retired: removes everything this module keeps about the elder (the
+   * settings document, whose doctors carry the evaluator's phone, the address, city and seeded marks; what was
+   * heard and everything derived from it; conversations; Google; the geocoded home) and the profile extras of its
+   * caregivers.
+   */
+  async retireElder(elderId: string, caregiverIds: string[] = []): Promise<void> {
+    // The geocoded home (the address text is the cache key), read before the settings that hold it are gone:
+    // both the module's own address and the one merged from the incident side.
+    const homes = [row<ElderRow>(await this.c.elders.findOne({ _id: elderId as never })), await this.getElder(elderId)];
+    const geoKeys = [...new Set(homes.filter((h) => h?.address && h.city).map((h) => geoCacheKey(h!.address!, h!.city!)))];
+    if (geoKeys.length) await this.c.geo_cache.deleteMany({ _id: { $in: geoKeys as never[] } });
+    for (const k of ["actions", "events", "utterances", "todo_items", "reminders", "appointments", "outbox", "medications", "contacts", "conversations", "integrations", "oauth_states"] as const) {
+      await this.c[k].deleteMany({ elder_id: elderId });
+    }
+    if (caregiverIds.length) await this.c.profiles.deleteMany({ _id: { $in: caregiverIds as never[] } });
+    // Last: a retry after a crash still finds nothing else left behind.
+    await this.c.elders.deleteOne({ _id: elderId as never });
+  }
   async count(name: keyof Store["c"], filter: Document = {}) { return this.c[name].countDocuments(filter); }
 }
 
@@ -447,6 +512,6 @@ export async function seedDemo(s: Store): Promise<void> {
   await s.insertContact({ id: "ct_maria", elder_id: DEMO_ELDER_ID, name: "Maria", phone: "+5500000000001", role: "dependent", is_checker: true, checker_order: 1 });
   await s.insertContact({ id: "ct_pedro", elder_id: DEMO_ELDER_ID, name: "Pedro", phone: "+5500000000002", role: "dependent", is_checker: true, checker_order: 2 });
   await s.insertContact({ id: "ct_ana", elder_id: DEMO_ELDER_ID, name: "Ana", phone: "+5500000000003", role: "companion", is_checker: false, checker_order: 0 });
-  await s.insertMed({ id: "md_pressao", elder_id: DEMO_ELDER_ID, alias: "o da pressão", name: "Losartana", dose: "50 mg", stock_status: "ok" });
-  await s.insertMed({ id: "md_diabetes", elder_id: DEMO_ELDER_ID, alias: "o da diabetes", name: "Metformina", dose: "850 mg", stock_status: "ok" });
+  await s.insertMed({ id: "md_pressao", elder_id: DEMO_ELDER_ID, alias: "o da pressão", name: "Losartana", dose: "50 mg", purpose: "pressão", stock_status: "ok" });
+  await s.insertMed({ id: "md_diabetes", elder_id: DEMO_ELDER_ID, alias: "o da diabetes", name: "Metformina", dose: "850 mg", purpose: "diabetes", stock_status: "ok" });
 }

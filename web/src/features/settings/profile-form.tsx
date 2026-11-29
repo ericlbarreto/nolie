@@ -1,22 +1,12 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Avatar } from "../../components/brand";
 import { ApiError, apiPut } from "../../lib/api";
 import { formatPhone, isSendablePhone, phoneDigits } from "./phone";
 import { profilePath, type Profile } from "./profile";
+import { Field, input, Note, SaveBar, type NoteValue } from "./ui";
 
 /** The "Perfil" tab: edit the caregiver's name, e-mail, phone and relation. Saved on the server. */
-const input = "w-full rounded-[10px] border border-rule bg-white px-3 py-2 text-[14px] leading-5 text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink";
-
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-[13px] leading-5 font-medium text-ink">{label}</label>
-      {children}
-      {hint && <p className="text-xs leading-[18px] text-ink-muted">{hint}</p>}
-    </div>
-  );
-}
 
 export function ProfileForm({ profile }: { profile: Profile }) {
   const qc = useQueryClient();
@@ -24,7 +14,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
   // The server stores "+5581999990001"; the field shows it masked.
   const initial = { name: profile.name, email: profile.email ?? "", phone: formatPhone(profile.phone), label: profile.label };
   const [form, setForm] = useState(initial);
-  const [note, setNote] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [note, setNote] = useState<NoteValue>(null);
   const [saving, setSaving] = useState(false);
   // A fresh profile from the server (after a save elsewhere) replaces what is typed only if nothing was edited.
   const dirty = form.name !== initial.name || form.email !== initial.email || form.phone !== initial.phone || form.label !== initial.label;
@@ -66,11 +56,8 @@ export function ProfileForm({ profile }: { profile: Profile }) {
       <Field id={`${uid}-label`} label={`Relação com ${profile.person.name}`} hint="Por exemplo: filha, filho, neta, vizinho.">
         <input id={`${uid}-label`} className={input} value={form.label} onChange={set("label")} maxLength={30} />
       </Field>
-      {note && <p role="status" className={`rounded-[10px] px-3 py-2 text-[13px] leading-5 ${note.tone === "ok" ? "bg-resolved-soft text-resolved" : "bg-[#FDECEA] text-[#7A1710]"}`}>{note.text}</p>}
-      <div className="flex gap-2">
-        <button type="submit" disabled={!dirty || saving} className="cursor-pointer rounded-full bg-ink px-4 py-2 text-[14px] leading-5 font-medium text-white transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Salvando…" : "Salvar"}</button>
-        {dirty && <button type="button" onClick={() => { setForm(initial); setNote(null); }} className="cursor-pointer rounded-full border border-rule px-4 py-2 text-[14px] leading-5 font-medium text-ink hover:bg-[#F2F1F4]">Descartar</button>}
-      </div>
+      <Note note={note} />
+      <SaveBar dirty={dirty} saving={saving} onDiscard={() => { setForm(initial); setNote(null); }} />
     </form>
   );
 }
