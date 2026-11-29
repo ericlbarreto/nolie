@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Repository } from "./repository.js";
 import type { Caregiver, Channel, Membership, PolicyStep } from "./types.js";
 
@@ -190,3 +190,69 @@ function replacementChannel(member: Membership | undefined): Channel | undefined
 }
 
 const LEGACY_CHANNEL = "whatsapp_call" as const;
+
+export interface DemoPersonFamily {
+  personId: string;
+  /** The evaluator: WhatsApp, and also the call when there is no `callee`. */
+  owner: { caregiverId: string; name: string; phone: string };
+  /** A second person who only gets the call. */
+  callee: { caregiverId: string; name: string; phone: string } | null;
+  waitS: number;
+  address: string;
+  deviceId: string;
+  now: Date;
+}
+
+/**
+ * Creates a complete "Seu José" for one evaluator: the person, the caregivers, their memberships, the escalation
+ * policy and a wristband. Unlike `seedDemoData` it writes unconditionally (the caller creates it once, at signup).
+ */
+export async function seedDemoPersonFamily(repo: Repository, p: DemoPersonFamily): Promise<void> {
+  await repo.upsertPerson({
+    person_id: p.personId,
+    display_name: "Seu José",
+    age: 78,
+    phone: "+55 00 00000-0000",
+    address: p.address,
+    rooms: ["sala", "cozinha", "quarto", "banheiro"],
+  });
+  await repo.upsertCaregiver({ caregiver_id: p.owner.caregiverId, name: p.owner.name, phone: p.owner.phone });
+  const ownerCalls = p.callee === null;
+  await repo.upsertMembership({
+    person_id: p.personId,
+    caregiver_id: p.owner.caregiverId,
+    label: "avaliador",
+    kind: "family",
+    role: "owner",
+    channels: ownerCalls ? ["whatsapp_message", "phone_call"] : ["whatsapp_message"],
+    accepts_ai_calls: ownerCalls,
+    consented_at: p.now,
+    consented_by: "whatsapp_verified",
+  });
+  if (p.callee) {
+    await repo.upsertCaregiver({ caregiver_id: p.callee.caregiverId, name: p.callee.name, phone: p.callee.phone });
+    await repo.upsertMembership({
+      person_id: p.personId,
+      caregiver_id: p.callee.caregiverId,
+      label: "contato",
+      kind: "family",
+      role: "caregiver",
+      channels: ["phone_call"],
+      accepts_ai_calls: true,
+      consented_at: p.now,
+      consented_by: "whatsapp_verified",
+    });
+  }
+  // Not used in evaluator mode (the web app plays the wristband), but the record needs one.
+  await repo.upsertDevice({ device_id: p.deviceId, person_id: p.personId, token_hash: randomBytes(32).toString("hex") });
+  await repo.upsertPolicy({
+    person_id: p.personId,
+    triage_wait_s: 20,
+    failure_retry_s: 10,
+    samu_guidance_after_s: 120,
+    steps: [
+      { order: 1, caregiver_id: p.owner.caregiverId, channel: "whatsapp_message", wait_s: p.waitS },
+      { order: 2, caregiver_id: (p.callee ?? p.owner).caregiverId, channel: "phone_call", wait_s: p.waitS },
+    ],
+  });
+}
