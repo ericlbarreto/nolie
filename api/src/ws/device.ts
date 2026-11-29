@@ -178,6 +178,8 @@ export function registerDeviceWs(
     authenticateFirst(socket, live, "device", {
       async onAuthed(access, auth) {
         const own = (await live.repo.listDevicesByPerson(access.personId)).map((d) => d.device_id);
+        // Closed while the lookup ran: binding now would leave a dead sink in place of a live socket's (last attach wins).
+        if (stopped || socket.readyState !== socket.OPEN) return false;
         const deviceId = auth.device_id ?? own[0];
         if (!deviceId || !own.includes(deviceId)) {
           socket.close(WS_FORBIDDEN, "not your wristband");

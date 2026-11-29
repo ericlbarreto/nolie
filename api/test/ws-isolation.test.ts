@@ -147,6 +147,32 @@ suite("evaluator mode: the live channels speak only for the evaluator's Seu JosÃ
     expect(dashB.messages).toEqual([]);
   });
 
+  it("a wristband socket that closes while its wristband is looked up never takes the live socket's commands", async () => {
+    const { b, A, base } = await world();
+    const live = await authed(base, "/ws/device", A.access_code);
+    // The next lookup of A's wristbands waits until the socket asking for it is gone.
+    const original = b.repository.listDevicesByPerson.bind(b.repository);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    b.repository.listDevicesByPerson = async (personId: string) => { await gate; return original(personId); };
+    try {
+      const dying = await connect(`${base}/ws/device`);
+      dying.send({ type: "auth", access: A.access_code });
+      await sleep(80);
+      dying.ws.close();
+      await dying.closed;
+      await sleep(50);
+      release();
+      await sleep(80);
+    } finally {
+      b.repository.listDevicesByPerson = original;
+    }
+    // A command for A's wristband still reaches the socket that is open.
+    b.app.commands.enqueue(A.device_id, { name: "ring", args: { seconds: 3 } });
+    await sleep(100);
+    expect(live.messages.some((m) => (m as unknown as { type: string }).type === "command")).toBe(true);
+  });
+
   it("no auth, a wrong code, or anything before the code closes the socket with 4401 and reads nothing", async () => {
     const { b, A, base } = await world();
     const dashA = await authed(base, "/ws/dashboard", A.access_code);
