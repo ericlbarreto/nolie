@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { EscalationConductor } from "./alerts/escalation/conductor.js";
@@ -28,11 +28,20 @@ import type { Notifier } from "./notifications/notifier.js";
 import { registerDeviceWs } from "./ws/device.js";
 import { registerDashboardWs } from "./ws/dashboard.js";
 import { registerPhoneWs } from "./ws/phone.js";
+import { LiveSockets, type LiveAuth } from "./ws/live-auth.js";
 import type { InboundMessage } from "./agent/channels/whatsapp/inbound.js";
 import type { WhatsAppGateway } from "./agent/channels/whatsapp/gateway.js";
 import { phoneKey } from "./agent/channels/whatsapp/phone.js";
 import type { WhatsAppClient } from "./alerts/escalation/providers/whatsapp-client.js";
 import { registerVoice, type VoiceHandle, type VoiceOptions } from "./voice/index.js";
+import { seedVoiceDemo, seedVoiceHome } from "./voice/seed.js";
+import { seedVoiceHistory } from "./onboarding/seed-history.js";
+import { Onboarding, type OnboardingSettings, type VoiceSide } from "./onboarding/service.js";
+import { registerOnboardingRoutes } from "./onboarding/routes.js";
+import type { GeocodeOptions } from "./onboarding/geocode.js";
+import { registerDemoAdminRoutes } from "./onboarding/admin.js";
+import { registerAccessGuard, urlSigner } from "./routes/access.js";
+import { createOutboundGate } from "./onboarding/outbound.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -40,19 +49,25 @@ declare module "fastify" {
     incidents: IncidentService;
     conductor: EscalationConductor;
     commands: CommandBus;
+    /** The audio clips the wristbands recorded. */
+    clips: ClipStore;
     /** The active-listening module, when it is on. */
     voice?: VoiceHandle;
+    /** The evaluator signup, in evaluator mode only. */
+    onboarding?: Onboarding;
   }
 }
 
 export interface AppOptions {
   webOrigin?: string;
   logger?: boolean;
+  /** Where the log lines go when `logger` is on (tests capture them). Default: standard output. */
+  logStream?: { write(line: string): void };
   /** Storage for incidents and the rest. Defaults to an empty in-memory repository. */
   repository?: Repository;
-  /** If set, the location routes require `Authorization: Bearer <token>`. */
+  /** If set, the location routes require `Authorization: Bearer <token>`. Ignored in evaluator mode (the access code is the credential). */
   locationToken?: string;
-  /** If set, the incident routes require `Authorization: Bearer <token>`. */
+  /** If set, the incident routes require `Authorization: Bearer <token>`. Ignored in evaluator mode (the access code is the credential). */
   demoToken?: string;
   /** Folder to save audio clips in. Leave out to keep them in memory only. */
   clipsDir?: string;
@@ -79,15 +94,63 @@ export interface AppOptions {
   /** Secret for the internal notification routes. */
   internalToken?: string;
   /** Active listening (`src/voice`): what it needs from the server. Leave out to run without it. */
-  voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock">;
+  voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock" | "onboarding" | "signLink" | "minimalHealth" | "evaluator">;
+  /** Evaluator mode (ONBOARDING_REQUIRED=1): the signup routes and the "NOLIE <code>" WhatsApp confirmation. */
+  onboarding?: OnboardingSettings;
+  /** Evaluator mode: the Nominatim lookup behind "Usar minha localização atual". Tests inject a fake fetch and clock. */
+  geocode?: GeocodeOptions;
+}
+
+/** The voice module as the onboarding sees it: seeding a new demo person (and its week of recados), erasing a retired one. */
+function voiceSide(voice: VoiceHandle): VoiceSide {
+  return {
+    async seed(personId, o) {
+      await seedVoiceHome(voice.store, personId, { address: o.address, city: o.city });
+      await seedVoiceDemo(voice.store, personId, { address: false, doctorPhone: o.doctorPhone });
+      if (o.history) await seedVoiceHistory(voice.store, personId, o.history);
+    },
+    retire: (personId, caregiverIds) => voice.retireElder(personId, caregiverIds),
+  };
+}
+
+/**
+ * Evaluator mode: Fastify's request log fields, with the path but never the query string. Signed links (the clip
+ * audio, the `.ics`, valid as long as the demo) carry `?p=&exp=&sig=`, and a log line must not be a working link.
+ */
+export function requestLogWithoutQuery(req: FastifyRequest): Record<string, unknown> {
+  return {
+    method: req.method,
+    url: req.url.split("?")[0],
+    version: req.headers?.["accept-version"],
+    host: req.host,
+    remoteAddress: req.ip,
+    remotePort: req.socket?.remotePort,
+  };
 }
 
 /** Builds the server without starting it (tests start it on a free port). */
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
-  const app = Fastify({ logger: options.logger ?? false });
+  // Evaluator mode sits behind the host's proxy: the per-IP sign-up limit needs the client address. Only the
+  // entries the trusted hops appended are believed; anything a client wrote into X-Forwarded-For is ignored.
+  const hops = options.onboarding?.trustProxyHops ?? 1;
+  const stream = options.logStream ? { stream: options.logStream } : {};
+  // Mode "0" keeps Fastify's default logger as it was (`true`).
+  const logger = !options.logger ? false
+    : options.onboarding ? { serializers: { req: requestLogWithoutQuery }, ...stream }
+    : options.logStream ? stream : true;
+  const app = Fastify({ logger, ...(options.onboarding ? { trustProxy: (_address: string, hop: number) => hop < hops } : {}) });
+  // Evaluator mode: the shared tokens open nothing; each evaluator's access code does (routes/access.ts).
+  const demoToken = options.onboarding ? undefined : options.demoToken;
+  const locationToken = options.onboarding ? undefined : options.locationToken;
+  const now = () => options.clock?.() ?? new Date();
+  const signer = options.onboarding ? urlSigner(options.onboarding.secret, now) : undefined;
+  /** `.ics` links inside a WhatsApp message are opened later than the Painel's: valid as long as the demo itself. */
+  const whatsappLinkTtlS = (options.onboarding?.demoTtlDays ?? 14) * 86_400;
   const bus = new EventBus();
   const commands = new CommandBus({ clock: options.clock });
   const repository = options.repository ?? new InMemoryRepository();
+  // Evaluator mode: WhatsApp only to each Seu José's verified owner, and a daily budget of messages and calls per Seu José.
+  const outbound = options.onboarding ? createOutboundGate({ repo: repository, now, log: (message) => app.log.warn(message) }) : undefined;
   const clips = new ClipStore(options.clipsDir || undefined);
   const locations = new LocationStore();
   // The service asks the conductor to start escalations, and the conductor asks the service to
@@ -99,6 +162,8 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     clock: options.clock,
     onEffect: (effect, incident) => conductor.handleEffect(effect, incident),
     locate: createLocator({ store: locations, repo: repository }),
+    // The dashboard plays the clip from an <audio src>, which cannot send the access code: a signed link instead.
+    ...(signer ? { clipUrl: (clipId: string, incident: { person_id: string }) => signer.signedUrl(`/api/clips/${clipId}/audio.wav`, incident.person_id) } : {}),
     logger: { warn: (message) => app.log.warn(message) },
   });
   conductor = new EscalationConductor({
@@ -108,6 +173,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     clock: options.clock,
     timeScale: options.escalationTimeScale,
     logger: { warn: (message) => app.log.warn(message), error: (message) => app.log.error(message) },
+    ...(outbound ? { outbound } : {}),
   });
   const triage = options.classifier
     ? new TriageService({
@@ -122,6 +188,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   app.decorate("incidents", incidents);
   app.decorate("conductor", conductor);
   app.decorate("commands", commands);
+  app.decorate("clips", clips);
   const stopVisor = new VisorNotifier({ bus, commands, repo: repository }).start();
   app.addHook("onClose", async () => {
     conductor.stop();
@@ -133,23 +200,29 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await app.register(cors, { origin: options.webOrigin ?? "http://localhost:3000", methods: ["GET", "HEAD", "POST", "PUT", "DELETE"] });
   // Reject oversized messages (docs/19-api-design.md, security).
   await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
+  // Evaluator mode denies everything by default. After CORS (a refusal still carries its headers) and after the
+  // websocket plugin (its own onRequest hook marks an upgrade, so a refused one has its socket destroyed instead of
+  // left open), before every route.
+  if (options.onboarding) registerAccessGuard(app, { repo: repository, clips, secret: options.onboarding.secret, now });
 
   app.get("/health", async () => ({ status: "ok" }));
 
-  registerDeviceWs(app, bus, clips, incidents, commands, triage);
-  registerDashboardWs(app, bus);
-  registerPhoneWs(app, bus);
-  registerLocationRoutes(app, bus, locations, options.locationToken);
+  // Evaluator mode: each live socket sends the access code first and speaks only for that evaluator's Seu José.
+  const live: LiveAuth | undefined = options.onboarding ? { sockets: new LiveSockets(), accessFromCode: app.accessFromCode!, repo: repository, markUsed: app.markDemoUsed } : undefined;
+  registerDeviceWs(app, bus, clips, incidents, commands, triage, live);
+  registerDashboardWs(app, bus, live);
+  registerPhoneWs(app, bus, live);
+  registerLocationRoutes(app, bus, locations, locationToken);
   registerClipRoutes(app, clips);
-  registerIncidentRoutes(app, incidents, { demoToken: options.demoToken, clock: options.clock });
-  registerDashboardRoutes(app, repository, incidents, { demoToken: options.demoToken, clock: options.clock });
-  registerPolicyRoutes(app, repository, options.demoToken);
+  registerIncidentRoutes(app, incidents, { demoToken, clock: options.clock });
+  registerDashboardRoutes(app, repository, incidents, { demoToken, clock: options.clock });
+  registerPolicyRoutes(app, repository, demoToken);
   if (options.devEndpoints) registerDevRoutes(app, conductor, incidents, commands);
   // Taps on the fall message's buttons are answered first, through the same incident operations as the Painel,
   // and with the escalation's own WhatsApp client (so they work with the agent channel off); the rest goes to the agent.
   const sendText = options.whatsappClient?.sendText?.bind(options.whatsappClient);
   const fallReplies = options.webhooks?.whatsapp && sendText
-    ? createFallReplyHandler({ repo: repository, incidents, send: (to, text) => sendText({ to, text }), log: (message) => app.log.warn(message) })
+    ? createFallReplyHandler({ repo: repository, incidents, send: (to, text) => sendText({ to, text }), log: (message) => app.log.warn(message), ...(outbound ? { outbound } : {}), ...(options.onboarding ? { markUsed: app.markDemoUsed } : {}) })
     : undefined;
   // The voice module is built after the routes: the webhook reaches it through the app at request time.
   const webhooks = options.webhooks?.whatsapp
@@ -169,10 +242,35 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
       }
     : options.webhooks;
   if (webhooks) registerWebhookRoutes(app, conductor, incidents, webhooks);
-  if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
+  // Not in evaluator mode: one shared token would send templates to every WhatsApp member of any Seu José.
+  if (options.notifier && options.internalToken && !options.onboarding) registerNotificationRoutes(app, options.notifier, options.internalToken);
+  const onboarding = options.onboarding
+    ? new Onboarding({
+        repo: repository, settings: options.onboarding, now,
+        voice: () => (app.voice ? voiceSide(app.voice) : undefined), log: (message) => app.log.warn(message),
+        local: {
+          forget(personId, deviceIds) {
+            for (const deviceId of deviceIds) clips.deleteDevice(deviceId);
+            locations.delete(personId);
+          },
+        },
+      })
+    : undefined;
+  if (onboarding) app.decorate("onboarding", onboarding);
+  // A retired evaluator's sockets close at once (4401: the web app shows "session expired").
+  if (onboarding && live) onboarding.onRetire((personId) => live.sockets.closePerson(personId));
+  registerOnboardingRoutes(app, onboarding, options.geocode);
+  if (onboarding && options.onboarding?.adminToken) registerDemoAdminRoutes(app, onboarding, options.onboarding.adminToken);
 
   if (options.voice) {
-    const voice = await registerVoice(app, { ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken: options.demoToken, clock: options.clock, whatsapp: options.whatsappGateway ? { gateway: options.whatsappGateway } : undefined });
+    const voice = await registerVoice(app, {
+      ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken, clock: options.clock,
+      // The Painel's `.ics` links are plain downloads: signed for the elder in evaluator mode.
+      ...(signer ? { signLink: (path: string, elderId: string, via?: "whatsapp") => signer.signedUrl(path, elderId, via === "whatsapp" ? whatsappLinkTtlS : undefined), minimalHealth: true } : {}),
+      ...(outbound ? { evaluator: { outbound, markUsed: app.markDemoUsed } } : {}),
+      whatsapp: options.whatsappGateway ? { gateway: options.whatsappGateway } : undefined,
+      onboarding: onboarding ? { confirm: (waId, code) => onboarding.confirm(waId, code) } : undefined,
+    });
     app.decorate("voice", voice);
     app.addHook("onClose", async () => voice.stop());
   }

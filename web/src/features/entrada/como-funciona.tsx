@@ -42,13 +42,13 @@ export function ComoFunciona({ onOpenQr }: { onOpenQr: () => void }) {
           type="button"
           onClick={onOpenQr}
           className="group hidden items-center gap-3.5 pt-2 text-left md:flex"
-          aria-label="Mostrar o código para testar no celular"
+          aria-label="Mostrar o código para simular a pulseira no celular"
         >
           <span className="flex size-16 shrink-0 items-center justify-center rounded-[6px] bg-ink transition-transform duration-200 ease-out-soft group-hover:-translate-y-0.5 group-active:scale-[0.98]">
             <QrGlyph />
           </span>
           <span className="text-[14px] leading-5 text-ink-muted transition-colors duration-200 group-hover:text-ink">
-            Aponte a câmera: o celular vira a pulseira do Seu José.
+            Sem a pulseira por perto? Aponte a câmera: o celular simula a pulseira do Seu José.
           </span>
         </button>
       </Reveal>

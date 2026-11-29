@@ -8,6 +8,7 @@ import { MedsTab } from "../features/settings/meds-form";
 import { HomeForm } from "../features/settings/home-form";
 import { ProfileForm } from "../features/settings/profile-form";
 import { useProfile } from "../features/settings/profile";
+import { canLeave, LeaveConfirm } from "../features/onboarding/leave";
 
 type Tab = "perfil" | "familia" | "remedios" | "medicos" | "casa" | "apps";
 const TABS: { id: Tab; label: string; hint: string }[] = [
@@ -96,6 +97,7 @@ function ConfigFor({ userId }: { userId: string }) {
                   <p className="text-[14px] leading-5 text-ink-muted">Nome e telefone valem também para os avisos de queda e da família.</p>
                 </div>
                 {profile.data ? <ProfileForm key={profile.data.caregiver_id} profile={profile.data} /> : <p className="text-[13px] leading-5 text-ink-muted">{profile.isError ? "Sem conexão com o servidor." : "Carregando…"}</p>}
+                {canLeave() && <StartOver />}
               </>
             ) : tab === "familia" ? (
               <>
@@ -142,5 +144,29 @@ function ConfigFor({ userId }: { userId: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Evaluator mode only: retire this test Seu José and start the signup again. */
+function StartOver() {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <section className="mt-2 flex flex-col gap-3 border-t border-rule pt-5">
+      <div className="flex flex-col gap-0.5">
+        <h3 className="text-[16px] leading-[22px] font-semibold text-ink">Sair e recomeçar</h3>
+        <p className="text-[14px] leading-5 text-ink-muted">Encerra este teste e volta ao cadastro.</p>
+      </div>
+      {confirming ? (
+        <LeaveConfirm onCancel={() => setConfirming(false)} />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="w-fit cursor-pointer rounded-full border border-rule px-5 py-[11px] text-[14px] leading-[18px] font-semibold text-ink transition-[transform,border-color] duration-200 ease-out-soft hover:border-ink-muted active:scale-[0.98]"
+        >
+          Sair e recomeçar
+        </button>
+      )}
+    </section>
   );
 }

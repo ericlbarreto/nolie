@@ -48,6 +48,8 @@ export async function resolveGoogle(deps: Deps, elder: ElderRow): Promise<Google
     }
     if (client) return { client, calendarId: rec.calendar_id, source: "ui", clientEmail: rec.client_email };
   }
+  // Evaluator mode: the team's calendar (GOOGLE_CALENDAR_ID and the server account) is never a demo Seu José's.
+  if (deps.evaluatorMode) return null;
   const calendarId = elder.google_calendar_id || deps.cfg.googleCalendarId;
   if (deps.google && calendarId) return { client: deps.google, calendarId, source: "env" };
   return null;

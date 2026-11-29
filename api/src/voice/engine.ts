@@ -1,6 +1,6 @@
 import type { ActionKind, EventType } from "./contract.js";
 import type { VoiceConfig as Config } from "./config.js";
-import { newId, type ActionRow, type ElderRow, type EventRow, type Store } from "./store.js";
+import { newId, newToken, type ActionRow, type ElderRow, type EventRow, type Store } from "./store.js";
 import { longWhen, resolveWhen, shortWhen } from "./datetime.js";
 import { blocks, bold, bullet, italic, plain, quote } from "./wa-text.js";
 import { friendlyAlias } from "./text.js";
@@ -34,6 +34,13 @@ export interface Deps {
   googleOAuth: GoogleOAuthApi | null;
   /** Called after something a caregiver can see changed for this person (a phrase analysed, an action finished, an event confirmed). The API turns it into a live message. */
   notify?: (elderId: string) => void;
+  /**
+   * Evaluator mode: a link to a download of this elder (an `.ics`) that opens without the access code, for a while.
+   * `via: "whatsapp"`: the link goes inside a WhatsApp message, which the family may open days later (longer validity).
+   */
+  signLink?: (path: string, elderId: string, via?: "whatsapp") => string;
+  /** Evaluator mode: every elder is an evaluator's demo Seu José, so the server's own Google calendar (.env) is never used and the Google sign-in creates the app's own calendar only. */
+  evaluatorMode?: boolean;
 }
 
 /** Never lets a failing listener break the pipeline. */
@@ -92,7 +99,7 @@ export async function planActions(deps: Deps, ev: { id: string; elder_id: string
     // pedido de conferencia ao(s) cuidador(es): sai agora, com link
     const id = newId("act");
     const when = iso(now());
-    if (await store.insertAction({ ...base, id, kind: "checker_request", status: "pending", execute_at: when, check_token: newId("chk"), idempotency_key: `${ev.id}:checker_request` })) {
+    if (await store.insertAction({ ...base, id, kind: "checker_request", status: "pending", execute_at: when, check_token: newToken("chk"), idempotency_key: `${ev.id}:checker_request` })) {
       out.push({ id, kind: "checker_request", status: "pending", execute_at: when });
     }
   }
@@ -108,7 +115,8 @@ const TYPE_LABEL: Record<string, string> = {
   appointment_to_schedule: "consulta para marcar",
 };
 
-function medLabel(d: Record<string, unknown>): string {
+/** "remédio da pressão (Losartana 50 mg)": how a medicine is named in a task or a message, from an event's details. */
+export function medLabel(d: Record<string, unknown>): string {
   const alias = d.alias ? friendlyAlias(String(d.alias)) : null;
   const name = d.medication_name ? String(d.medication_name) : null;
   const dose = d.medication_dose ? ` ${d.medication_dose}` : "";
@@ -129,7 +137,7 @@ type PharmLine = { name: string; address?: string; distance_m: number; route_url
  * Mensagem a familia: resume o que ele disse e o que JA foi feito (resultado dos passos anteriores do mesmo relato).
  * Layout for WhatsApp (see wa-text.ts): header, what he said, what the agent found, what was done; blank line between blocks.
  */
-export function buildFamilyMessage(elder: ElderRow, ev: EventRow, details: Record<string, unknown>, sibs: ActionRow[], baseUrl: string): string {
+export function buildFamilyMessage(elder: ElderRow, ev: EventRow, details: Record<string, unknown>, sibs: ActionRow[], baseUrl: string, link: (path: string) => string = (path) => path): string {
   const done = (kind: string) => sibs.find((x) => x.kind === kind && x.status === "done");
   const sib = (kind: string) => sibs.find((x) => x.kind === kind);
   const todo = done("todo")?.result as { text?: string } | undefined;
@@ -138,7 +146,7 @@ export function buildFamilyMessage(elder: ElderRow, ev: EventRow, details: Recor
   const whenOf = (cal?: { label?: string }) => (details.when_iso ? longWhen(String(details.when_iso)) : (cal?.label ?? ""));
   const assumed = details.when_assumed ? "\n" + italic("Horário assumido: confiram.") : "";
   const agenda = (cal: { ics?: string } | undefined, g: { link?: string } | undefined): Array<string | false | undefined> => [
-    cal && `✅ Na agenda do Nolie${cal.ics && !isLocalUrl(baseUrl) ? `\n${baseUrl}${cal.ics}` : ""}`,
+    cal && `✅ Na agenda do Nolie${cal.ics && !isLocalUrl(baseUrl) ? `\n${baseUrl}${link(cal.ics)}` : ""}`,
     g ? `📅 Google Agenda: criado${g.link ? `\n${g.link}` : ""}` : !!sib("google_calendar") && "⚠️ Google Agenda: não consegui criar o evento.",
   ];
 
@@ -229,7 +237,7 @@ export async function sendToContacts(deps: Deps, elder: ElderRow, actionId: stri
     await deps.store.insertOutbox({ id: oid, elder_id: elder.id, action_id: actionId, to_name: c.name, to_phone: c.phone, text, status: "queued", created_at: iso(deps.now()) });
     let r: { ok: boolean; id?: string; error?: string };
     try {
-      r = await deps.notifier.send({ name: c.name, phone: c.phone }, text);
+      r = await deps.notifier.send({ name: c.name, phone: c.phone }, text, { elderId: elder.id });
     } catch (e) {
       r = { ok: false, error: String((e as Error).message ?? e) };
     }
@@ -309,7 +317,7 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
       };
     }
     case "whatsapp": {
-      const text = buildFamilyMessage(elder, ev, details, await store.actionsOfEvent(a.event_id), deps.cfg.baseUrl);
+      const text = buildFamilyMessage(elder, ev, details, await store.actionsOfEvent(a.event_id), deps.cfg.baseUrl, (path) => deps.signLink?.(path, elder.id, "whatsapp") ?? path);
       const sent = await sendToContacts(deps, elder, a.id, await store.contactsOf(elder.id), text);
       if (sent.length === 0) throw new Error("no_contacts");
       if (sent.every((s) => s.status === "failed")) throw new Error("all_sends_failed");

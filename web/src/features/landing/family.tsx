@@ -233,7 +233,7 @@ export function Family({ onOpenPanel }: { onOpenPanel: () => void }) {
               onClick={onOpenPanel}
               className="rounded-full bg-white px-6 py-3.5 text-[17px] leading-[22px] font-medium text-ink transition-transform duration-200 ease-out-soft hover:-translate-y-0.5 active:scale-[0.98]"
             >
-              Ver o painel
+              Entrar na plataforma
             </button>
           </div>
           <div className="flex flex-wrap gap-2.5 pt-2">

@@ -126,3 +126,125 @@ describe("apiPostRaw", () => {
     await expect(apiPostRaw("/x", new Blob(["a"]), "audio/webm")).rejects.toMatchObject({ status: 400, code: "bad_audio" });
   });
 });
+
+describe("evaluator session", () => {
+  class MemoryStorage {
+    items = new Map<string, string>();
+    getItem(k: string) { return this.items.get(k) ?? null; }
+    setItem(k: string, v: string) { this.items.set(k, v); }
+    removeItem(k: string) { this.items.delete(k); }
+  }
+  class AuthWS {
+    static all: AuthWS[] = [];
+    sent: string[] = [];
+    onopen: (() => void) | null = null;
+    onmessage: ((e: { data: string }) => void) | null = null;
+    onclose: ((e: { code: number }) => void) | null = null;
+    constructor(public url: string) { AuthWS.all.push(this); }
+    send(d: string) { this.sent.push(d); }
+    close() { this.onclose?.({ code: 1000 }); }
+  }
+  const session = { personId: "person_a", caregiverId: "cg_a", deviceId: "dev_a", accessCode: "code-a" };
+  let storage: MemoryStorage;
+  let replace: ReturnType<typeof vi.fn>;
+
+  /** Loads api.ts as the app does: the boot settles first, then the module reads it. */
+  async function loadWith(boot: { required: boolean; session: typeof session | null }, fetchImpl: typeof fetch = async () => new Response("{}")) {
+    vi.stubEnv("VITE_API_URL", "http://api.test");
+    vi.stubEnv("VITE_API_TOKEN", "demo-token");
+    vi.stubGlobal("fetch", fetchImpl);
+    vi.resetModules();
+    const s = await import("./session");
+    s.setBoot({ ...boot, expired: false });
+    if (boot.session) s.saveSession(boot.session);
+    return import("./api");
+  }
+
+  beforeEach(() => {
+    AuthWS.all = [];
+    storage = new MemoryStorage();
+    replace = vi.fn();
+    vi.useFakeTimers();
+    vi.stubGlobal("WebSocket", AuthWS);
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("location", { pathname: "/painel", origin: "http://web.test", replace });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("takes the ids and the bearer from the session", async () => {
+    const f = vi.fn(async () => new Response("{}"));
+    const m = await loadWith({ required: true, session }, f as unknown as typeof fetch);
+    expect([m.PERSON_ID, m.CAREGIVER_ID, m.DEVICE_ID, m.ACCESS_CODE]).toEqual(["person_a", "cg_a", "dev_a", "code-a"]);
+    await m.apiGet("/x");
+    expect((f.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toMatchObject({ authorization: "Bearer code-a" });
+  });
+
+  it("without a session keeps the demo ids and the demo token, and sends no auth on the socket", async () => {
+    const f = vi.fn(async () => new Response("{}"));
+    const m = await loadWith({ required: false, session: null }, f as unknown as typeof fetch);
+    expect([m.PERSON_ID, m.CAREGIVER_ID, m.DEVICE_ID, m.ACCESS_CODE]).toEqual(["person_seu_jose", "cg_maria", "wristband-001", undefined]);
+    await m.apiGet("/x");
+    expect((f.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toMatchObject({ authorization: "Bearer demo-token" });
+    m.connectDashboard(() => {});
+    AuthWS.all[0]!.onopen?.();
+    expect(AuthWS.all[0]!.sent).toEqual([]);
+  });
+
+  it("a 401 without a session is a plain error, as today", async () => {
+    const m = await loadWith({ required: false, session: null }, async () => new Response("{}", { status: 401 }));
+    await expect(m.apiGet("/x")).rejects.toMatchObject({ status: 401 });
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("a 401 with a session forgets it and goes to /comecar", async () => {
+    const m = await loadWith({ required: true, session }, async () => new Response("{}", { status: 401 }));
+    await expect(m.apiGet("/x")).rejects.toMatchObject({ status: 401 });
+    expect(replace).toHaveBeenCalledWith("/comecar?motivo=expirou");
+    expect(storage.getItem("nolie-session-v1")).toBeNull();
+  });
+
+  it("a 401 on a coded or raw call does the same", async () => {
+    const a = await loadWith({ required: true, session }, async () => new Response("{}", { status: 401 }));
+    await expect(a.apiPostCoded("/x")).rejects.toMatchObject({ status: 401 });
+    expect(replace).toHaveBeenCalledTimes(1);
+    const b = await loadWith({ required: true, session }, async () => new Response("{}", { status: 401 }));
+    await expect(b.apiPostRaw("/x", new Blob(["a"]), "audio/webm")).rejects.toMatchObject({ status: 401 });
+    expect(replace).toHaveBeenCalledTimes(2);
+  });
+
+  it("the dashboard socket sends the code first and stops on 4401", async () => {
+    const m = await loadWith({ required: true, session });
+    const opened = vi.fn();
+    m.connectDashboard(() => {}, opened);
+    const ws = AuthWS.all[0]!;
+    expect(ws.url).toBe("ws://api.test/ws/dashboard");
+    ws.onopen?.();
+    expect(ws.sent.map((d) => JSON.parse(d))).toEqual([{ type: "auth", access: "code-a" }]);
+    expect(opened).toHaveBeenCalled();
+    ws.onclose?.({ code: 4401 });
+    vi.advanceTimersByTime(30_000);
+    expect(AuthWS.all).toHaveLength(1);
+    expect(replace).toHaveBeenCalledWith("/comecar?motivo=expirou");
+  });
+
+  it("connectLive sends the code first and stops on 4401", async () => {
+    const m = await loadWith({ required: true, session });
+    m.connectLive(() => {});
+    const ws = AuthWS.all[0]!;
+    ws.onopen?.();
+    expect(ws.sent.map((d) => JSON.parse(d))).toEqual([{ type: "auth", access: "code-a" }]);
+    ws.onclose?.({ code: 4401 });
+    vi.advanceTimersByTime(30_000);
+    expect(AuthWS.all).toHaveLength(1);
+    expect(replace).toHaveBeenCalledWith("/comecar?motivo=expirou");
+  });
+
+  it("another close code still reconnects", async () => {
+    const m = await loadWith({ required: true, session });
+    m.connectDashboard(() => {});
+    AuthWS.all[0]!.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(1000);
+    expect(AuthWS.all).toHaveLength(2);
+    expect(replace).not.toHaveBeenCalled();
+  });
+});

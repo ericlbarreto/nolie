@@ -58,14 +58,14 @@ function fakeGoogle(o: { email?: string; refresh?: string | null; badGrant?: boo
   return { fetchImpl, calls, events, created, revoked, summaries };
 }
 
-async function setup(o: { secret?: string | null; oauth?: boolean; g?: ReturnType<typeof fakeGoogle>; store?: Awaited<ReturnType<typeof h.fresh>>; returnOrigins?: string[] } = {}) {
+async function setup(o: { secret?: string | null; oauth?: boolean; g?: ReturnType<typeof fakeGoogle>; store?: Awaited<ReturnType<typeof h.fresh>>; returnOrigins?: string[]; evaluatorMode?: boolean } = {}) {
   let clock = new Date("2026-11-15T17:00:00Z");
   const g = o.g ?? fakeGoogle();
   const store = o.store ?? (await h.fresh());
   const cfg = loadConfig({ OSM: "0", ...(o.secret === null ? {} : { APP_SECRET: o.secret ?? SECRET }) });
   const googleOAuth = o.oauth === false ? null : makeGoogleOAuth({ clientId: "cid.apps.googleusercontent.com", clientSecret: "csecret", redirectUri: REDIRECT, fetchImpl: g.fetchImpl });
   const sent: Array<{ to: string; text: string }> = [];
-  const { app, deps } = buildApp({ cfg, store, now: () => clock, notifier: { async send(to, t) { sent.push({ to: to.name, text: t }); return { ok: true }; } }, googleOAuth, returnOrigins: o.returnOrigins });
+  const { app, deps } = buildApp({ cfg, store, now: () => clock, notifier: { async send(to, t) { sent.push({ to: to.name, text: t }); return { ok: true }; } }, googleOAuth, returnOrigins: o.returnOrigins, evaluatorMode: o.evaluatorMode });
   const url = (p = "") => `/api/voice/v1/elders/${DEMO_ELDER_ID}/integrations/google${p}`;
   const start = async (payload: Record<string, unknown> = {}) => (await app.inject({ method: "POST", url: url("/oauth/start"), payload })).json();
   const stateOf = (authUrl: string) => new URL(authUrl).searchParams.get("state")!;
@@ -247,6 +247,16 @@ suite("rotas: retorno do Google (callback)", () => {
     expect(a.g.created).toHaveLength(0);
     expect(a.g.events[0]!.calendar).toBe("primary");
     expect(await a.store.getGoogleIntegration(DEMO_ELDER_ID)).toMatchObject({ calendar_id: "primary", oauth_mode: "primary" });
+  });
+
+  it("modo avaliador: so a agenda propria do app; 'primary' e recusado antes de gravar qualquer state", async () => {
+    const a = await setup({ evaluatorMode: true });
+    const refused = await a.app.inject({ method: "POST", url: a.url("/oauth/start"), payload: { mode: "primary" } });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({ ok: false, code: "mode_not_allowed" });
+    expect(await a.store.count("oauth_states", {})).toBe(0);
+    const { url } = await a.start({});
+    expect(new URL(url).searchParams.get("scope")).not.toContain("calendar.events");
   });
 
   it("reconectar a MESMA conta reaproveita a agenda 'Nolie' (nao duplica); outra conta cria nova", async () => {

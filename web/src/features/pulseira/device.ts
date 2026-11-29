@@ -31,6 +31,8 @@ const BACKOFF_MAX_MS = 15_000;
 const FRAME_BYTES = 3200;
 const SAMPLE_RATE = 16000;
 const OPEN = 1;
+/** Close code of a socket whose access code the API refused. */
+const UNAUTHORIZED = 4401;
 
 interface Clip {
   id: string;
@@ -44,6 +46,10 @@ interface Clip {
 export function createDeviceClient(o: {
   url: string;
   deviceId: string;
+  /** The evaluator's access code: sent as the first message of every socket. Unset in mode "0". */
+  access?: string;
+  /** The server closed with 4401 (the code is dead): called once, and the client stops reconnecting. */
+  onUnauthorized?: () => void;
   onCommand(c: ServerCommand): void;
   onStatus(s: "connecting" | "online" | "offline"): void;
   WebSocketImpl?: typeof WebSocket;
@@ -148,6 +154,8 @@ export function createDeviceClient(o: {
     socket.onopen = () => {
       if (socket !== ws) return;
       backoff = BACKOFF_START_MS;
+      // The server reads nothing else before the access code (evaluator mode).
+      if (o.access) sendJson({ type: "auth", access: o.access });
       o.onStatus("online");
       awaiting = [];
       flushEvents();
@@ -191,11 +199,16 @@ export function createDeviceClient(o: {
         }
       }
     };
-    socket.onclose = () => {
+    socket.onclose = (e?: { code?: number }) => {
       if (socket !== ws) return;
       stopTimers();
       o.onStatus("offline");
       if (closed) return;
+      if (e?.code === UNAUTHORIZED && o.access) {
+        closed = true;
+        o.onUnauthorized?.();
+        return;
+      }
       reconnectTimer = setTimeout(connect, backoff);
       backoff = Math.min(backoff * 2, BACKOFF_MAX_MS);
     };

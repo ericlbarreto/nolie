@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_URL, LOCATION_TOKEN, PERSON_ID } from "../../lib/api";
+import { ACCESS_CODE, API_URL, LOCATION_TOKEN, PERSON_ID } from "../../lib/api";
+import { expireSession } from "../../lib/session";
+
+/** The evaluator's access code (evaluator mode, where `LOCATION_TOKEN` is refused), or `LOCATION_TOKEN` (mode "0"). */
+const BEARER = ACCESS_CODE ?? LOCATION_TOKEN;
 
 /** "temporary": the phone could not get a fix right now (geo error 2 or 3); sharing goes on and the next reading recovers. */
 export type LocationState = "off" | "asking" | "on" | "temporary" | "denied" | "unavailable";
@@ -52,10 +56,11 @@ async function post(report: ReturnType<typeof toReport>): Promise<boolean> {
   try {
     const res = await fetch(`${API_URL}/api/persons/${PERSON_ID}/location`, {
       method: "POST",
-      headers: { "content-type": "application/json", ...(LOCATION_TOKEN ? { authorization: `Bearer ${LOCATION_TOKEN}` } : {}) },
+      headers: { "content-type": "application/json", ...(BEARER ? { authorization: `Bearer ${BEARER}` } : {}) },
       body: JSON.stringify(report),
       signal: controller.signal,
     });
+    if (res.status === 401 && ACCESS_CODE) expireSession();
     return res.ok;
   } catch {
     return false;
@@ -72,7 +77,7 @@ async function forget(): Promise<void> {
   try {
     await fetch(`${API_URL}/api/persons/${PERSON_ID}/location`, {
       method: "DELETE",
-      headers: LOCATION_TOKEN ? { authorization: `Bearer ${LOCATION_TOKEN}` } : {},
+      headers: BEARER ? { authorization: `Bearer ${BEARER}` } : {},
       signal: controller.signal,
     });
   } catch {

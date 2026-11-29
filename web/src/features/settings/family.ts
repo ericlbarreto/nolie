@@ -45,6 +45,14 @@ export function moveStep<T>(steps: readonly T[], index: number, dir: -1 | 1): T[
   return out;
 }
 
+/** Evaluator mode: the server sends WhatsApp only to the evaluator's own (verified) number. */
+export const EVALUATOR_WHATSAPP_NOTE = "No teste, só o seu número recebe WhatsApp. As outras pessoas recebem só a ligação.";
+
+/** Whether the WhatsApp switch stays off and greyed: evaluator mode, anyone but the owner (`null` = a new person). */
+export function whatsappLocked(m: Pick<FamilyMember, "is_owner"> | null, evaluator: boolean): boolean {
+  return evaluator && !m?.is_owner;
+}
+
 export function allowedChannels(m: Pick<FamilyMember, "receive_whatsapp" | "receive_call">): EditableChannel[] {
   return [...(m.receive_whatsapp ? (["whatsapp_message"] as const) : []), ...(m.receive_call ? (["phone_call"] as const) : [])];
 }

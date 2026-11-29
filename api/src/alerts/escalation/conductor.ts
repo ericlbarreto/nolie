@@ -4,6 +4,7 @@ import { updateIncidentWithRetry } from "../../db/update.js";
 import { describeLocation } from "../incident/location.js";
 import type { Effect } from "../incident/state-machine.js";
 import type { AdapterRegistry, IncidentContext } from "./types.js";
+import type { OutboundGate } from "../../onboarding/outbound.js";
 
 /** A step stuck in "sending" for this long is treated as failed (the server probably restarted). */
 export const SENDING_TIMEOUT_MS = 60_000;
@@ -20,7 +21,14 @@ export interface ConductorDeps {
   /** Multiplies every wait. `0.05` makes a 120 s wait last 6 s, for rehearsals. Default 1. */
   timeScale?: number;
   logger?: { warn: (message: string) => void; error: (message: string) => void };
+  /**
+   * Evaluator mode: a WhatsApp step reaches only the verified owner of the demo person (anyone else is skipped as
+   * "Sem consentimento"; calls still go out), and every send counts against that Seu José's daily budget.
+   */
+  outbound?: Pick<OutboundGate, "isOwner" | "take">;
 }
+
+const DAILY_LIMIT = { whatsapp: "Limite diário de mensagens atingido: não enviado", call: "Limite diário de ligações atingido: não enviado" } as const;
 
 function entry(
   at: Date,
@@ -189,7 +197,10 @@ export class EscalationConductor {
 
     // 2. Consent: the channel must be listed, and an automated call needs `accepts_ai_calls`.
     const isCall = step.channel === "phone_call" || step.channel === "whatsapp_call";
-    if (!membership.channels.includes(step.channel) || (isCall && !membership.accepts_ai_calls)) {
+    const isWhatsApp = step.channel === "whatsapp_message" || step.channel === "whatsapp_call";
+    const outbound = this.deps.outbound;
+    const notOwner = isWhatsApp && !!outbound && !(await outbound.isOwner(incident.person_id, caregiver.phone));
+    if (!membership.channels.includes(step.channel) || (isCall && !membership.accepts_ai_calls) || notOwner) {
       await this.finishStep(
         incident.id,
         step.order,
@@ -211,7 +222,14 @@ export class EscalationConductor {
       return;
     }
 
-    // 4. Send.
+    // 4. The demo person's daily budget (evaluator mode). Skipped, so the next step goes on time.
+    const kind = isCall ? "call" : "whatsapp";
+    if (outbound && !outbound.take(incident.person_id, kind)) {
+      await this.finishStep(incident.id, step.order, { status: "skipped", detail: DAILY_LIMIT[kind] }, this.now());
+      return;
+    }
+
+    // 5. Send.
     const adapter = this.deps.adapters[step.channel];
     let result: { status: "sent" | "failed"; provider_ref?: string; detail?: string };
     if (!adapter) {
@@ -347,6 +365,8 @@ export class EscalationConductor {
     const now = this.now();
     const context = await this.contextFor(incident, step, now);
     if (!context) return false;
+    const outbound = this.deps.outbound;
+    if (outbound && (!(await outbound.isOwner(incident.person_id, context.caregiver.phone)) || !outbound.take(incident.person_id, "whatsapp"))) return false;
     let result: { status: "sent" | "failed"; provider_ref?: string };
     try {
       result = await adapter.resendOutsideWindow(step, context);

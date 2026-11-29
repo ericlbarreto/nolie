@@ -10,6 +10,8 @@ import { Family } from "../features/landing/family";
 import { Hero } from "../features/landing/hero";
 import { UseCases } from "../features/landing/use-cases";
 import { onAnchorClick } from "../features/landing/scroll-to";
+import { platformEntry } from "../features/onboarding/session-gate";
+import { getBoot } from "../lib/session";
 
 const LINKS = [
   { href: "#como-funciona", label: "Como funciona" },
@@ -45,15 +47,24 @@ function Nav() {
           ))}
         </div>
         <Link
-          to="/painel"
-          className="rounded-full bg-ink px-4 py-2.5 text-[15px] leading-5 font-medium text-white transition-transform duration-200 ease-out-soft hover:-translate-y-0.5 active:scale-[0.98]"
+          to={platformEntry()}
+          className="rounded-full bg-ink px-4 py-2.5 text-[15px] leading-5 font-medium whitespace-nowrap text-white transition-transform duration-200 ease-out-soft hover:-translate-y-0.5 active:scale-[0.98]"
         >
-          Ver o painel
+          Entrar na plataforma
         </Link>
       </motion.nav>
     </div>
   );
 }
+
+/**
+ * In evaluator mode the phone becomes the wristband only after the signup (its "Pronto" screen pairs it), so
+ * the "Simular no celular" buttons give way to "Entrar na plataforma".
+ */
+const signupFirst = () => getBoot().required;
+
+const finalButton =
+  "rounded-full bg-ink px-7 py-4 text-[17px] leading-[22px] font-medium text-white transition-transform duration-200 ease-out-soft hover:-translate-y-0.5 active:scale-[0.98]";
 
 function FinalCta({ onOpenQr }: { onOpenQr: () => void }) {
   const reduce = useReducedMotion();
@@ -67,18 +78,20 @@ function FinalCta({ onOpenQr }: { onOpenQr: () => void }) {
         transition={{ duration: 0.8, ease: easeOutSoft }}
       >
         <h2 className="text-[48px] leading-[50px] font-bold tracking-[-0.045em] text-ink md:text-[80px] md:leading-[80px]">
-          Teste agora, <span className="font-serif font-normal text-primary-strong italic">no seu celular.</span>
+          Sem a pulseira na mão? <span className="font-serif font-normal text-primary-strong italic">Simule no celular.</span>
         </h2>
         <p className="max-w-[620px] text-[19px] leading-7 text-ink-muted">
-          Aponte a câmera. O celular vira a pulseira do Seu José: jogue no sofá e veja o alerta chegar no painel.
+          Tudo aqui funciona na pulseira de verdade, e é nela que a Nolie deve ser usada. Para testar agora, o celular simula a pulseira: jogue no sofá e veja o alerta chegar no painel.
         </p>
-        <button
-          type="button"
-          onClick={onOpenQr}
-          className="rounded-full bg-ink px-7 py-4 text-[17px] leading-[22px] font-medium text-white transition-transform duration-200 ease-out-soft hover:-translate-y-0.5 active:scale-[0.98]"
-        >
-          Testar no celular
-        </button>
+        {signupFirst() ? (
+          <Link to={platformEntry()} className={finalButton}>
+            Entrar na plataforma
+          </Link>
+        ) : (
+          <button type="button" onClick={onOpenQr} className={finalButton}>
+            Simular no celular
+          </button>
+        )}
       </motion.div>
     </section>
   );
@@ -93,11 +106,11 @@ export default function Landing() {
       <Nav />
       <main className="-mt-[76px] md:-mt-[84px]">
         <div className="pt-[76px] md:pt-[84px]">
-          <Hero onOpenQr={openQr} />
+          <Hero onOpenQr={openQr} entry={signupFirst() ? platformEntry() : undefined} />
         </div>
         <UseCases />
         <BraceletScroll />
-        <Family onOpenPanel={() => navigate("/painel")} />
+        <Family onOpenPanel={() => navigate(platformEntry())} />
         <Faq />
         <FinalCta onOpenQr={openQr} />
       </main>

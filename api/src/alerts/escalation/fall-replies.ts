@@ -4,6 +4,7 @@ import type { Repository } from "../../db/repository.js";
 import type { Caregiver, Incident, Membership } from "../../db/types.js";
 import type { IncidentService } from "../incident/service.js";
 import type { ReplyButton } from "./providers/whatsapp-client.js";
+import type { OutboundGate } from "../../onboarding/outbound.js";
 
 /** What a caregiver can answer to a fall from WhatsApp, and the title of its button (at most 20 characters). */
 export const FALL_ACTIONS = { going: "Estou indo", false_alarm: "Alarme falso", resolved: "Já foi resolvido" } as const;
@@ -26,6 +27,10 @@ export interface FallReplyOptions {
   /** Free text by WhatsApp: the escalation's own client (the one that sent the alert), so this works without the agent channel. */
   send: (to: string, text: string) => Promise<{ ok: true; id: string } | { ok: false; error: string }>;
   log?: (message: string) => void;
+  /** Evaluator mode: only the verified owner of the incident's demo person answers, and each answer sent counts against its day. */
+  outbound?: Pick<OutboundGate, "isOwner" | "take">;
+  /** Evaluator mode: an answer from the owner is use of the demo (`app.markDemoUsed`, throttled), like any other message. */
+  markUsed?: (personId: string) => Promise<void>;
 }
 
 const CONFIRMATION: Record<FallAction, string> = {
@@ -54,7 +59,11 @@ export function createFallReplyHandler(o: FallReplyOptions): { handle(messages: 
   const seen = new Set<string>();
   let chain: Promise<unknown> = Promise.resolve();
 
-  async function send(to: string, text: string): Promise<void> {
+  async function send(to: string, text: string, personId?: string): Promise<void> {
+    if (o.outbound) {
+      if (!personId || !(await o.outbound.isOwner(personId, to))) return log("fall-reply: not sent, not the verified owner");
+      if (!o.outbound.take(personId, "whatsapp")) return; // the gate logged it
+    }
     try {
       const res = await o.send(to, text);
       if (!res.ok) log(`fall-reply: send failed (${maskPhone(to)}): ${res.error}`);
@@ -81,16 +90,19 @@ export function createFallReplyHandler(o: FallReplyOptions): { handle(messages: 
       const caregiver = await o.repo.getCaregiver(membership.caregiver_id);
       if (caregiver && samePhone(caregiver.phone, toE164(m.from))) { sender = { caregiver, membership }; break; }
     }
-    if (!sender || !sender.membership.channels.includes("whatsapp_message")) {
+    const owner = !o.outbound || (!!sender && (await o.outbound.isOwner(incident.person_id, sender.caregiver.phone)));
+    if (!sender || !sender.membership.channels.includes("whatsapp_message") || !owner) {
       return log(`fall-reply: ignored, not a WhatsApp member of this person (${maskPhone(toE164(m.from))})`);
     }
     const to = toE164(sender.caregiver.phone);
+    const personId = incident.person_id;
+    await o.markUsed?.(personId).catch(() => undefined);
 
-    if (FINAL.has(incident.status)) return send(to, await closedText(incident));
+    if (FINAL.has(incident.status)) return send(to, await closedText(incident), personId);
     if (answer.action === "going" && incident.status === "acknowledged") {
       const acked = incident.timeline.filter((t) => t.kind === "acknowledged").at(-1)?.caregiver_id;
       const by = acked === sender.caregiver.caregiver_id ? "Você" : await nameOf(acked);
-      return send(to, by ? `${by} já avisou que está indo.` : "Alguém da família já avisou que está indo.");
+      return send(to, by ? `${by} já avisou que está indo.` : "Alguém da família já avisou que está indo.", personId);
     }
 
     const caregiverId = sender.caregiver.caregiver_id;
@@ -105,9 +117,9 @@ export function createFallReplyHandler(o: FallReplyOptions): { handle(messages: 
     if (!outcome.ok) {
       // Someone else changed it in the meantime: answer with what it is now.
       const now = await o.repo.getIncident(incident.id);
-      return send(to, now && FINAL.has(now.status) ? await closedText(now) : "Não consegui registrar sua resposta agora. Abra o alerta no Nolie.");
+      return send(to, now && FINAL.has(now.status) ? await closedText(now) : "Não consegui registrar sua resposta agora. Abra o alerta no Nolie.", personId);
     }
-    await send(to, CONFIRMATION[answer.action]);
+    await send(to, CONFIRMATION[answer.action], personId);
 
     // Everyone else this alert reached by WhatsApp (once each, never the sender).
     const person = (await o.repo.getPerson(incident.person_id))?.display_name || "a pessoa";
@@ -120,7 +132,7 @@ export function createFallReplyHandler(o: FallReplyOptions): { handle(messages: 
     for (const id of others) {
       const caregiver = await o.repo.getCaregiver(id);
       if (caregiver && memberships.some((x) => x.caregiver_id === id && x.channels.includes("whatsapp_message"))) {
-        await send(toE164(caregiver.phone), notice);
+        await send(toE164(caregiver.phone), notice, personId);
       }
     }
   }

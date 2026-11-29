@@ -6,6 +6,7 @@ import type { CommandBus } from "../commands/command-bus.js";
 import type { TriageService } from "../triage/service.js";
 import type { EventBus } from "../services/bus.js";
 import { ClipStore, MAX_CLIP_BYTES, clipSeconds } from "../services/clips.js";
+import { WS_FORBIDDEN, authenticateFirst, type LiveAuth } from "./live-auth.js";
 
 function toBuffer(data: RawData): Buffer {
   if (Buffer.isBuffer(data)) return data;
@@ -26,7 +27,10 @@ interface ActiveClip {
  * Messages are handled one at a time, in arrival order. A wristband event is
  * acknowledged only AFTER the incident logic handled it, so the wristband's outbox keeps
  * resending until it is safely stored (at-least-once; duplicates are ignored by id).
- * No authentication yet (open question).
+ * Mode "0": no authentication (open question).
+ * Evaluator mode (`live`): the first message is the access code (ws/live-auth.ts). The socket is then pinned to the
+ * evaluator's own wristband (the auth's `device_id`, which must be theirs, or else their wristband): a message that
+ * names any other `device_id` closes the socket with 4403 and nothing of it is handled.
  */
 export function registerDeviceWs(
   app: FastifyInstance,
@@ -35,10 +39,16 @@ export function registerDeviceWs(
   incidents: IncidentService,
   commands: CommandBus,
   triage?: TriageService,
+  live?: LiveAuth,
 ): void {
   app.get("/ws/device", { websocket: true }, (socket) => {
     let active: ActiveClip | undefined;
     let chain: Promise<void> = Promise.resolve();
+
+    /** Evaluator mode: the one wristband (and its person) this socket may speak for. */
+    let pin: { personId: string; deviceId: string } | undefined;
+    let stopped = false;
+    const tag = () => (pin ? { personId: pin.personId } : undefined);
 
     const send = (message: object) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
@@ -55,6 +65,7 @@ export function registerDeviceWs(
     };
 
     async function handle(data: RawData, isBinary: boolean): Promise<void> {
+      if (stopped) return;
       if (isBinary) {
         if (!active) {
           send({ type: "error", message: "audio frame without audio_start" });
@@ -85,6 +96,12 @@ export function registerDeviceWs(
         return;
       }
       const message = parsed.data;
+      if (pin && "device_id" in message && message.device_id !== pin.deviceId) {
+        stopped = true;
+        active = undefined;
+        socket.close(WS_FORBIDDEN, "not your wristband");
+        return;
+      }
       if ("device_id" in message) bind(message.device_id);
 
       if (message.type === "command_ack") {
@@ -120,7 +137,7 @@ export function registerDeviceWs(
             seconds: clipSeconds(clip),
             bytes: clip.pcm.length,
           },
-        });
+        }, tag());
         const attached = await incidents.attachClip({
           clip_id: clip.clip_id,
           device_id: clip.device_id,
@@ -134,7 +151,7 @@ export function registerDeviceWs(
       }
 
       // A wristband event: show it live as it is, then let the incident logic handle it.
-      bus.publish({ source: "device", received_at: new Date().toISOString(), event: message });
+      bus.publish({ source: "device", received_at: new Date().toISOString(), event: message }, tag());
       await incidents.handleDeviceEvent(message);
       if (message.id) send({ type: "ack", id: message.id });
     }
@@ -144,10 +161,35 @@ export function registerDeviceWs(
       detach?.();
     });
 
-    socket.on("message", (data, isBinary) => {
+    const onMessage = (data: RawData, isBinary: boolean) => {
       chain = chain
         .then(() => handle(data, isBinary))
         .catch((error) => app.log.error({ err: error }, "wristband message failed"));
+    };
+
+    if (!live) {
+      socket.on("message", onMessage);
+      return;
+    }
+    // Closed (refused, or the evaluator was retired): what was still queued is not handled.
+    socket.once("close", () => {
+      stopped = true;
+    });
+    authenticateFirst(socket, live, "device", {
+      async onAuthed(access, auth) {
+        const own = (await live.repo.listDevicesByPerson(access.personId)).map((d) => d.device_id);
+        // Closed while the lookup ran: binding now would leave a dead sink in place of a live socket's (last attach wins).
+        if (stopped || socket.readyState !== socket.OPEN) return false;
+        const deviceId = auth.device_id ?? own[0];
+        if (!deviceId || !own.includes(deviceId)) {
+          socket.close(WS_FORBIDDEN, "not your wristband");
+          return false;
+        }
+        pin = { personId: access.personId, deviceId };
+        bind(deviceId); // commands reach the wristband from now on
+        return true;
+      },
+      onMessage,
     });
   });
 }

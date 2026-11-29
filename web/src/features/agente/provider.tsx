@@ -7,6 +7,8 @@ import { failureMessage, Notice } from "./notice";
 import { useQueryClient } from "@tanstack/react-query";
 import { liveEnabled, restoreAction, useLiveData, useLiveDispatch, type LiveData } from "./live";
 import { AgenteContext, agenteReducer, initialAgenteState, type AgenteState } from "./state";
+import { getBoot } from "../../lib/session";
+import { demoFallbackAllowed } from "../onboarding/gate";
 
 /**
  * The state of the Agente screens (tasks, messages, chats) lives above the pages, so the home, the lists and the
@@ -47,10 +49,11 @@ export function AgenteProvider({ children }: { children: ReactNode }) {
   const dispatch = useLiveDispatch(rawDispatch, onActionError);
   const live = useLiveData();
   lastServer.current = live.data;
-  // The server's messages and tasks; if it cannot be reached (and nothing came yet), the demo ones, labelled as such.
+  // The server's messages and tasks; if it cannot be reached (and nothing came yet), the demo ones, labelled as
+  // such. Never in evaluator mode: they would pass as the evaluator's Seu José.
   useEffect(() => {
     if (live.data) rawDispatch({ type: "loadLive", ...live.data });
-    else if (live.error) rawDispatch({ type: "loadLive", tasks: initialAgenteState.tasks, recados: initialAgenteState.recados, weekDays: initialAgenteState.weekDays, weekGroups: initialAgenteState.weekGroups });
+    else if (live.error && demoFallbackAllowed(getBoot())) rawDispatch({ type: "loadLive", tasks: initialAgenteState.tasks, recados: initialAgenteState.recados, weekDays: initialAgenteState.weekDays, weekGroups: initialAgenteState.weekGroups });
   }, [live.data, live.error]);
 
   const qc = useQueryClient();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryRepository } from "../../src/db/memory.js";
-import { DEMO_ADDRESS, DEMO_CAREGIVERS, DEMO_DEVICE_ID, DEMO_PERSON_ID, seedDemoData } from "../../src/db/seed.js";
+import { DEMO_ADDRESS, DEMO_CAREGIVERS, DEMO_DEVICE_ID, DEMO_PERSON_ID, seedDemoData, seedDemoPersonFamily } from "../../src/db/seed.js";
 
 describe("seedDemoData", () => {
   it("creates Seu José, his wristband, three caregivers and the policy of the UI", async () => {
@@ -200,5 +200,66 @@ describe("seedDemoData address option", () => {
     await seedDemoData(repo, {}, { address: false });
     await seedDemoData(repo);
     expect((await repo.getPerson(DEMO_PERSON_ID))?.address).toBe("Rua Real, 1");
+  });
+});
+
+describe("seedDemoPersonFamily", () => {
+  const base = {
+    personId: "person_eval1",
+    owner: { caregiverId: "cg_owner1", name: "Ana Avaliadora", phone: "+5581999990001" },
+    waitS: 30,
+    address: "Rua Teste, 10",
+    deviceId: "wristband-eval1",
+    now: new Date("2026-11-29T12:00:00Z"),
+  };
+
+  it("owner only: the owner gets WhatsApp and the call, with AI calls accepted", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoPersonFamily(repo, { ...base, callee: null });
+
+    expect(await repo.getPerson(base.personId)).toMatchObject({ display_name: "Seu José", age: 78, address: "Rua Teste, 10" });
+    const ms = await repo.listMemberships(base.personId);
+    expect(ms).toHaveLength(1);
+    expect(ms[0]).toMatchObject({
+      caregiver_id: "cg_owner1", role: "owner", accepts_ai_calls: true,
+      consented_by: "whatsapp_verified", consented_at: base.now,
+    });
+    expect([...ms[0]!.channels].sort()).toEqual(["phone_call", "whatsapp_message"]);
+    expect(await repo.getCaregiver("cg_owner1")).toMatchObject({ name: "Ana Avaliadora", phone: base.owner.phone });
+
+    const policy = await repo.getPolicy(base.personId);
+    expect(policy).toMatchObject({ samu_guidance_after_s: 120, triage_wait_s: 20 });
+    expect(policy!.steps).toEqual([
+      { order: 1, caregiver_id: "cg_owner1", channel: "whatsapp_message", wait_s: 30 },
+      { order: 2, caregiver_id: "cg_owner1", channel: "phone_call", wait_s: 30 },
+    ]);
+    const device = await repo.getDevice("wristband-eval1");
+    expect(device).toMatchObject({ person_id: base.personId });
+    expect(device!.token_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("with a callee: the second person only gets the call", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoPersonFamily(repo, { ...base, callee: { caregiverId: "cg_callee1", name: "Bia", phone: "+5581999990002" } });
+
+    const ms = await repo.listMemberships(base.personId);
+    expect(ms).toHaveLength(2);
+    const owner = ms.find((m) => m.caregiver_id === "cg_owner1")!;
+    const callee = ms.find((m) => m.caregiver_id === "cg_callee1")!;
+    expect(owner).toMatchObject({ role: "owner", channels: ["whatsapp_message"], accepts_ai_calls: false });
+    expect(callee).toMatchObject({ channels: ["phone_call"], accepts_ai_calls: true });
+    expect((await repo.getPolicy(base.personId))!.steps).toEqual([
+      { order: 1, caregiver_id: "cg_owner1", channel: "whatsapp_message", wait_s: 30 },
+      { order: 2, caregiver_id: "cg_callee1", channel: "phone_call", wait_s: 30 },
+    ]);
+  });
+
+  it("two demo persons get different wristband tokens, and the fixed Seu José is untouched", async () => {
+    const repo = new InMemoryRepository();
+    await seedDemoData(repo);
+    await seedDemoPersonFamily(repo, { ...base, callee: null });
+    await seedDemoPersonFamily(repo, { ...base, personId: "person_eval2", owner: { ...base.owner, caregiverId: "cg_owner2" }, deviceId: "wristband-eval2", callee: null });
+    expect((await repo.getDevice("wristband-eval1"))!.token_hash).not.toBe((await repo.getDevice("wristband-eval2"))!.token_hash);
+    expect((await repo.listMemberships(DEMO_PERSON_ID)).map((m) => m.label).sort()).toEqual(["filha", "filho", "neta"]);
   });
 });

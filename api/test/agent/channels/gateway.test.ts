@@ -28,6 +28,12 @@ describe("sendText", () => {
     expect(calls).toHaveLength(0);
     expect(JSON.stringify(log.mock.calls)).not.toContain("5511999990000");
   });
+  it("evaluator mode (allowAny): no allow-list, the evaluator gate has checked the recipient already", async () => {
+    const { gw, calls } = make(() => ok({ messages: [{ id: "w" }] }), { allowTo: [], allowAny: true });
+    expect((await gw.sendText("+5511999990000", "x")).ok).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(await gw.sendText("", "x")).toEqual({ ok: false, error: "recipient_not_allowed" });
+  });
   it("stops at the per-process cap", async () => {
     const { gw } = make(() => ok({ messages: [{ id: "w" }] }), { maxSends: 1 });
     await gw.sendText("+5589988161225", "1");

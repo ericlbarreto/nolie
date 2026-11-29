@@ -58,6 +58,11 @@ export interface AgentStore {
   consultationsSince(personId: string, fromIso: string): Promise<ConsultationNote[]>;
   /** True when a note of this person was removed; false when there was none (so a second delete is false). */
   deleteConsultation(personId: string, id: string): Promise<boolean>;
+  /**
+   * Evaluator mode, when a demo person is retired: removes the person's proposals, clarifications, nudges and
+   * consultation notes, and the windows, preferences and modes of the given caregivers (theirs alone).
+   */
+  deletePersonData(personId: string, caregiverIds: string[]): Promise<void>;
 }
 
 const PREFIX = "agent_";
@@ -201,6 +206,16 @@ export async function createAgentStore(db: Db): Promise<AgentStore> {
     },
     async deleteConsultation(personId, id) {
       return (await consultations.deleteOne({ _id: id, person_id: personId })).deletedCount === 1;
+    },
+    async deletePersonData(personId, caregiverIds) {
+      await proposals.deleteMany({ person_id: personId });
+      await clarifications.deleteMany({ person_id: personId });
+      await nudges.deleteMany({ person_id: personId });
+      await consultations.deleteMany({ person_id: personId });
+      if (!caregiverIds.length) return;
+      await windows.deleteMany({ _id: { $in: caregiverIds } });
+      await prefs.deleteMany({ _id: { $in: caregiverIds } });
+      await modes.deleteMany({ _id: { $in: caregiverIds } });
     },
   };
 }

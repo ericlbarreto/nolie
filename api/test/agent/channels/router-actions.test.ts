@@ -65,7 +65,7 @@ async function setup(o: { resolve?: ClarifyPort["resolve"]; clarification?: bool
   }
   const log = vi.fn();
   const router = createChannelRouter({
-    agent, gateway, store, directory, conversations, personIds: () => ["p1"],
+    agent, gateway, store, directory, conversations, personIds: async () => ["p1"],
     transcribe: async () => o.transcript ?? "O médico disse para continuar a Losartana e voltar em dois meses",
     clarify,
     proposals: { execute: (id, caregiverId, decision) => executeProposal(store, port, id, caregiverId, clock, decision) },

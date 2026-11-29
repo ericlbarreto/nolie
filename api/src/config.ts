@@ -71,6 +71,27 @@ const envSchema = z.object({
   CLIPS_DIR: z.string().default("data/clips"),
   /** The active-listening module needs MongoDB. "0" turns it off even with a URI. */
   VOICE_ENABLED: z.enum(["0", "1"]).optional(),
+  /** Evaluator mode ("1"): every evaluator signs up and gets an own demo person, opened only by an access code. "0" = today's fixed Seu José. */
+  ONBOARDING_REQUIRED: z.enum(["0", "1"]).default("0"),
+  /** Nolie's public WhatsApp number (the `wa.me` link). Digits with or without "+"; stored as E.164. Required in evaluator mode. */
+  AGENT_WHATSAPP_NUMBER: emptyAsUnset(
+    z.string().trim().regex(/^\+?[1-9]\d{9,14}$/, "AGENT_WHATSAPP_NUMBER must be international digits, like +5511912345678").transform((n) => `+${n.replace(/^\+/, "")}`).optional(),
+  ),
+  /** At most this many active demo persons at once. */
+  DEMO_MAX_ACTIVE: z.coerce.number().int().min(1).default(20),
+  /** A demo person not used for this many days is removed. */
+  DEMO_TTL_DAYS: z.coerce.number().int().min(1).default(14),
+  /** CONFIRMED sign-ups per hour over everyone, and sign-up starts per hour per client IP address. */
+  SIGNUPS_PER_HOUR: z.coerce.number().int().min(1).default(30),
+  SIGNUPS_PER_IP_PER_HOUR: z.coerce.number().int().min(1).default(5),
+  /** Sign-up STARTS per hour over everyone (codes shown, confirmed or not). Larger than SIGNUPS_PER_HOUR, which counts confirmed ones. */
+  STARTS_PER_HOUR: z.coerce.number().int().min(1).default(300),
+  /** Evaluator mode: how many proxies in front of the API append to X-Forwarded-For (the client address is the entry that many from the right). */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
+  /** Secret for removing every demo person at once (at least 16 characters). Unset = no such route. */
+  DEMO_ADMIN_TOKEN: emptyAsUnset(z.string().min(16).optional()),
+  /** HMAC key of the access and verification codes and of the signed links (at least 32 characters). Required in evaluator mode. */
+  ACCESS_SECRET: emptyAsUnset(z.string().min(32).optional()),
 });
 
 export type Config = z.infer<typeof envSchema> & {
@@ -88,4 +109,46 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     voice: loadVoiceConfig(env, { port: base.PORT, publicBaseUrl: base.PUBLIC_BASE_URL, mongoUri: base.MONGODB_URI }),
     voiceEnabled: !!base.MONGODB_URI && base.VOICE_ENABLED !== "0",
   };
+}
+
+/**
+ * What stops the server from starting in evaluator mode (ONBOARDING_REQUIRED=1): anything that would let one
+ * evaluator reach another one's data, or a missing setting the mode needs. Empty in mode "0".
+ */
+export function evaluatorModeProblems(config: Config): string[] {
+  if (config.ONBOARDING_REQUIRED !== "1") return [];
+  const problems: string[] = [];
+  if (!config.voiceEnabled) problems.push("the active-listening module must run (set MONGODB_URI and leave VOICE_ENABLED unset or 1)");
+  if (!config.ACCESS_SECRET) problems.push("ACCESS_SECRET is not set");
+  if (!config.AGENT_WHATSAPP_NUMBER) problems.push("AGENT_WHATSAPP_NUMBER is not set");
+  if (config.DEV_ENDPOINTS === "1") problems.push("DEV_ENDPOINTS=1 is not allowed");
+  if (config.TWILIO_ALLOW_UNSIGNED === "1") problems.push("TWILIO_ALLOW_UNSIGNED=1 is not allowed");
+  if (config.voice.devTools) problems.push("the voice dev tools are on (set DEV_TOOLS=0, or NODE_ENV=production)");
+  // The signup is confirmed by a WhatsApp message TO Nolie: the Meta webhook (secret + verify token) must be registered
+  // and the agent channel (token + number id) must read it and answer.
+  const inbound = [
+    config.AGENT_WHATSAPP !== "1" && "AGENT_WHATSAPP=1",
+    !config.WHATSAPP_ACCESS_TOKEN && "WHATSAPP_ACCESS_TOKEN",
+    !config.WHATSAPP_PHONE_NUMBER_ID && "WHATSAPP_PHONE_NUMBER_ID",
+    !config.WHATSAPP_APP_SECRET && "WHATSAPP_APP_SECRET",
+    !config.WHATSAPP_VERIFY_TOKEN && "WHATSAPP_VERIFY_TOKEN",
+  ].filter((x): x is string => !!x);
+  if (inbound.length) problems.push(`WhatsApp inbound is not set up, so no signup can be confirmed (missing: ${inbound.join(", ")})`);
+  return problems;
+}
+
+/** What evaluator mode starts with but should be told about. Empty in mode "0". */
+export function evaluatorModeWarnings(config: Config): string[] {
+  if (config.ONBOARDING_REQUIRED !== "1") return [];
+  const warnings: string[] = [];
+  if (config.voice.sttProvider === "mock") {
+    warnings.push("speech recognition is the mock (no DEEPGRAM_API_KEY, ELEVENLABS_API_KEY or OPENAI_API_KEY, or STT_PROVIDER=mock): the phone falls back to the browser's own recognition where it has one, and says nothing where it has none");
+  }
+  return warnings;
+}
+
+/** Throws one error listing every problem of `evaluatorModeProblems`. */
+export function assertEvaluatorModeReady(config: Config): void {
+  const problems = evaluatorModeProblems(config);
+  if (problems.length) throw new Error(`ONBOARDING_REQUIRED=1 refuses to start: ${problems.join("; ")}`);
 }

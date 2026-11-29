@@ -210,6 +210,46 @@ describe("answering a fall from WhatsApp", () => {
   });
 });
 
+describe("evaluator mode: only the verified owner answers by WhatsApp", () => {
+  /** Maria is the verified owner; every send takes one of the day's `budget` WhatsApp messages. */
+  const gated = (budget = 9) => {
+    const outbound = {
+      isOwner: async (personId: string, phone: string) => personId === DEMO_PERSON_ID && phone.replace(/\D/g, "") === PHONES.maria.slice(1),
+      take: () => budget-- > 0,
+    };
+    return createFallReplyHandler({ repo, incidents: app.incidents, send, outbound });
+  };
+
+  it("the owner's tap acknowledges and is confirmed; nobody else is told by WhatsApp", async () => {
+    await gated().handle([tap(PHONES.maria, "going")]);
+    expect((await current()).status).toBe("acknowledged");
+    expect(sent).toEqual([{ to: PHONES.maria, text: "Combinado, avisei a família que você está indo." }]);
+  });
+
+  it("a tap from another member who received the alert is ignored and changes nothing", async () => {
+    await gated().handle([tap(PHONES.ana, "false_alarm")]);
+    expect((await current()).status).toBe("escalating");
+    expect(sent).toEqual([]);
+  });
+
+  it("the owner's tap counts as use of the demo; another member's does not", async () => {
+    const used: string[] = [];
+    const markUsed = async (personId: string) => { used.push(personId); };
+    const outbound = { isOwner: async (_p: string, phone: string) => phone.replace(/\D/g, "") === PHONES.maria.slice(1), take: () => true };
+    const h = createFallReplyHandler({ repo, incidents: app.incidents, send, outbound, markUsed });
+    await h.handle([tap(PHONES.ana, "going")]);
+    expect(used).toEqual([]);
+    await h.handle([tap(PHONES.maria, "going")]);
+    expect(used).toEqual([DEMO_PERSON_ID]);
+  });
+
+  it("over the day's budget the answer still counts, but no WhatsApp goes out", async () => {
+    await gated(0).handle([tap(PHONES.maria, "resolved")]);
+    expect((await current()).status).toBe("resolved");
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("through the signed WhatsApp webhook", () => {
   it("an interactive button reply acknowledges the incident", async () => {
     const raw = JSON.stringify({

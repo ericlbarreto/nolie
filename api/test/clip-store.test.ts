@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
@@ -28,6 +28,32 @@ const start = {
   post_ms: 30000,
 };
 
+describe("ClipStore.deleteDevice", () => {
+  it("removes one device's clips from disk and memory, and leaves the other devices' alone", () => {
+    const store = new ClipStore(dir);
+    store.save(start, Buffer.alloc(3200, 7));
+    store.save({ ...start, clip_id: "clp_two" }, Buffer.alloc(3200, 8));
+    store.save({ ...start, device_id: "wristband-002" }, Buffer.alloc(3200, 9));
+    store.deleteDevice("wristband-001");
+    expect(store.get("clp_disk", "wristband-001")).toBeUndefined();
+    expect(store.get("clp_two", "wristband-001")).toBeUndefined();
+    expect(readdirSync(dir)).toEqual(["wristband-002"]);
+    expect(store.get("clp_disk", "wristband-002")?.pcm[0]).toBe(9);
+    // A new store on the same folder (a restart) finds nothing of it either.
+    expect(new ClipStore(dir).find("clp_disk").map((c) => c.device_id)).toEqual(["wristband-002"]);
+    // Unknown device, or done twice: no error.
+    store.deleteDevice("wristband-001");
+    store.deleteDevice("nobody");
+  });
+
+  it("works without a folder (memory only)", () => {
+    const store = new ClipStore();
+    store.save(start, Buffer.alloc(3200, 7));
+    store.deleteDevice("wristband-001");
+    expect(store.get("clp_disk", "wristband-001")).toBeUndefined();
+  });
+});
+
 describe("clips saved on disk", () => {
   it("survives a new store on the same folder", () => {
     const first = new ClipStore(dir);
@@ -38,7 +64,37 @@ describe("clips saved on disk", () => {
     expect(clip).toBeDefined();
     expect(clip?.pcm.length).toBe(3200);
     expect(clip?.incident_ref).toBe("evt_fall_9");
-    expect(readdirSync(dir).sort()).toEqual(["clp_disk.json", "clp_disk.pcm"]);
+    expect(readdirSync(dir)).toEqual(["wristband-001"]);
+    expect(readdirSync(join(dir, "wristband-001")).sort()).toEqual(["clp_disk.json", "clp_disk.pcm"]);
+  });
+
+  it("keeps each device's clip apart when two wristbands pick the same id", () => {
+    const store = new ClipStore(dir);
+    store.save(start, Buffer.alloc(3200, 1));
+    store.save({ ...start, device_id: "wristband-002" }, Buffer.alloc(1600, 2));
+
+    const restarted = new ClipStore(dir);
+    expect(restarted.get("clp_disk", "wristband-001")?.pcm.length).toBe(3200);
+    expect(restarted.get("clp_disk", "wristband-002")?.pcm.length).toBe(1600);
+    expect(restarted.get("clp_disk", "wristband-003")).toBeUndefined();
+    expect(restarted.find("clp_disk").map((c) => c.device_id).sort()).toEqual(["wristband-001", "wristband-002"]);
+  });
+
+  it("a device id that is not a safe file name gets a hashed folder", () => {
+    const store = new ClipStore(dir);
+    store.save({ ...start, device_id: "../../etc" }, Buffer.alloc(320, 1));
+    expect(readdirSync(dir)).toEqual([expect.stringMatching(/^h_[0-9a-f]{32}$/)]);
+    expect(new ClipStore(dir).get("clp_disk", "../../etc")?.pcm.length).toBe(320);
+  });
+
+  it("still reads a clip an older version saved at the top of the folder", () => {
+    const { pcm: _pcm, ...meta } = { ...start, received_at: "2026-11-01T00:00:00.000Z", pcm: null };
+    writeFileSync(join(dir, "clp_old.pcm"), Buffer.alloc(640, 3));
+    writeFileSync(join(dir, "clp_old.json"), JSON.stringify({ ...meta, type: undefined, clip_id: "clp_old" }));
+    const store = new ClipStore(dir);
+    expect(store.get("clp_old")?.pcm.length).toBe(640);
+    expect(store.get("clp_old", "wristband-001")?.pcm.length).toBe(640);
+    expect(store.get("clp_old", "wristband-002")).toBeUndefined();
   });
 
   it("does not read outside the folder", () => {
