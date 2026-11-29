@@ -293,7 +293,7 @@ describe("startDemoExpiry", () => {
     expect(retire).toHaveBeenCalledTimes(1);
     release!();
     await vi.advanceTimersByTimeAsync(0);
-    expect(logs).toEqual(["expiry: 1 idle demo persons expired, 0 finished"]);
+    expect(logs).toEqual(["expiry: 1 idle demo persons expired, 0 finished, 0 failed"]);
     await vi.advanceTimersByTimeAsync(1000); // nothing idle any more: no log
     expect(logs).toHaveLength(1);
     expiry.stop();

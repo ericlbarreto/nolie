@@ -26,6 +26,8 @@ export interface OnboardingSettings {
   trustProxyHops?: number;
   /** DEMO_TTL_DAYS: how long a demo lasts; an `.ics` link inside a WhatsApp message is valid this long. Default 14. */
   demoTtlDays?: number;
+  /** DEMO_ADMIN_TOKEN: the bearer of `POST /api/admin/demo/reset`. Unset = the route does not exist. */
+  adminToken?: string;
 }
 
 /** What the evaluator typed on `/comecar`. There is no WhatsApp field: the number that confirms is the owner's. */
@@ -298,6 +300,42 @@ export class Onboarding {
     await this.o.voice()?.retire(personId, memberships.map((m) => m.caregiver_id));
     this.o.local?.forget(personId, devices.map((d) => d.device_id));
     await this.o.repo.retireDemoPerson(personId, this.o.now());
+  }
+
+  /**
+   * Admin reset: every active demo person is retired, every inactive one is erased again (any age), and every pending
+   * signup is dropped (a code on a screen stops working). Each person is tried on its own; a failure only counts.
+   */
+  async resetAll(): Promise<{ retired: number; finished: number; failed: number }> {
+    this.pendings.clear();
+    const result = { retired: 0, finished: 0, failed: 0 };
+    const active = await this.o.repo.listActiveDemoPersonIds();
+    const done = new Set<string>();
+    for (const personId of active) {
+      try {
+        // Read again: the person may have left since the listing (then the second pass erases it).
+        if (!(await this.o.repo.getPerson(personId))?.demo?.active) continue;
+        done.add(personId);
+        await this.retire(personId);
+        result.retired++;
+      } catch (error) {
+        result.failed++;
+        this.o.log?.(`admin reset: ${personId} not retired (${error instanceof Error ? error.name : "error"})`);
+      }
+    }
+    for (const personId of await this.o.repo.listInactiveDemoPersonIdsSince(new Date(0))) {
+      if (done.has(personId)) continue;
+      try {
+        await this.finishRetire(personId);
+        result.finished++;
+      } catch (error) {
+        result.failed++;
+        this.o.log?.(`admin reset: ${personId} not finished (${error instanceof Error ? error.name : "error"})`);
+      }
+    }
+    // A signup started while the reset ran must not survive it either.
+    this.pendings.clear();
+    return result;
   }
 
   /** Called once a demo person is inactive, before its data is erased (the live channels close that elder's sockets). */

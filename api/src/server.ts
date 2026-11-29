@@ -75,6 +75,7 @@ if (config.AGENT_WHATSAPP === "1") {
 
 const app = await buildApp({
   webOrigin: config.WEB_ORIGIN,
+  // Fastify's request log carries method, url and address only, never headers (so no Authorization, no admin token).
   logger: true,
   locationToken: config.LOCATION_TOKEN,
   demoToken: config.DEMO_TOKEN,
@@ -94,7 +95,7 @@ const app = await buildApp({
     ? {
         secret: config.ACCESS_SECRET!, whatsappNumber: config.AGENT_WHATSAPP_NUMBER!, maxActive: config.DEMO_MAX_ACTIVE,
         signupsPerHour: config.SIGNUPS_PER_HOUR, signupsPerIpPerHour: config.SIGNUPS_PER_IP_PER_HOUR,
-        startsPerHour: config.STARTS_PER_HOUR, trustProxyHops: config.TRUST_PROXY_HOPS, demoTtlDays: config.DEMO_TTL_DAYS,
+        startsPerHour: config.STARTS_PER_HOUR, trustProxyHops: config.TRUST_PROXY_HOPS, demoTtlDays: config.DEMO_TTL_DAYS, adminToken: config.DEMO_ADMIN_TOKEN,
       }
     : undefined,
   voice: voiceDb
@@ -106,6 +107,9 @@ if (config.ONBOARDING_REQUIRED === "1") {
   app.log.info(`evaluator mode: on (signup by WhatsApp to ${config.AGENT_WHATSAPP_NUMBER}, at most ${config.DEMO_MAX_ACTIVE} demo persons)`);
   // assertEvaluatorModeReady already refused a start without inbound WhatsApp.
   for (const warning of evaluatorModeWarnings(config)) app.log.warn(`evaluator mode: WARNING ${warning}`);
+  if (config.DEMO_ADMIN_TOKEN) app.log.info("admin reset: on");
+} else if (config.DEMO_ADMIN_TOKEN) {
+  app.log.warn("DEMO_ADMIN_TOKEN is set but evaluator mode is off: the admin reset route is not registered");
 }
 app.log.info(voiceDb ? "active listening: on (needs the keys of the speech and language providers; see docs/27)" : "active listening: off (set MONGODB_URI to turn it on)");
 app.log.info(voiceDb && config.AGENT_PROACTIVE === "1" ? "agent proactive: on" : "agent proactive: off");
@@ -123,7 +127,7 @@ if (!config.DEMO_TOKEN && !evaluatorMode) app.log.warn("DEMO_TOKEN is not set: i
 // Evaluator mode: every hour (and once now) a Seu José unused for DEMO_TTL_DAYS is retired, and the recently retired
 // ones are erased again (late rows of an analysis in flight, an erase a crash left half done).
 if (app.onboarding) {
-  const expiry = startDemoExpiry({ onboarding: app.onboarding, repo, ttlDays: config.DEMO_TTL_DAYS, now: () => new Date(), log: (m) => app.log.info(m) });
+  const expiry = startDemoExpiry({ onboarding: app.onboarding, repo, ttlDays: config.DEMO_TTL_DAYS, now: () => new Date(), log: (m) => app.log.info(m), warn: (m) => app.log.warn(m) });
   app.addHook("onClose", async () => expiry.stop());
 }
 

@@ -16,7 +16,10 @@ export interface ExpiryResult {
 interface ExpiryDeps {
   onboarding: Onboarding;
   repo: Repository;
+  /** The summary of a run that did something (info). */
   log?: (message: string) => void;
+  /** Failures: one person, or a whole run (warn). Defaults to `log`. */
+  warn?: (message: string) => void;
 }
 
 /**
@@ -30,7 +33,7 @@ export async function expireIdleDemoPersons(o: ExpiryDeps, now: Date, ttlDays: n
   const result: ExpiryResult = { expired: 0, finished: 0, failed: 0 };
   const failed = (personId: string, error: unknown) => {
     result.failed++;
-    o.log?.(`expiry: ${personId} not retired (${error instanceof Error ? error.name : "error"})`);
+    (o.warn ?? o.log)?.(`expiry: ${personId} not retired (${error instanceof Error ? error.name : "error"})`);
   };
 
   const retired = new Set<string>();
@@ -70,10 +73,11 @@ export function startDemoExpiry(o: ExpiryDeps & { ttlDays: number; everyMs?: num
     if (running) return;
     running = true;
     try {
-      const { expired, finished } = await expireIdleDemoPersons(o, o.now(), o.ttlDays);
-      if (expired + finished > 0) o.log?.(`expiry: ${expired} idle demo persons expired, ${finished} finished`);
+      const { expired, finished, failed } = await expireIdleDemoPersons(o, o.now(), o.ttlDays);
+      // `finished` is non-zero every hour for `ttlDays` after any leave: only a real expiry or a failure is worth a line.
+      if (expired > 0 || failed > 0) o.log?.(`expiry: ${expired} idle demo persons expired, ${finished} finished, ${failed} failed`);
     } catch (error) {
-      o.log?.(`expiry: run failed (${error instanceof Error ? error.name : "error"})`);
+      (o.warn ?? o.log)?.(`expiry: run failed (${error instanceof Error ? error.name : "error"})`);
     } finally {
       running = false;
     }

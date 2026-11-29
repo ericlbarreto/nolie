@@ -29,7 +29,7 @@ export const mongoUri = (dbName: string) => mongod!.getUri(dbName);
 const PERSON = DEMO_PERSON_ID;
 
 /** Evaluator mode settings for `boot` (ONBOARDING_REQUIRED=1). Unset values are the production defaults. */
-export interface BootOnboarding { maxActive?: number; perHour?: number; perIpPerHour?: number; startsPerHour?: number }
+export interface BootOnboarding { maxActive?: number; perHour?: number; perIpPerHour?: number; startsPerHour?: number; adminToken?: string }
 
 export const BOOT_ACCESS_SECRET = "test-access-secret-0123456789abcdef";
 export const BOOT_AGENT_NUMBER = "+5511912345678";
@@ -75,7 +75,7 @@ export async function boot(extra: {
       onboarding: {
         secret: BOOT_ACCESS_SECRET, whatsappNumber: BOOT_AGENT_NUMBER,
         maxActive: ob.maxActive ?? 20, signupsPerHour: ob.perHour ?? 30, signupsPerIpPerHour: ob.perIpPerHour ?? 5,
-        startsPerHour: ob.startsPerHour ?? 300, trustProxyHops: 1,
+        startsPerHour: ob.startsPerHour ?? 300, trustProxyHops: 1, ...(ob.adminToken ? { adminToken: ob.adminToken } : {}),
       },
     } : {}),
     voice: { config: config.voice, db: mongoose.connection.db!, demoPersonId: PERSON, overrides: { notifier, prices: demoPrices(() => clock), pharmacies: demoPharmacies, extractFn: null, planner: undefined, ...(extra.google ? { google: extra.google } : {}), ...(wa ? { gateway: wa.gateway } : {}) } },

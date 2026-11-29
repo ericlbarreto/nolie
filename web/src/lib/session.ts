@@ -173,7 +173,8 @@ let expiring = false;
 let leaving = false;
 
 /**
- * "Sair" is on its way (true) or failed (false). The API closes this Seu José's sockets (4401) before it answers
+ * "Sair" is on its way (true). It stays true when the leave fails (the refusal must not read as an expiry); false
+ * means "Cancelar" or leaving the screen. The API closes this Seu José's sockets (4401) before it answers
  * the leave, and that refusal must not send the page to "Seu teste terminou ou expirou".
  */
 export function setLeaving(on: boolean): void {

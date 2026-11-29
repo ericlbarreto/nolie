@@ -37,6 +37,7 @@ import { registerVoice, type VoiceHandle, type VoiceOptions } from "./voice/inde
 import { seedVoiceDemo, seedVoiceHome } from "./voice/seed.js";
 import { Onboarding, type OnboardingSettings, type VoiceSide } from "./onboarding/service.js";
 import { registerOnboardingRoutes } from "./onboarding/routes.js";
+import { registerDemoAdminRoutes } from "./onboarding/admin.js";
 import { registerAccessGuard, urlSigner } from "./routes/access.js";
 import { createOutboundGate } from "./onboarding/outbound.js";
 
@@ -232,6 +233,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   // A retired evaluator's sockets close at once (4401: the web app shows "session expired").
   if (onboarding && live) onboarding.onRetire((personId) => live.sockets.closePerson(personId));
   registerOnboardingRoutes(app, onboarding);
+  if (onboarding && options.onboarding?.adminToken) registerDemoAdminRoutes(app, onboarding, options.onboarding.adminToken);
 
   if (options.voice) {
     const voice = await registerVoice(app, {

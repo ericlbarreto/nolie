@@ -118,6 +118,8 @@ export function registerAccessGuard(app: FastifyInstance, o: AccessGuardOptions)
     [/^\/health$/, PUBLIC],
     // The signup; `session` and `leave` check the code themselves (and `leave` accepts an inactive one).
     [/^\/api\/onboarding\//, PUBLIC],
+    // The operator's reset: its own bearer (DEMO_ADMIN_TOKEN), checked by the route.
+    [/^\/api\/admin\//, PUBLIC],
     // Provider callbacks: each one checks the provider's signature.
     [/^\/api\/webhooks\//, PUBLIC],
     // Server to server, behind INTERNAL_TOKEN. (The notification routes are not registered in evaluator mode: app.ts.)
