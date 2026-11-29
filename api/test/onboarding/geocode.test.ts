@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { suite } from "../voice/harness.js";
 import { boot, useApiMongo } from "../voice/boot.js";
-import { parseReverse } from "../../src/onboarding/geocode.js";
+import { NominatimGate, parseReverse } from "../../src/onboarding/geocode.js";
 
 useApiMongo();
 
@@ -31,8 +31,8 @@ suite("onboarding: reverse geocode for the signup address", () => {
     expect(f.calls).toHaveLength(1);
     const url = new URL(f.calls[0]!.url);
     expect(url.origin + url.pathname).toBe("https://nominatim.openstreetmap.org/reverse");
-    expect(url.searchParams.get("lat")).toBe("-23.5505");
-    expect(url.searchParams.get("lon")).toBe("-46.6333");
+    expect(url.searchParams.get("lat")).toBe("-23.550500");
+    expect(url.searchParams.get("lon")).toBe("-46.633300");
     expect(url.searchParams.get("format")).toBe("jsonv2");
     expect(url.searchParams.get("addressdetails")).toBe("1");
     expect(f.calls[0]!.init.headers).toMatchObject({ "user-agent": "nolie-demo", "accept-language": "pt-BR" });
@@ -41,6 +41,34 @@ suite("onboarding: reverse geocode for the signup address", () => {
   it("does not need an access code (public like the rest of the signup)", async () => {
     const b = await boot({ onboarding: true, geocode: { fetch: fake().fetch } });
     expect((await post(b, COORDS)).statusCode).toBe(200);
+  });
+
+  it("the URL carries the coordinates with six decimals, never an exponent", async () => {
+    const f = fake();
+    const b = await boot({ onboarding: true, geocode: { fetch: f.fetch } });
+    expect((await post(b, { lat: -8.0476123456789, lon: -34.877 })).statusCode).toBe(200);
+    const url = new URL(f.calls[0]!.url);
+    expect([url.searchParams.get("lat"), url.searchParams.get("lon")]).toEqual(["-8.047612", "-34.877000"]);
+  });
+
+  it("the gate, with a frozen clock: the callers wait 0, 1000 and 2000 ms; with two already waiting the next is refused", async () => {
+    const sleeps: number[] = [];
+    const wake: Array<() => void> = [];
+    const sleep = (ms: number) => new Promise<void>((resolve) => { sleeps.push(ms); wake.push(resolve); });
+    const gate = new NominatimGate({ intervalMs: 1000, maxWaiting: 2, now: () => 0, sleep });
+    const first = gate.take();
+    const second = gate.take();
+    const third = gate.take();
+    expect(await first).toBe(true); // its slot is now: no sleep
+    expect(sleeps).toEqual([1000, 2000]);
+    expect(await gate.take()).toBe(false); // busy: two are waiting
+    for (const w of wake) w();
+    expect([await second, await third]).toEqual([true, true]);
+    // Once the queue is empty a caller is let in again (its turn after the ones before).
+    const fourth = gate.take();
+    expect(sleeps.at(-1)).toBe(3000);
+    wake.at(-1)!();
+    expect(await fourth).toBe(true);
   });
 
   it("parsing: town instead of city, no house number, no road", () => {

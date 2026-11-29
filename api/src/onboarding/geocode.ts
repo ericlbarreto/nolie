@@ -33,7 +33,8 @@ export async function reverseGeocode(
   coords: { lat: number; lon: number },
   o: { fetch: FetchLike; timeoutMs?: number },
 ): Promise<ReverseResult> {
-  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.lat}&lon=${coords.lon}&zoom=18&addressdetails=1`;
+  // Six decimals (about 10 cm) is all Nominatim needs; never an exponent or a 17-digit float in the URL.
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.lat.toFixed(6)}&lon=${coords.lon.toFixed(6)}&zoom=18&addressdetails=1`;
   try {
     const res = await o.fetch(url, {
       headers: { "user-agent": "nolie-demo", "accept-language": "pt-BR" },
