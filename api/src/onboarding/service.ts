@@ -16,10 +16,14 @@ export interface OnboardingSettings {
   whatsappNumber: string;
   /** DEMO_MAX_ACTIVE */
   maxActive: number;
-  /** SIGNUPS_PER_HOUR */
+  /** SIGNUPS_PER_HOUR: confirmed signups per hour over everyone. */
   signupsPerHour: number;
-  /** SIGNUPS_PER_IP_PER_HOUR */
+  /** SIGNUPS_PER_IP_PER_HOUR: starts per client IP per hour. */
   signupsPerIpPerHour: number;
+  /** STARTS_PER_HOUR: starts per hour over everyone (confirmed or not). */
+  startsPerHour: number;
+  /** TRUST_PROXY_HOPS: proxies trusted for X-Forwarded-For (read by `buildApp`). Default 1. */
+  trustProxyHops?: number;
 }
 
 /** What the evaluator typed on `/comecar`. There is no WhatsApp field: the number that confirms is the owner's. */
@@ -38,7 +42,15 @@ export interface SessionPayload {
   caregiver_id: string;
   device_id: string;
   access_code: string;
+  /**
+   * The last four digits of the WhatsApp that confirmed ("•••7777"): someone who guessed a live code would own
+   * the signup, so the screen shows "Confirmado pelo número •••7777. Não é você? Sair".
+   */
+  confirmed_phone_masked: string;
 }
+
+/** "•••7777": the last four digits of a phone. */
+export const maskLast4 = (phone: string): string => `•••${phone.replace(/\D/g, "").slice(-4)}`;
 
 /** What the onboarding needs of the voice module (absent when it is not running). */
 export interface VoiceSide {
@@ -48,13 +60,15 @@ export interface VoiceSide {
   retire(personId: string, caregiverIds: string[]): Promise<void>;
 }
 
+type Ids = Omit<SessionPayload, "access_code" | "confirmed_phone_masked">;
+
 export type PendingView =
   | { status: "waiting" | "expired" | "slots_full" }
   | { status: "done" }
   | ({ status: "done" } & SessionPayload)
   | { status: "phone_in_use"; can_enter: boolean };
 
-type Status = "waiting" | "creating" | "done" | "phone_in_use" | "slots_full" | "entered";
+type Status = "waiting" | "creating" | "done" | "phone_in_use" | "slots_full" | "entered" | "expired";
 
 interface Pending {
   id: string;
@@ -65,6 +79,8 @@ interface Pending {
   /** When the WhatsApp message confirmed it, and the `phoneKey` of who sent it. */
   verifiedAt?: Date;
   fromKey?: string;
+  /** The confirming number as kept (E.164 with the ninth digit). */
+  phone?: string;
   /** The demo person it opens (new, or the existing one for `phone_in_use`). */
   personId?: string;
   /** Handed to the screen once, then dropped. */
@@ -72,9 +88,10 @@ interface Pending {
 }
 
 export const REPLY_DONE = "Pronto! Pode voltar para a tela.";
-export const REPLY_PHONE_IN_USE = "Você já tem um cadastro. Volte à tela e toque em Entrar no meu cadastro.";
+export const REPLY_PHONE_IN_USE = "Este número já tem um cadastro. Se foi você que pediu, volte à tela e toque em Entrar no meu cadastro. Se não foi você, ignore esta mensagem.";
 export const REPLY_INVALID = "Esse código não vale mais. Gere um novo na tela.";
 export const REPLY_SLOTS_FULL = "As vagas de teste acabaram. Fale com a equipe.";
+export const REPLY_TOO_MANY = "Muitos cadastros nesta hora. Tente de novo em alguns minutos.";
 const REPLY_FAILED = "Não consegui concluir o cadastro agora. Mande a mensagem de novo em instantes.";
 
 /** After the WhatsApp confirmation, the screen has this long to read the session or to enter the existing signup. */
@@ -83,6 +100,9 @@ const AFTER_VERIFY_MS = 10 * 60_000;
 const KEEP_MS = 10 * 60_000;
 /** Wrong codes one WhatsApp number may send per hour before its "NOLIE" messages are ignored. */
 const GUESSES_PER_HOUR = 5;
+/** Wrong codes per hour over every sender above which a warning is logged (someone may be guessing live codes). No block. */
+export const WRONG_GUESS_ALERT_PER_HOUR = 50;
+const HOUR_MS = 3_600_000;
 
 export type StartResult =
   | { ok: true; pending_id: string; code: string; wa_link: string; expires_in_s: number }
@@ -96,7 +116,9 @@ export type StartResult =
 export class Onboarding {
   private readonly pendings = new Map<string, Pending>();
   private readonly limits: SignupLimits;
-  private readonly guesses = new SlidingWindow(GUESSES_PER_HOUR, 3_600_000);
+  private readonly guesses = new SlidingWindow(GUESSES_PER_HOUR, HOUR_MS);
+  private readonly allGuesses = new SlidingWindow(Infinity, HOUR_MS);
+  private lastGuessAlert?: Date;
   private readonly retireListeners: Array<(personId: string) => void> = [];
 
   constructor(private readonly o: {
@@ -106,7 +128,7 @@ export class Onboarding {
     voice: () => VoiceSide | undefined;
     log?: (message: string) => void;
   }) {
-    this.limits = new SignupLimits({ perHour: o.settings.signupsPerHour, perIpPerHour: o.settings.signupsPerIpPerHour });
+    this.limits = new SignupLimits({ perHour: o.settings.signupsPerHour, perIpPerHour: o.settings.signupsPerIpPerHour, startsPerHour: o.settings.startsPerHour });
   }
 
   get whatsappNumber(): string { return this.o.settings.whatsappNumber; }
@@ -119,7 +141,7 @@ export class Onboarding {
     const now = this.o.now();
     this.sweep(now);
     if ((await this.slotsLeft()) === 0) return { ok: false, error: "slots_full" };
-    if (!this.limits.tryTake(ip, now)) return { ok: false, error: "too_many_signups" };
+    if (!this.limits.tryStart(ip, now)) return { ok: false, error: "too_many_signups" };
     // Two live signups never share a code: the WhatsApp message would not know which one it confirms.
     const live = new Set([...this.pendings.values()].map((p) => p.codeHash));
     let code = newVerificationCode();
@@ -137,6 +159,7 @@ export class Onboarding {
     if (!p) return { status: "expired" };
     switch (p.status) {
       case "waiting": return now < p.expiresAt ? { status: "waiting" } : { status: "expired" };
+      case "expired": return { status: "expired" };
       case "creating": return { status: "waiting" };
       case "slots_full": return { status: "slots_full" };
       case "phone_in_use": return { status: "phone_in_use", can_enter: this.withinVerify(p, now) };
@@ -156,9 +179,13 @@ export class Onboarding {
     if (!p || p.status !== "phone_in_use" || !p.personId || !this.withinVerify(p, now)) return undefined;
     p.status = "entered";
     const accessCode = newAccessCode();
-    if (!(await this.o.repo.addDemoAccessHash(p.personId, hashAccessCode(this.o.settings.secret, accessCode)))) return undefined;
-    const ids = await this.ids(p.personId);
-    return ids && { ...ids, access_code: accessCode };
+    // The existing signup was retired meanwhile: nothing to enter, and the screen must not wait for a session.
+    const ids = (await this.o.repo.addDemoAccessHash(p.personId, hashAccessCode(this.o.settings.secret, accessCode))) ? await this.ids(p.personId) : undefined;
+    if (!ids) {
+      p.status = "expired";
+      return undefined;
+    }
+    return { ...ids, access_code: accessCode, confirmed_phone_masked: maskLast4(p.phone ?? "") };
   }
 
   /**
@@ -173,13 +200,13 @@ export class Onboarding {
     const hash = hashVerificationCode(this.o.settings.secret, code);
     const p = [...this.pendings.values()].find((x) => x.codeHash === hash);
     if (!p || (p.status === "waiting" && now >= p.expiresAt)) {
-      this.guesses.record(key, now);
+      this.wrongGuess(key, now);
       return REPLY_INVALID;
     }
     if (p.status !== "waiting") {
       // A repeated message from the same sender hears the same answer; anyone else is told the code is used.
-      if (p.fromKey === key) return p.status === "phone_in_use" ? REPLY_PHONE_IN_USE : p.status === "slots_full" ? REPLY_SLOTS_FULL : p.status === "creating" ? undefined : REPLY_DONE;
-      this.guesses.record(key, now);
+      if (p.fromKey === key) return p.status === "phone_in_use" ? REPLY_PHONE_IN_USE : p.status === "slots_full" ? REPLY_SLOTS_FULL : p.status === "creating" || p.status === "expired" ? undefined : REPLY_DONE;
+      this.wrongGuess(key, now);
       return REPLY_INVALID;
     }
     // Taken before any await: a second delivery of the same code cannot start a second creation.
@@ -187,13 +214,26 @@ export class Onboarding {
     p.fromKey = key;
     p.verifiedAt = now;
     const phone = ownerPhoneFromWaId(waId);
+    p.phone = phone;
+    const backToWaiting = () => {
+      p.status = "waiting";
+      p.fromKey = undefined;
+      p.verifiedAt = undefined;
+      p.phone = undefined;
+    };
     try {
       if (await this.markIfInUse(p, phone)) return REPLY_PHONE_IN_USE;
       if ((await this.slotsLeft()) === 0) {
         p.status = "slots_full";
         return REPLY_SLOTS_FULL;
       }
+      // The hour's confirmed signups are used up: the code stays valid, a later message can still confirm it.
+      if (!this.limits.canConfirm(now)) {
+        backToWaiting();
+        return REPLY_TOO_MANY;
+      }
       p.result = await this.create(p.form, phone, now);
+      this.limits.confirmed(now);
       p.personId = p.result.person_id;
       p.status = "done";
       return REPLY_DONE;
@@ -201,9 +241,7 @@ export class Onboarding {
       // Another signup of the same number got in first (the unique owner phone).
       if (error instanceof DuplicateKeyError && (await this.markIfInUse(p, phone).catch(() => false))) return REPLY_PHONE_IN_USE;
       this.o.log?.(`onboarding: signup not created (${error instanceof Error ? error.name : "error"})`);
-      p.status = "waiting";
-      p.fromKey = undefined;
-      p.verifiedAt = undefined;
+      backToWaiting();
       return REPLY_FAILED;
     }
   }
@@ -214,7 +252,7 @@ export class Onboarding {
   }
 
   /** The ids of the evaluator's session, and "used now". Undefined when the code opens no active demo person. */
-  async session(accessCode: string): Promise<Omit<SessionPayload, "access_code"> | undefined> {
+  async session(accessCode: string): Promise<Ids | undefined> {
     const person = await this.personOfAccess(accessCode);
     if (!person?.demo?.active) return undefined;
     await this.o.repo.touchDemoPerson(person.person_id, this.o.now());
@@ -239,6 +277,22 @@ export class Onboarding {
     this.retireListeners.push(listener);
   }
 
+  /** Wrong codes over every sender in the last hour. */
+  wrongGuessesLastHour(): number {
+    return this.allGuesses.count("*", this.o.now());
+  }
+
+  /** Counts a wrong code for its sender and over everyone; warns (at most hourly) when the hour looks like guessing. */
+  private wrongGuess(key: string, now: Date): void {
+    this.guesses.record(key, now);
+    this.allGuesses.record("*", now);
+    const count = this.allGuesses.count("*", now);
+    if (count > WRONG_GUESS_ALERT_PER_HOUR && (!this.lastGuessAlert || now.getTime() - this.lastGuessAlert.getTime() >= HOUR_MS)) {
+      this.lastGuessAlert = now;
+      this.o.log?.(`onboarding: ${count} wrong verification codes in the last hour (someone may be guessing live codes)`);
+    }
+  }
+
   private withinVerify(p: Pending, now: Date): boolean {
     return !!p.verifiedAt && now.getTime() - p.verifiedAt.getTime() < AFTER_VERIFY_MS;
   }
@@ -251,7 +305,7 @@ export class Onboarding {
     return true;
   }
 
-  private async ids(personId: string): Promise<Omit<SessionPayload, "access_code"> | undefined> {
+  private async ids(personId: string): Promise<Ids | undefined> {
     const owner = (await this.o.repo.listMemberships(personId)).find((m) => m.role === "owner");
     const device = (await this.o.repo.listDevicesByPerson(personId))[0];
     if (!owner || !device) return undefined;
@@ -274,7 +328,7 @@ export class Onboarding {
       await this.retire(personId).catch(() => {});
       throw error;
     }
-    return { person_id: personId, caregiver_id: caregiverId, device_id: deviceId, access_code: accessCode };
+    return { person_id: personId, caregiver_id: caregiverId, device_id: deviceId, access_code: accessCode, confirmed_phone_masked: maskLast4(phone) };
   }
 
   /** Forgets pending signups nobody can use any more. */

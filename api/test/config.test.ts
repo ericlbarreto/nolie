@@ -56,6 +56,8 @@ describe("evaluator mode settings", () => {
       DEMO_TTL_DAYS: 14,
       SIGNUPS_PER_HOUR: 30,
       SIGNUPS_PER_IP_PER_HOUR: 5,
+      STARTS_PER_HOUR: 300,
+      TRUST_PROXY_HOPS: 1,
     });
     expect(config.AGENT_WHATSAPP_NUMBER).toBeUndefined();
     expect(config.ACCESS_SECRET).toBeUndefined();
@@ -65,6 +67,9 @@ describe("evaluator mode settings", () => {
     expect(loadConfig({ DEMO_MAX_ACTIVE: "2", DEMO_TTL_DAYS: "1", SIGNUPS_PER_HOUR: "3", SIGNUPS_PER_IP_PER_HOUR: "1" })).toMatchObject({
       DEMO_MAX_ACTIVE: 2, DEMO_TTL_DAYS: 1, SIGNUPS_PER_HOUR: 3, SIGNUPS_PER_IP_PER_HOUR: 1,
     });
+    expect(loadConfig({ STARTS_PER_HOUR: "50", TRUST_PROXY_HOPS: "0" })).toMatchObject({ STARTS_PER_HOUR: 50, TRUST_PROXY_HOPS: 0 });
+    expect(() => loadConfig({ TRUST_PROXY_HOPS: "-1" })).toThrow();
+    expect(() => loadConfig({ STARTS_PER_HOUR: "0" })).toThrow();
     expect(() => loadConfig({ ONBOARDING_REQUIRED: "yes" })).toThrow();
     expect(() => loadConfig({ DEMO_MAX_ACTIVE: "0" })).toThrow();
     expect(() => loadConfig({ DEMO_TTL_DAYS: "x" })).toThrow();

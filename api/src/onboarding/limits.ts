@@ -12,6 +12,11 @@ export class SlidingWindow {
     return kept;
   }
 
+  /** Hits of `key` in the window ending at `now`. */
+  count(key: string, now: Date): number {
+    return this.live(key, now).length;
+  }
+
   allowed(key: string, now: Date): boolean {
     return this.live(key, now).length < this.limit;
   }
@@ -26,21 +31,35 @@ export class SlidingWindow {
 const HOUR_MS = 3_600_000;
 const GLOBAL = "*";
 
-/** Sign-ups per hour, per IP address and over everyone. Only an accepted sign-up counts. */
+/**
+ * Sign-up limits. Starts (a code shown) are capped per client IP and over everyone (`startsPerHour`, large);
+ * the hourly signup cap (`perHour`) counts only CONFIRMED signups, so a script that only starts cannot use it up.
+ */
 export class SignupLimits {
   private readonly perIp: SlidingWindow;
-  private readonly global: SlidingWindow;
+  private readonly starts: SlidingWindow;
+  private readonly signups: SlidingWindow;
 
-  constructor(o: { perHour: number; perIpPerHour: number }) {
+  constructor(o: { perHour: number; perIpPerHour: number; startsPerHour: number }) {
     this.perIp = new SlidingWindow(o.perIpPerHour, HOUR_MS);
-    this.global = new SlidingWindow(o.perHour, HOUR_MS);
+    this.starts = new SlidingWindow(o.startsPerHour, HOUR_MS);
+    this.signups = new SlidingWindow(o.perHour, HOUR_MS);
   }
 
-  /** True (and counted) when both limits allow one more. */
-  tryTake(ip: string, now: Date): boolean {
-    if (!this.perIp.allowed(ip, now) || !this.global.allowed(GLOBAL, now)) return false;
+  /** True (and counted) when one more start is allowed. Refused while the hour's signups are used up. */
+  tryStart(ip: string, now: Date): boolean {
+    if (!this.canConfirm(now) || !this.perIp.allowed(ip, now) || !this.starts.allowed(GLOBAL, now)) return false;
     this.perIp.record(ip, now);
-    this.global.record(GLOBAL, now);
+    this.starts.record(GLOBAL, now);
     return true;
+  }
+
+  canConfirm(now: Date): boolean {
+    return this.signups.allowed(GLOBAL, now);
+  }
+
+  /** A signup was created. */
+  confirmed(now: Date): void {
+    this.signups.record(GLOBAL, now);
   }
 }

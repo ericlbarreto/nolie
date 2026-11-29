@@ -95,17 +95,38 @@ describe("limits", () => {
     expect(w.allowed("a", new Date(t0.getTime() + 3_600_001))).toBe(true);
   });
 
-  it("signups: per IP and global, and a refused try costs nothing", () => {
-    const limits = new SignupLimits({ perHour: 3, perIpPerHour: 2 });
+  it("starts: per IP and over everyone, and a refused try costs nothing", () => {
+    const limits = new SignupLimits({ perHour: 1, perIpPerHour: 2, startsPerHour: 3 });
     const t = new Date("2026-11-29T10:00:00Z");
-    expect(limits.tryTake("1.1.1.1", t)).toBe(true);
-    expect(limits.tryTake("1.1.1.1", t)).toBe(true);
-    expect(limits.tryTake("1.1.1.1", t)).toBe(false);
-    expect(limits.tryTake("2.2.2.2", t)).toBe(true);
-    // Global cap reached: another IP is refused too.
-    expect(limits.tryTake("3.3.3.3", t)).toBe(false);
-    // An hour later everything is free again.
+    expect(limits.tryStart("1.1.1.1", t)).toBe(true);
+    expect(limits.tryStart("1.1.1.1", t)).toBe(true);
+    expect(limits.tryStart("1.1.1.1", t)).toBe(false);
+    expect(limits.tryStart("2.2.2.2", t)).toBe(true);
+    // The cap on starts is reached: another IP is refused too.
+    expect(limits.tryStart("3.3.3.3", t)).toBe(false);
     const later = new Date(t.getTime() + 3_600_001);
-    expect(limits.tryTake("1.1.1.1", later)).toBe(true);
+    expect(limits.tryStart("1.1.1.1", later)).toBe(true);
+  });
+
+  it("only confirmed signups count against the hourly signup cap", () => {
+    const limits = new SignupLimits({ perHour: 2, perIpPerHour: 100, startsPerHour: 100 });
+    const t = new Date("2026-11-29T10:00:00Z");
+    for (let i = 0; i < 10; i++) expect(limits.tryStart(`10.0.0.${i}`, t)).toBe(true);
+    expect(limits.canConfirm(t)).toBe(true);
+    limits.confirmed(t);
+    limits.confirmed(t);
+    expect(limits.canConfirm(t)).toBe(false);
+    // Starts are refused too once the hour's signups are used up: the code could not be confirmed anyway.
+    expect(limits.tryStart("10.0.1.1", t)).toBe(false);
+    expect(limits.canConfirm(new Date(t.getTime() + 3_600_001))).toBe(true);
+  });
+
+  it("a sliding window counts the hits of the last window", () => {
+    const w = new SlidingWindow(Infinity, 1000);
+    const t = new Date("2026-11-29T10:00:00Z");
+    w.record("k", t);
+    w.record("k", t);
+    expect(w.count("k", t)).toBe(2);
+    expect(w.count("k", new Date(t.getTime() + 1001))).toBe(0);
   });
 });

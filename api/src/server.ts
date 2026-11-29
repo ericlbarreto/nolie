@@ -82,6 +82,7 @@ const app = await buildApp({
     ? {
         secret: config.ACCESS_SECRET!, whatsappNumber: config.AGENT_WHATSAPP_NUMBER!, maxActive: config.DEMO_MAX_ACTIVE,
         signupsPerHour: config.SIGNUPS_PER_HOUR, signupsPerIpPerHour: config.SIGNUPS_PER_IP_PER_HOUR,
+        startsPerHour: config.STARTS_PER_HOUR, trustProxyHops: config.TRUST_PROXY_HOPS,
       }
     : undefined,
   voice: voiceDb

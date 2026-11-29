@@ -81,9 +81,13 @@ const envSchema = z.object({
   DEMO_MAX_ACTIVE: z.coerce.number().int().min(1).default(20),
   /** A demo person not used for this many days is removed. */
   DEMO_TTL_DAYS: z.coerce.number().int().min(1).default(14),
-  /** Sign-ups per hour, over everyone and per IP address. */
+  /** CONFIRMED sign-ups per hour over everyone, and sign-up starts per hour per client IP address. */
   SIGNUPS_PER_HOUR: z.coerce.number().int().min(1).default(30),
   SIGNUPS_PER_IP_PER_HOUR: z.coerce.number().int().min(1).default(5),
+  /** Sign-up STARTS per hour over everyone (codes shown, confirmed or not). Larger than SIGNUPS_PER_HOUR, which counts confirmed ones. */
+  STARTS_PER_HOUR: z.coerce.number().int().min(1).default(300),
+  /** Evaluator mode: how many proxies in front of the API append to X-Forwarded-For (the client address is the entry that many from the right). */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
   /** Secret for removing every demo person at once (at least 16 characters). Unset = no such route. */
   DEMO_ADMIN_TOKEN: emptyAsUnset(z.string().min(16).optional()),
   /** HMAC key of the access and verification codes and of the signed links (at least 32 characters). Required in evaluator mode. */

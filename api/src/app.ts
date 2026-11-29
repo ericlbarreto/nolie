@@ -102,8 +102,10 @@ function voiceSide(voice: VoiceHandle): VoiceSide {
 
 /** Builds the server without starting it (tests start it on a free port). */
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
-  // Evaluator mode sits behind the host's proxy: the per-IP sign-up limit needs the forwarded client address.
-  const app = Fastify({ logger: options.logger ?? false, ...(options.onboarding ? { trustProxy: true } : {}) });
+  // Evaluator mode sits behind the host's proxy: the per-IP sign-up limit needs the client address. Only the
+  // entries the trusted hops appended are believed; anything a client wrote into X-Forwarded-For is ignored.
+  const hops = options.onboarding?.trustProxyHops ?? 1;
+  const app = Fastify({ logger: options.logger ?? false, ...(options.onboarding ? { trustProxy: (_address: string, hop: number) => hop < hops } : {}) });
   const bus = new EventBus();
   const commands = new CommandBus({ clock: options.clock });
   const repository = options.repository ?? new InMemoryRepository();

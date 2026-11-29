@@ -38,6 +38,9 @@ export interface PeopleDirectory {
  * Operacoes que disputam estado (claim de acao, lembrete enviado, "visperas" da consulta) sao atomicas
  * (updateOne com condicao), entao a API e N workers podem rodar ao mesmo tempo sem duplicar envios.
  */
+/** The geocoding cache key of a home (the pharmacy search, `osm.ts`). */
+export const geoCacheKey = (address: string, city: string): string => `${address}|${city}`.toLowerCase();
+
 export const newId = (prefix: string): string => `${prefix}_${randomBytes(5).toString("hex")}`;
 let counter = 0;
 /** Ordem de insercao monotonica por processo (substitui o rowid). */
@@ -480,9 +483,15 @@ export class Store {
   /**
    * Evaluator mode, when a demo person is retired: removes everything this module keeps about the elder (the
    * settings document, whose doctors carry the evaluator's phone, the address, city and seeded marks; what was
-   * heard and everything derived from it; conversations; Google) and the profile extras of its caregivers.
+   * heard and everything derived from it; conversations; Google; the geocoded home) and the profile extras of its
+   * caregivers.
    */
   async retireElder(elderId: string, caregiverIds: string[] = []): Promise<void> {
+    // The geocoded home (the address text is the cache key), read before the settings that hold it are gone:
+    // both the module's own address and the one merged from the incident side.
+    const homes = [row<ElderRow>(await this.c.elders.findOne({ _id: elderId as never })), await this.getElder(elderId)];
+    const geoKeys = [...new Set(homes.filter((h) => h?.address && h.city).map((h) => geoCacheKey(h!.address!, h!.city!)))];
+    if (geoKeys.length) await this.c.geo_cache.deleteMany({ _id: { $in: geoKeys as never[] } });
     for (const k of ["actions", "events", "utterances", "todo_items", "reminders", "appointments", "outbox", "medications", "contacts", "conversations", "integrations", "oauth_states"] as const) {
       await this.c[k].deleteMany({ elder_id: elderId });
     }

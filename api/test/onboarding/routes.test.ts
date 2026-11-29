@@ -12,7 +12,8 @@ useApiMongo();
 const EVAL_WA = "558188887777"; // how WhatsApp delivers +55 81 98888-7777 (no ninth digit)
 const EVAL_PHONE = "+5581988887777";
 const DONE_REPLY = "Pronto! Pode voltar para a tela.";
-const IN_USE_REPLY = "Você já tem um cadastro. Volte à tela e toque em Entrar no meu cadastro.";
+const IN_USE_REPLY = "Este número já tem um cadastro. Se foi você que pediu, volte à tela e toque em Entrar no meu cadastro. Se não foi você, ignore esta mensagem.";
+const TOO_MANY_REPLY = "Muitos cadastros nesta hora. Tente de novo em alguns minutos.";
 const INVALID_REPLY = "Esse código não vale mais. Gere um novo na tela.";
 
 const FORM = {
@@ -71,6 +72,8 @@ suite("onboarding: signup confirmed by a WhatsApp message to Nolie", () => {
     expect(done.caregiver_id).toMatch(/^cg_[0-9a-f]{12}$/);
     expect(done.device_id).toMatch(/^wristband-[0-9a-f]{12}$/);
     expect(done.access_code).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    // The screen shows who confirmed ("não é você? Sair"): the last four digits only.
+    expect(done.confirmed_phone_masked).toBe("•••7777");
     // The plaintext code is handed over once only.
     expect(await pending(b, s.pending_id)).toEqual({ status: "done" });
 
@@ -159,12 +162,23 @@ suite("onboarding: signup confirmed by a WhatsApp message to Nolie", () => {
     const e = entered.json();
     expect(e).toMatchObject({ status: "done", person_id: first.person_id, caregiver_id: first.caregiver_id, device_id: first.device_id });
     expect(e.access_code).not.toBe(first.access_code);
+    expect(e.confirmed_phone_masked).toBe("•••7777");
     // Both codes open the same Seu José.
     for (const code of [first.access_code, e.access_code]) {
       expect((await b.app.inject({ method: "POST", url: "/api/onboarding/session", headers: bearer(code) })).json().person_id).toBe(first.person_id);
     }
     // Once only.
     expect((await b.app.inject({ method: "POST", url: `/api/onboarding/enter/${s.pending_id}` })).statusCode).toBe(409);
+  });
+
+  it("enter on a signup that was retired meanwhile: 409, and the screen sees expired (not an empty done)", async () => {
+    const b = await boot({ onboarding: true });
+    const first = await signUp(b);
+    const s = (await start(b)).json();
+    await b.whatsapp!.inbound(EVAL_WA, `NOLIE ${s.code}`);
+    expect((await b.app.inject({ method: "POST", url: "/api/onboarding/leave", headers: bearer(first.access_code) })).statusCode).toBe(200);
+    expect((await b.app.inject({ method: "POST", url: `/api/onboarding/enter/${s.pending_id}` })).statusCode).toBe(409);
+    expect(await pending(b, s.pending_id)).toEqual({ status: "expired" });
   });
 
   it("enter is refused for a pending that is not phone_in_use, and after ten minutes", async () => {
@@ -217,17 +231,37 @@ suite("onboarding: signup confirmed by a WhatsApp message to Nolie", () => {
     expect(await pending(b, s.pending_id)).toEqual({ status: "slots_full" });
   });
 
-  it("limits sign-ups per forwarded IP and over everyone (429)", async () => {
-    const b = await boot({ onboarding: { perIpPerHour: 2, perHour: 3 } });
-    expect((await start(b, FORM, "198.51.100.1")).statusCode).toBe(200);
-    expect((await start(b, FORM, "198.51.100.1")).statusCode).toBe(200);
-    const third = await start(b, FORM, "198.51.100.1");
+  it("limits starts per client IP: a spoofed X-Forwarded-For beyond the trusted proxy hop changes nothing", async () => {
+    const b = await boot({ onboarding: { perIpPerHour: 2 } });
+    // The host's proxy (one hop) appends the real client address; whatever the client wrote before it is ignored.
+    const xff = (spoof: string) => `${spoof}, 198.51.100.1`;
+    expect((await start(b, FORM, xff("6.6.6.1"))).statusCode).toBe(200);
+    expect((await start(b, FORM, xff("6.6.6.2"))).statusCode).toBe(200);
+    const third = await start(b, FORM, xff("6.6.6.3"));
     expect(third.statusCode).toBe(429);
     expect(third.json()).toEqual({ error: "too_many_signups" });
-    expect((await start(b, FORM, "198.51.100.2")).statusCode).toBe(200);
-    expect((await start(b, FORM, "198.51.100.3")).statusCode).toBe(429);
+    expect((await start(b, FORM, xff("6.6.6.4").replace("198.51.100.1", "198.51.100.2"))).statusCode).toBe(200);
     b.adv(3601);
-    expect((await start(b, FORM, "198.51.100.1")).statusCode).toBe(200);
+    expect((await start(b, FORM, xff("6.6.6.5"))).statusCode).toBe(200);
+  });
+
+  it("unconfirmed starts do not use up the hour's signups; the cap on starts is separate and larger", async () => {
+    const b = await boot({ onboarding: { startsPerHour: 32 } });
+    for (let i = 0; i < 30; i++) expect((await start(b, FORM, `198.51.100.${i + 10}`)).statusCode).toBe(200);
+    // 30 = SIGNUPS_PER_HOUR, yet a confirmation still goes through.
+    await signUp(b, EVAL_WA, FORM, "198.51.100.200");
+    expect((await start(b, FORM, "198.51.100.201")).statusCode).toBe(200);
+    expect((await start(b, FORM, "198.51.100.202")).statusCode).toBe(429);
+  });
+
+  it("the hour's confirmed signups are capped: later starts get 429 and a late confirmation waits", async () => {
+    const b = await boot({ onboarding: { perHour: 1 } });
+    const early = (await start(b, FORM, "198.51.100.1")).json();
+    await signUp(b, "558177776666", FORM, "198.51.100.2");
+    expect((await start(b, FORM, "198.51.100.3")).statusCode).toBe(429);
+    await b.whatsapp!.inbound(EVAL_WA, `NOLIE ${early.code}`);
+    expect(b.whatsapp!.texts.at(-1)).toEqual({ to: `+${EVAL_WA}`, text: TOO_MANY_REPLY });
+    expect(await pending(b, early.pending_id)).toEqual({ status: "waiting" });
   });
 
   it("refuses an invalid form", async () => {
@@ -263,6 +297,10 @@ suite("onboarding: signup confirmed by a WhatsApp message to Nolie", () => {
       await agentStore.saveConsultation({ personId: id, caregiverId: "x", transcript: "o médico disse", at: b.now() });
       await agentStore.createProposal({ personId: id, caregiverId: a.caregiver_id, kind: "create_task", payload: {}, label: "x", createdAt: b.now(), expiresAt: new Date(b.now().getTime() + 60_000) });
     }
+    // The pharmacy search cached the geocoding of both homes (same address text, other city for the second).
+    await store.putGeo(`${FORM.address}|${FORM.city}`.toLowerCase(), -8.1, -34.9, now);
+    await store.updateElder(other.person_id, { city: "Olinda" });
+    await store.putGeo(`${FORM.address}|Olinda`.toLowerCase(), -8.0, -34.8, now);
     const counts = async (id: string) => Promise.all([
       store.count("elders", { _id: id }), store.count("utterances", { elder_id: id }), store.count("events", { elder_id: id }),
       store.count("todo_items", { elder_id: id }), store.count("conversations", { elder_id: id }), store.count("appointments", { elder_id: id }),
@@ -280,6 +318,8 @@ suite("onboarding: signup confirmed by a WhatsApp message to Nolie", () => {
     // Voice and agent side: nothing of this elder is left (the elder doc held the evaluator's phone in the doctors).
     expect(await counts(a.person_id)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(await store.getElder(a.person_id)).toMatchObject({ doctors: undefined, city: null, doctors_seeded: undefined });
+    expect(await store.getGeo(`${FORM.address}|${FORM.city}`.toLowerCase())).toBeNull();
+    expect(await store.getGeo(`${FORM.address}|Olinda`.toLowerCase())).not.toBeNull();
     // Incident side: retired (inactive, no memberships, the evaluator's fields erased).
     const person = await b.repository.getPerson(a.person_id);
     expect(person?.demo?.active).toBe(false);
