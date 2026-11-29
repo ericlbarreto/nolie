@@ -21,6 +21,10 @@ Elderly people often live alone, and nobody notices when they fall or how they h
 
 **M5Stack M5StickC Plus2**: ESP32 with Wi-Fi, motion sensor (IMU), microphone, passive buzzer, 3 buttons, small screen and a 200 mAh battery. **No GPS, no cellular, no speaker** (only beeps). See `docs/02-wristband-hardware.md`.
 
+## Try it without the wristband
+
+Everything is built for the wristband. To test without one, a phone can **simulate the wristband** (`/pulseira`): it listens and detects a fall the same way, and the alert reaches the dashboard. For judges, **evaluator mode** (`ONBOARDING_REQUIRED=1`) gives each person their own Seu José after a WhatsApp check. Setup: [`docs/setup/2026-11-29-onboarding-meta-twilio.md`](docs/setup/2026-11-29-onboarding-meta-twilio.md).
+
 ## Repository layout
 
 ```
