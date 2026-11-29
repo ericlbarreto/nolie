@@ -14,10 +14,10 @@ export const router = createBrowserRouter([
     // The evaluator-mode lock wraps every page (no-op in mode "0").
     element: <SessionGate />,
     children: [
-      // The evaluator signup. The ready screen and reopening by link come next; the lock already knows them.
+      // The evaluator signup, its ready screen, and reopening a session by the evaluator's own link.
       { path: "/comecar", lazy: page(() => import("./routes/comecar")) },
-      { path: "/pronto", lazy: page(() => import("./routes/onboarding-placeholder")) },
-      { path: "/entrar/:code?", lazy: page(() => import("./routes/onboarding-placeholder")) },
+      { path: "/pronto", lazy: page(() => import("./routes/pronto")) },
+      { path: "/entrar/:code?", lazy: page(() => import("./routes/entrar")) },
       { path: "/", lazy: page(() => import("./routes/landing")) },
       /** The previous entrance (intro video), kept for the demo. */
       { path: "/entrada", lazy: page(() => import("./routes/entrada")) },

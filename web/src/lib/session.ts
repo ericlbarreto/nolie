@@ -161,9 +161,12 @@ export async function loadBoot(apiUrl: string | undefined, fetchImpl: typeof fet
   }
 }
 
-/** Where a dead session sends this page: the wristband keeps its own page (it shows its no-session screen). */
-export function expiredTarget(pathname: string): string {
-  return pathname === "/pulseira" ? "/pulseira" : "/comecar?motivo=expirou";
+/**
+ * Where a dead session sends this page: the wristband keeps its own page (it shows its no-session screen) and its
+ * query, so a pairing link's `?c=` still pairs after the old session is gone.
+ */
+export function expiredTarget(pathname: string, search = ""): string {
+  return pathname === "/pulseira" ? `/pulseira${search}` : "/comecar?motivo=expirou";
 }
 
 let expiring = false;
@@ -174,7 +177,7 @@ export function expireSession(): void {
   expiring = true;
   clearSession();
   const loc = (globalThis as { location?: Location }).location;
-  loc?.replace(expiredTarget(loc.pathname));
+  loc?.replace(expiredTarget(loc.pathname, loc.search));
 }
 
 /** Reloads this tab when another tab saves or clears the session, so both always show the same Seu José. */

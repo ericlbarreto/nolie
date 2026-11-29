@@ -4,16 +4,19 @@ import { QRCodeSVG } from "qrcode.react";
 import { Link } from "react-router";
 import { easeOutSoft } from "../../components/motion";
 import { getBoot } from "../../lib/session";
+import { qrTarget } from "../onboarding/entry";
 
 /**
- * "Testar no celular": QR code that opens /pulseira on the juror's phone. In evaluator mode without a session
- * the phone could not connect (it has no Seu José yet), so the modal sends to the signup instead.
+ * "Testar no celular": QR code that opens /pulseira on the juror's phone (with the evaluator's code in evaluator
+ * mode). Without a session there the phone could not connect (it has no Seu José yet), so the modal sends to the
+ * signup instead.
  */
 export function QrModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const boot = getBoot();
   const signupFirst = boot.required && boot.session === null;
   const closeRef = useRef<HTMLButtonElement>(null);
-  const url = typeof window === "undefined" ? "/pulseira" : `${window.location.origin}/pulseira`;
+  // With the evaluator's session the QR carries their code: the phone pairs with their own Seu José.
+  const url = typeof window === "undefined" ? "/pulseira" : qrTarget(window.location.origin, boot);
 
   useEffect(() => {
     if (!open) return;
@@ -71,7 +74,7 @@ export function QrModal({ open, onClose }: { open: boolean; onClose: () => void 
               </h2>
               <p id="qr-desc" className="text-[15px] leading-[22px] text-ink-muted">
                 {signupFirst
-                  ? "Primeiro, um cadastro rápido. Depois, a Nolie mostra o código que transforma o seu celular na pulseira do seu Seu José."
+                  ? "Primeiro, um cadastro rápido. Depois, a Nolie mostra o código que transforma o seu celular na pulseira do Seu José."
                   : "Aponte a câmera do celular para o código. O celular vira a pulseira do Seu José."}
               </p>
             </div>

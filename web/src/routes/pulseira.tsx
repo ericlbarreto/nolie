@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Link } from "react-router";
 import type { IncidentView, Overview, ServerCommand } from "@nolie/shared";
 import { easeOutSoft } from "../components/motion";
 import { demoActions } from "../lib/demo-store";
 import { ACCESS_CODE, API_URL, ApiError, DEVICE_ID, PERSON_ID, apiGet, connectDashboard, wsUrl } from "../lib/api";
 import { expireSession, getBoot } from "../lib/session";
 import { pulseiraMode } from "../features/onboarding/gate";
+import { isEmbeddedBrowser, pulseiraEntry, withoutCode } from "../features/onboarding/entry";
+import { PulseiraEmbedded, PulseiraNoSession, PulseiraPairing } from "../features/onboarding/pulseira-pairing";
 import { isFinal } from "../features/painel/map";
 import {
   CHECK_WAIT_MS,
@@ -64,27 +65,31 @@ function PhoneIcon() {
 }
 
 /**
- * With `VITE_API_URL` the phone is the wristband; without it, the local demo of the screens. In evaluator mode
+ * With `VITE_API_URL` the phone is the wristband; without it, the local demo of the screens. In evaluator mode a
+ * pairing link (`?c=<código>`) is settled first (exchanged and reloaded, or refused inside another app's browser);
  * without the evaluator's code it connects nothing (no demo ids go out).
  */
 export default function Pulseira() {
+  const [entry] = useState(() => {
+    const e = pulseiraEntry({
+      hasApi: API_URL !== undefined,
+      required: getBoot().required,
+      code: new URLSearchParams(window.location.search).get("c") ?? undefined,
+      savedCode: ACCESS_CODE,
+      embedded: isEmbeddedBrowser(navigator.userAgent),
+    });
+    // This browser already holds that code: only take it out of the address.
+    if (e.kind === "strip") {
+      const { pathname, search, hash } = window.location;
+      window.history.replaceState(window.history.state, "", `${pathname}${withoutCode(search)}${hash}`);
+    }
+    return e;
+  });
+  if (entry.kind === "exchange") return <PulseiraPairing code={entry.code} />;
+  if (entry.kind === "embedded") return <PulseiraEmbedded />;
   const mode = pulseiraMode(API_URL, getBoot(), ACCESS_CODE);
-  if (mode === "no-session") return <NoSessionPulseira />;
+  if (mode === "no-session") return <PulseiraNoSession />;
   return mode === "live" ? <LivePulseira /> : <DemoPulseira />;
-}
-
-/** Stand-in until the pairing screen lands (Task 10): no socket, no request. */
-function NoSessionPulseira() {
-  return (
-    <div className="min-h-dvh bg-bg">
-      <main className="mx-auto flex min-h-dvh w-full max-w-[390px] flex-col items-center justify-center gap-5 px-5 text-center font-sans text-ink">
-        <p className="text-[17px] leading-6">Esta pulseira ainda não está ligada a um cadastro.</p>
-        <Link to="/comecar" className="text-[15px] leading-5 font-medium text-ink underline underline-offset-4">
-          Fazer meu cadastro
-        </Link>
-      </main>
-    </div>
-  );
 }
 
 function Shell({ headerKey, header, status, banners, stateKey, children }: { headerKey: string; header: React.ReactNode; status: React.ReactNode; banners?: React.ReactNode; stateKey: string; children: React.ReactNode }) {

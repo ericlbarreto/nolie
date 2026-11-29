@@ -1,9 +1,11 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
-import { useQuery } from "@tanstack/react-query";
-import { Logo } from "../components/brand";
-import { ApiCodeError, API_URL, apiGet, apiPostCoded } from "../lib/api";
-import { ConfirmStep, darkButton, SlotsFullCard, StateCard, WhatsAppIcon } from "../features/onboarding/confirm-step";
+import { Navigate, useSearchParams } from "react-router";
+import { ApiCodeError, apiPostCoded } from "../lib/api";
+import { getBoot } from "../lib/session";
+import { ConfirmStep } from "../features/onboarding/confirm-step";
+import { useOnboardingConfig } from "../features/onboarding/config";
+import { comecarRedirect } from "../features/onboarding/entry";
+import { darkButton, OnboardingHeader, SlotsFullCard, StateCard, WhatsAppIcon } from "../features/onboarding/ui";
 import { emptySignup, startError, toStartBody, validateSignup, waitLabel, WAIT_OPTIONS, type SignupErrors, type SignupForm, type StartAnswer } from "../features/onboarding/form";
 import { formatPhone } from "../features/settings/phone";
 
@@ -24,12 +26,7 @@ const FIELD_ORDER: (keyof SignupErrors)[] = ["name", "calleeName", "calleePhone"
 function Shell({ wide, children }: { wide: boolean; children: ReactNode }) {
   return (
     <div className="min-h-dvh bg-bg text-ink">
-      <header className="flex items-center justify-between border-b border-rule px-5 py-[18px] md:px-16 md:py-6">
-        <Link to="/" aria-label="Nolie, início">
-          <Logo />
-        </Link>
-        <p className="text-xs leading-4 text-ink-muted md:text-sm md:leading-[18px]">Leva 2 minutos</p>
-      </header>
+      <OnboardingHeader note="Leva 2 minutos" />
       <main className={`mx-auto flex w-full flex-col px-5 pt-7 pb-10 md:px-0 md:pt-16 md:pb-20 ${wide ? "md:w-[640px]" : "md:w-[560px] md:pt-20"}`}>{children}</main>
     </div>
   );
@@ -212,6 +209,13 @@ function SignupFormView({ form, setForm, errors, sending, sendError, onSubmit }:
 type Step = { kind: "form" } | { kind: "confirm"; answer: StartAnswer; startedAt: number } | { kind: "slots_full" };
 
 export default function Comecar() {
+  // Mode "0" has no signup: the platform opens as before.
+  const away = comecarRedirect(getBoot().required);
+  if (away) return <Navigate to={away} replace />;
+  return <Signup />;
+}
+
+function Signup() {
   const [params, setParams] = useSearchParams();
   const ended = params.get("motivo") === "expirou";
   const [form, setForm] = useState<SignupForm>(emptySignup);
@@ -220,11 +224,7 @@ export default function Comecar() {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   // No free slot left: say so before the evaluator types anything.
-  const config = useQuery({
-    queryKey: ["onboarding-config"],
-    enabled: API_URL !== undefined,
-    queryFn: () => apiGet<{ required: boolean; slots_left: number | null }>("/api/onboarding/config"),
-  });
+  const config = useOnboardingConfig();
 
   /** `POST /start` with the form as it is (also "Gerar novo código": the data stays). */
   const start = async () => {

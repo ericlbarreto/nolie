@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { apiGet, apiPostCoded } from "../../lib/api";
 import { saveSession, type Session } from "../../lib/session";
 import { formatCode, pendingOutcome, type StartAnswer } from "./form";
+import { darkButton, linkButton, SlotsFullCard, StateCard, WHATSAPP_GREEN, WhatsAppIcon } from "./ui";
 
 /**
  * "Último passo": the code to send from the evaluator's own WhatsApp, the button that opens WhatsApp with the
@@ -12,46 +13,6 @@ import { formatCode, pendingOutcome, type StartAnswer } from "./form";
 
 const POLL_MS = 2_000;
 const MAX_WAIT_MS = 10 * 60_000;
-
-/** WhatsApp's own green (Paper "Confirmar pelo WhatsApp"); not a theme token. */
-const WHATSAPP_GREEN = "#1F8F4E";
-
-export const darkButton =
-  "flex cursor-pointer items-center justify-center rounded-full bg-ink px-5 py-[13px] text-sm leading-[18px] font-semibold text-white transition-[transform,background-color] duration-200 ease-out-soft hover:bg-primary-strong active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60";
-
-const linkButton =
-  "w-fit cursor-pointer text-[14px] leading-[18px] font-medium text-primary-strong underline decoration-1 underline-offset-[3px] hover:text-ink disabled:cursor-not-allowed disabled:opacity-60";
-
-export function WhatsAppIcon({ size = 16, color }: { size?: number; color: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className="shrink-0">
-      <path d="M4 20l1.2-3.6A8 8 0 1 1 8 19.1z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-type Tone = "pending" | "urgent" | "muted";
-const toneClass: Record<Tone, string> = { pending: "text-pending", urgent: "text-urgent", muted: "text-ink-muted" };
-
-/** One of the "5 Estados" cards: what happened, in one sentence, and the one thing to do next. */
-export function StateCard({ tone, eyebrow, title, children, action }: { tone: Tone; eyebrow: string; title: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <div role="status" className="flex flex-col gap-3 rounded-[16px] bg-paper p-6 md:p-7">
-      <p className={`text-[12px] leading-4 font-semibold tracking-[0.08em] uppercase ${toneClass[tone]}`}>{eyebrow}</p>
-      <h2 className="text-lg leading-[26px] font-bold tracking-[-0.02em] text-ink">{title}</h2>
-      <p className="text-sm leading-[22px] text-ink-muted">{children}</p>
-      {action}
-    </div>
-  );
-}
-
-export function SlotsFullCard() {
-  return (
-    <StateCard tone="muted" eyebrow="Vagas de teste" title="As vagas de teste acabaram por agora.">
-      Fale com a equipe da Nolie para liberar uma vaga para você.
-    </StateCard>
-  );
-}
 
 let finishing = false;
 
@@ -90,17 +51,22 @@ export function ConfirmStep({
     if (view !== "wait") return;
     let stopped = false;
     let busy = false;
+    // Once the page is leaving for "Pronto" nothing may ask again: a late "already used" answer would flash the
+    // "lost" card while the next page loads.
     const tick = async () => {
-      if (busy) return;
+      if (busy || finishing) return;
       busy = true;
       try {
         const out = pendingOutcome(await apiGet<unknown>(pendingPath), Date.now(), deadline);
         // The session is handed out once only: keep it even if this effect was just cleaned up.
-        if (out.kind === "done") return finish(out.session);
-        if (!stopped && out.kind !== "wait") setView(out.kind);
+        if (out.kind === "done") {
+          window.clearInterval(timer);
+          return finish(out.session);
+        }
+        if (!stopped && !finishing && out.kind !== "wait") setView(out.kind);
       } catch {
         // No answer (network, restart): keep asking until the code's time is up.
-        if (!stopped && Date.now() >= deadline) setView("expired");
+        if (!stopped && !finishing && Date.now() >= deadline) setView("expired");
       } finally {
         busy = false;
       }

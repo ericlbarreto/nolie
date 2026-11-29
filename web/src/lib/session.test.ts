@@ -77,6 +77,11 @@ describe("expiredTarget", () => {
     expect(expiredTarget("/config/cg_a")).toBe("/comecar?motivo=expirou");
     expect(expiredTarget("/pulseira")).toBe("/pulseira");
   });
+
+  it("keeps the wristband's query (a pairing link's ?c=) and drops the platform's", () => {
+    expect(expiredTarget("/pulseira", "?c=ABC")).toBe("/pulseira?c=ABC");
+    expect(expiredTarget("/painel", "?tab=x")).toBe("/comecar?motivo=expirou");
+  });
 });
 
 function fakeFetch(routes: Record<string, () => Response | Promise<Response>>) {
