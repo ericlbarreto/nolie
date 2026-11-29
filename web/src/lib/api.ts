@@ -80,7 +80,7 @@ export class ApiCodeError extends ApiError {
   }
 }
 
-async function codedCall<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+async function codedCall<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
   if (!API_URL) throw new ApiCodeError(0, "VITE_API_URL is not set", undefined);
   let res: Response;
   try {
@@ -103,6 +103,8 @@ async function codedCall<T>(method: "POST" | "DELETE", path: string, body?: unkn
 
 /** Like `apiPost`, but a failed call rejects with an `ApiCodeError` so the screen can say what went wrong. */
 export const apiPostCoded = <T,>(path: string, body: unknown = {}) => codedCall<T>("POST", path, body);
+/** Like `apiPut`, with the same `ApiCodeError` rejections. */
+export const apiPutCoded = <T,>(path: string, body: unknown) => codedCall<T>("PUT", path, body);
 /** Like `apiDelete`, with the same `ApiCodeError` rejections. */
 export const apiDeleteCoded = <T,>(path: string) => codedCall<T>("DELETE", path);
 

@@ -1,30 +1,52 @@
-import { useState } from "react";
-import { Link, Navigate, useParams, useSearchParams } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError, API_URL, CAREGIVER_ID } from "../lib/api";
 import { GoogleCard } from "../features/google/google-card";
+import { FamilyTab } from "../features/settings/family-form";
+import { DoctorsTab } from "../features/settings/doctors-form";
+import { MedsTab } from "../features/settings/meds-form";
 import { HomeForm } from "../features/settings/home-form";
 import { ProfileForm } from "../features/settings/profile-form";
 import { useProfile } from "../features/settings/profile";
 
-type Tab = "perfil" | "casa" | "apps";
+type Tab = "perfil" | "familia" | "remedios" | "medicos" | "casa" | "apps";
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "perfil", label: "Perfil", hint: "Nome, e-mail e telefone" },
+  { id: "familia", label: "Família", hint: "Quem recebe os avisos" },
+  { id: "remedios", label: "Remédios", hint: "O que toma e para que serve" },
+  { id: "medicos", label: "Médicos", hint: "Quem cuida da saúde" },
   { id: "casa", label: "Endereço", hint: "Casa de quem você cuida" },
   { id: "apps", label: "Apps", hint: "Google Agenda" },
 ];
 
-/** `/config/:userId`: the caregiver's settings. Tab Perfil (edit the profile), tab Casa (the home address) and tab Apps (the Google Agenda card). */
+/**
+ * `/config/:userId`: the caregiver's settings. Tabs: Perfil (edit the profile), Família (the people, their channels and the
+ * order of alerts), Remédios (the medicines and what each is for), Médicos (the doctors), Endereço (`casa`, the home
+ * address) and Apps (the Google Agenda card). `?tab=<id>` opens a tab. On a phone the tabs are one row that scrolls
+ * sideways; the chosen one is always scrolled into view.
+ */
 export default function Config() {
   const { userId } = useParams();
-  if (!userId) return <Navigate to={`/config/${CAREGIVER_ID}`} replace />;
+  const { search } = useLocation();
+  // Keeps `?tab=` so a link to `/config?tab=familia` opens that tab.
+  if (!userId) return <Navigate to={`/config/${CAREGIVER_ID}${search}`} replace />;
   return <ConfigFor userId={userId} />;
 }
 
 function ConfigFor({ userId }: { userId: string }) {
   const [params, setParams] = useSearchParams();
   // Coming back from the Google sign-in (`?google=...`) opens the Apps tab with the result.
-  const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "casa" ? "casa" : params.get("tab") === "apps" || params.has("google") ? "apps" : "perfil"));
+  const [tab, setTab] = useState<Tab>(() => {
+    if (params.has("google")) return "apps";
+    const asked = TABS.find((t) => t.id === params.get("tab"));
+    return asked ? asked.id : "perfil";
+  });
   const profile = useProfile(userId);
+
+  // On a phone the row of tabs scrolls sideways: keep the chosen tab whole on screen (also when `?tab=` opens one at the end).
+  useEffect(() => {
+    document.getElementById(`config-tab-${tab}`)?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [tab]);
 
   const choose = (t: Tab) => { setTab(t); const next = new URLSearchParams(params); next.set("tab", t); next.delete("google"); next.delete("code"); next.delete("elder"); setParams(next, { replace: true }); };
 
@@ -33,7 +55,7 @@ function ConfigFor({ userId }: { userId: string }) {
       <header className="flex max-w-[820px] flex-col gap-[10px]">
         <h1 className="text-2xl leading-[38px] font-semibold tracking-[-0.025em] text-ink">Configurações</h1>
         <p className="text-base leading-[26px] text-ink-muted">
-          {profile.data ? `${profile.data.name} · ${profile.data.relation}` : "Seu perfil e os apps que o Nolie pode usar."}
+          {profile.data ? `Seu perfil, a família e os cadastros do ${profile.data.person.name}.` : "Seu perfil, a família e os cadastros."}
         </p>
       </header>
 
@@ -48,7 +70,7 @@ function ConfigFor({ userId }: { userId: string }) {
         </div>
       ) : (
         <div className="grid items-start gap-6 md:grid-cols-[210px_minmax(0,640px)]">
-          <div role="tablist" aria-label="Seções das configurações" aria-orientation="vertical" className="flex gap-1 md:flex-col">
+          <div role="tablist" aria-label="Seções das configurações" className="flex min-w-0 gap-1 overflow-x-auto md:flex-col">
             {TABS.map((t) => (
               <button
                 key={t.id}
@@ -58,7 +80,7 @@ function ConfigFor({ userId }: { userId: string }) {
                 aria-selected={tab === t.id}
                 aria-controls="config-panel"
                 onClick={() => choose(t.id)}
-                className={`flex cursor-pointer flex-col rounded-[12px] px-4 py-3 text-left transition-colors ${tab === t.id ? "bg-ink text-white" : "text-ink hover:bg-[#F2F1F4]"}`}
+                className={`flex shrink-0 cursor-pointer flex-col rounded-[12px] px-4 py-3 text-left transition-colors ${tab === t.id ? "bg-ink text-white" : "text-ink hover:bg-[#F2F1F4]"}`}
               >
                 <span className="text-[15px] leading-5 font-medium">{t.label}</span>
                 <span className={`hidden text-xs leading-[18px] md:block ${tab === t.id ? "text-white/70" : "text-ink-muted"}`}>{t.hint}</span>
@@ -74,6 +96,30 @@ function ConfigFor({ userId }: { userId: string }) {
                   <p className="text-[14px] leading-5 text-ink-muted">Nome e telefone valem também para os avisos de queda e da família.</p>
                 </div>
                 {profile.data ? <ProfileForm key={profile.data.caregiver_id} profile={profile.data} /> : <p className="text-[13px] leading-5 text-ink-muted">{profile.isError ? "Sem conexão com o servidor." : "Carregando…"}</p>}
+              </>
+            ) : tab === "familia" ? (
+              <>
+                <div className="flex flex-col gap-0.5">
+                  <h2 className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-ink">Família</h2>
+                  <p className="text-[14px] leading-5 text-ink-muted">Quem recebe os avisos do {profile.data?.person.name ?? "Seu José"}, por onde, e em que ordem.</p>
+                </div>
+                <FamilyTab />
+              </>
+            ) : tab === "remedios" ? (
+              <>
+                <div className="flex flex-col gap-0.5">
+                  <h2 className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-ink">Remédios</h2>
+                  <p className="text-[14px] leading-5 text-ink-muted">Os remédios do {profile.data?.person.name ?? "Seu José"} e para que serve cada um.</p>
+                </div>
+                <MedsTab />
+              </>
+            ) : tab === "medicos" ? (
+              <>
+                <div className="flex flex-col gap-0.5">
+                  <h2 className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-ink">Médicos</h2>
+                  <p className="text-[14px] leading-5 text-ink-muted">Com um médico cadastrado, a Nolie pode pedir horário por mensagem, sempre com a confirmação de alguém da família.</p>
+                </div>
+                <DoctorsTab />
               </>
             ) : tab === "casa" ? (
               <>

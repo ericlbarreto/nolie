@@ -44,15 +44,22 @@ export class DuplicateKeyError extends Error {
  * an in-memory twin (tests, no database) and MongoDB (Mongoose).
  * Both must pass the same contract suite (api/test/db/repository.contract.ts).
  */
+/** How long a phone's last inbound WhatsApp time is kept (48 h: twice Meta's 24 h window). */
+export const WHATSAPP_INBOUND_TTL_S = 48 * 3600;
+
 export interface Repository {
   upsertPerson(person: Person): Promise<void>;
   getPerson(personId: string): Promise<Person | undefined>;
+  /** Every person id known to the database: people, plus anyone a membership or a policy points to. Sorted. */
+  listPersonIds(): Promise<string[]>;
 
   upsertCaregiver(caregiver: Caregiver): Promise<void>;
   getCaregiver(caregiverId: string): Promise<Caregiver | undefined>;
 
   upsertMembership(membership: Membership): Promise<void>;
   listMemberships(personId: string): Promise<Membership[]>;
+  /** Removes the link between the person and the caregiver; the caregiver record stays. Returns false if there was none. */
+  deleteMembership(personId: string, caregiverId: string): Promise<boolean>;
 
   upsertDevice(device: Device): Promise<void>;
   getDevice(deviceId: string): Promise<Device | undefined>;
@@ -62,6 +69,13 @@ export interface Repository {
 
   upsertPolicy(policy: EscalationPolicy): Promise<void>;
   getPolicy(personId: string): Promise<EscalationPolicy | undefined>;
+
+  /**
+   * When a phone last wrote to our WhatsApp number (keyed by `phoneKey`). Meta lets free-form and interactive
+   * messages through only within 24 h of that. A later call with an older time never moves it back.
+   */
+  recordWhatsAppInbound(phoneKey: string, at: Date): Promise<void>;
+  lastWhatsAppInbound(phoneKey: string): Promise<Date | undefined>;
 
   /** Returns true if this (device_id, event_id) is new, false if it was already recorded. */
   recordDeviceEvent(record: DeviceEventRecord): Promise<boolean>;

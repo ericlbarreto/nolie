@@ -7,7 +7,7 @@ export interface MessageConfirmation {
   kind: "simple" | "medication";
   /** What the person said the medicine is called, if anything. */
   suggested: string | null;
-  medication_options: Array<{ id: string; name: string; dose: string | null }>;
+  medication_options: Array<{ id: string; name: string; dose: string | null; purpose: string | null }>;
 }
 
 export const MED_TYPES = ["medication_out", "medication_missed"];
@@ -20,7 +20,7 @@ export async function confirmationOf(deps: Deps, ev: EventRow, actions: ActionRo
   if (!ev.held && !actions.some((a) => a.status === "needs_confirmation")) return null;
   const medication = needsMedication(ev);
   const suggested = ev.details.medication_suggested;
-  const options = medication ? (await deps.store.medsOf(ev.elder_id)).map((m) => ({ id: m.id, name: m.name, dose: m.dose })) : [];
+  const options = medication ? (await deps.store.medsOf(ev.elder_id)).map((m) => ({ id: m.id, name: m.name, dose: m.dose, purpose: m.purpose ?? null })) : [];
   return { kind: medication ? "medication" : "simple", suggested: typeof suggested === "string" && suggested ? suggested : null, medication_options: options };
 }
 

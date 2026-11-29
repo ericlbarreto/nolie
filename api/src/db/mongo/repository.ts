@@ -23,6 +23,7 @@ import {
   MembershipModel,
   PersonModel,
   PolicyModel,
+  WhatsAppInboundModel,
 } from "./models.js";
 
 const FINAL = ["resolved", "dismissed", "cancelled"];
@@ -56,6 +57,15 @@ export class MongoRepository implements Repository {
     return fromDoc<Person>(await PersonModel.findById(personId).lean(), "person_id");
   }
 
+  async listPersonIds(): Promise<string[]> {
+    const [people, members, policies] = await Promise.all([
+      PersonModel.distinct("_id"),
+      MembershipModel.distinct("person_id"),
+      PolicyModel.distinct("_id"),
+    ]);
+    return [...new Set([...people, ...members, ...policies].map(String))].sort();
+  }
+
   async upsertCaregiver(caregiver: Caregiver): Promise<void> {
     await CaregiverModel.replaceOne({ _id: caregiver.caregiver_id }, toDoc(withoutField(caregiver, "caregiver_id"), caregiver.caregiver_id), { upsert: true });
   }
@@ -75,6 +85,10 @@ export class MongoRepository implements Repository {
       const { _id, ...rest } = doc;
       return rest as Membership;
     });
+  }
+
+  async deleteMembership(personId: string, caregiverId: string): Promise<boolean> {
+    return (await MembershipModel.deleteOne({ _id: `${personId}:${caregiverId}` })).deletedCount === 1;
   }
 
   async upsertDevice(device: Device): Promise<void> {
@@ -102,6 +116,16 @@ export class MongoRepository implements Repository {
 
   async getPolicy(personId: string): Promise<EscalationPolicy | undefined> {
     return fromDoc<EscalationPolicy>(await PolicyModel.findById(personId).lean(), "person_id");
+  }
+
+  async recordWhatsAppInbound(phoneKey: string, at: Date): Promise<void> {
+    // $max keeps the latest time, so an older, late delivery never moves it back.
+    await WhatsAppInboundModel.updateOne({ _id: phoneKey }, { $max: { last_at: at } }, { upsert: true });
+  }
+
+  async lastWhatsAppInbound(phoneKey: string): Promise<Date | undefined> {
+    const doc = (await WhatsAppInboundModel.findById(phoneKey).lean()) as { last_at?: Date } | null;
+    return doc?.last_at ?? undefined;
   }
 
   async recordDeviceEvent(record: DeviceEventRecord): Promise<boolean> {

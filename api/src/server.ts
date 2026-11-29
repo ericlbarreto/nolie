@@ -16,7 +16,7 @@ await seedDemoData(repo, {
   pedro: config.DEMO_PHONE_PEDRO,
   ana: config.DEMO_PHONE_ANA,
 }, { address: config.SEED_ADDRESS === "1" });
-const providers = buildProviders(config);
+const providers = buildProviders(config, { lastWhatsAppInbound: (key) => repo.lastWhatsAppInbound(key) });
 const notifier = providers.whatsapp
   ? new Notifier({
       repo,
@@ -71,6 +71,7 @@ const app = await buildApp({
   repository: repo,
   adapters: providers.adapters,
   webhooks: providers.webhooks,
+  whatsappClient: providers.whatsapp,
   whatsappGateway,
   notifier,
   internalToken: config.INTERNAL_TOKEN,
@@ -85,6 +86,7 @@ if (whatsappGateway) app.log.info(`agent whatsapp: on (${whatsappAllowed} allowe
 else if (whatsappWarning) app.log.warn(whatsappWarning);
 for (const note of whatsappNotes) app.log.warn(note);
 app.log.info(`real channels: ${providers.real.length ? providers.real.join(", ") : "none (all simulated)"}`);
+if (providers.muted.length) app.log.warn(`switched off on purpose: ${providers.muted.join(", ")}`);
 if (providers.real.length && !config.DEMO_PHONE_MARIA && !config.DEMO_PHONE_PEDRO) {
   app.log.warn("real channels are on but the demo caregivers still have fake phone numbers (DEMO_PHONE_*)");
 }

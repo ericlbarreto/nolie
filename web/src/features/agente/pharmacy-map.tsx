@@ -1,103 +1,78 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import type { NearbyPharmacy } from "./data";
+import "leaflet/dist/leaflet.css";
+import L from "leaflet";
+import { useEffect, useMemo } from "react";
+import { MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
+import { mapsUrl, type NearbyPharmacy } from "./data";
+import { boundsOf, isLocated, type LatLon } from "./map-points";
 
 /**
- * The home and the pharmacies around it on an OpenStreetMap background, drawn with plain tiles (no map library).
- * Only the tile images go to OpenStreetMap: they reveal the neighbourhood shown, the same area the pharmacy search
- * already sent to it. The map is a picture to orient the family; the list below has the links.
+ * The home and the pharmacies around it on Esri's light gray basemap (no API key), drawn with Leaflet.
+ * Only the tile images go to Esri: they reveal the neighbourhood shown, the same area the pharmacy search already
+ * sent out. Pins are numbered to match the list below the map.
  */
 
-const TILE = 256;
-/** Room around the points: labels sit above the pins and spread sideways. */
-const PAD_X = 110;
-const PAD_Y = 34;
+const pharmacyIcon = (n: number) =>
+  L.divIcon({
+    className: "",
+    html: `<span style="display:flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:9999px;background:#4a2c82;color:#fff;border:2px solid #fff;box-shadow:0 2px 6px rgba(29,23,41,.3);font:600 13px/1 Onest,system-ui,sans-serif">${n}</span>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+    popupAnchor: [0, -16],
+  });
 
-function worldPx(lat: number, lon: number, z: number) {
-  const scale = TILE * 2 ** z;
-  const r = (lat * Math.PI) / 180;
-  return { x: ((lon + 180) / 360) * scale, y: ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * scale };
+const homeIcon = L.divIcon({
+  className: "",
+  html: `<span style="display:flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:9999px;background:#1d1729;color:#fff;border:2px solid #fff;box-shadow:0 2px 6px rgba(29,23,41,.3)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></span>`,
+  iconSize: [28, 28],
+  iconAnchor: [14, 14],
+  popupAnchor: [0, -16],
+});
+
+function FitBounds({ points }: { points: LatLon[] }) {
+  const map = useMap();
+  const key = points.map((p) => `${p.lat},${p.lon}`).join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const b = boundsOf(points);
+    if (b) map.fitBounds(b, { padding: [36, 36], maxZoom: 16 });
+  }, [map, key]);
+  return null;
 }
 
-/** The closest zoom that fits every point in the box, with some room for the labels. */
-export function fitZoom(points: Array<{ lat: number; lon: number }>, width: number, height: number): number {
-  for (let z = 18; z >= 3; z--) {
-    const px = points.map((p) => worldPx(p.lat, p.lon, z));
-    const w = Math.max(...px.map((p) => p.x)) - Math.min(...px.map((p) => p.x));
-    const h = Math.max(...px.map((p) => p.y)) - Math.min(...px.map((p) => p.y));
-    if (w <= width - 2 * PAD_X && h <= height - 2 * PAD_Y) return z;
-  }
-  return 3;
-}
-
-type Located = NearbyPharmacy & { lat: number; lon: number };
-const located = (p: NearbyPharmacy): p is Located => typeof p.lat === "number" && typeof p.lon === "number";
-
-export function PharmacyMap({ home, pharmacies, height = 280 }: { home: { lat: number; lon: number }; pharmacies: NearbyPharmacy[]; height?: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    setWidth(el.clientWidth);
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const pins = pharmacies.filter(located);
-  const points = [home, ...pins];
-  const z = width ? fitZoom(points, width, height) : 15;
-  const px = points.map((p) => worldPx(p.lat, p.lon, z));
-  const cx = (Math.min(...px.map((p) => p.x)) + Math.max(...px.map((p) => p.x))) / 2;
-  // A bit lower than the middle: the labels stand above their pins.
-  const cy = (Math.min(...px.map((p) => p.y)) + Math.max(...px.map((p) => p.y))) / 2 - 12;
-  const left = cx - width / 2;
-  const top = cy - height / 2;
-  const tiles: Array<{ x: number; y: number }> = [];
-  if (width)
-    for (let tx = Math.floor(left / TILE); tx <= Math.floor((left + width) / TILE); tx++)
-      for (let ty = Math.floor(top / TILE); ty <= Math.floor((top + height) / TILE); ty++) tiles.push({ x: tx, y: ty });
-  const at = (p: { lat: number; lon: number }) => {
-    const w = worldPx(p.lat, p.lon, z);
-    return { left: w.x - left, top: w.y - top };
-  };
-  const label = pins.map((p) => p.name).join(", ");
+export function PharmacyMap({ home, pharmacies }: { home: LatLon; pharmacies: NearbyPharmacy[] }) {
+  // The number is the position in the full list, so the pins match the rows even when one lacks coordinates.
+  const pins = useMemo(() => pharmacies.map((p, i) => ({ p, n: i + 1 })).filter((x) => isLocated(x.p)), [pharmacies]);
+  const points = [home, ...pins.map((x) => x.p as LatLon)];
+  const label = pins.map((x) => x.p.name).join(", ");
 
   return (
-    <div ref={ref} role="img" aria-label={`Mapa: a casa do Seu José e ${pins.length === 1 ? "a farmácia" : "as farmácias"} perto (${label}).`} className="relative overflow-hidden rounded-xl bg-[#EEF1F4]" style={{ height }}>
-      {tiles.map((t) => {
-        const n = 2 ** z;
-        const x = ((t.x % n) + n) % n;
-        return (
-          <img
-            key={`${t.x}-${t.y}`}
-            src={`https://tile.openstreetmap.org/${z}/${x}/${t.y}.png`}
-            alt=""
-            draggable={false}
-            className="pointer-events-none absolute max-w-none select-none [filter:saturate(0.35)_contrast(0.95)]"
-            style={{ left: t.x * TILE - left, top: t.y * TILE - top, width: TILE, height: TILE }}
-          />
-        );
-      })}
-      {pins.map((p, i) => {
-        const pos = at(p);
-        const first = i === 0;
-        return (
-          <span key={`${p.name}-${i}`} className="absolute flex -translate-x-1/2 -translate-y-full flex-col items-center" style={pos}>
-            <span className={`rounded-full px-2.5 py-1 text-[12px] leading-4 font-semibold whitespace-nowrap shadow-[0_2px_6px_rgba(29,23,41,0.2)] ${first ? "bg-ink text-white" : "border border-rule bg-white text-ink"}`}>{p.name}</span>
-            <span className={`mt-0.5 size-2 rounded-full ring-2 ring-white ${first ? "bg-ink" : "bg-ink-muted"}`} />
-          </span>
-        );
-      })}
-      <span className="absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border-2 border-ink bg-white px-2.5 py-1 text-[12px] leading-4 font-semibold whitespace-nowrap text-ink shadow-[0_2px_6px_rgba(29,23,41,0.2)]" style={at(home)}>
-        Casa do Seu José
-      </span>
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="absolute right-0 bottom-0 rounded-tl bg-white/85 px-1.5 py-0.5 text-[10px] leading-3 text-ink-muted">
-        © OpenStreetMap
-      </a>
+    <div role="group" aria-label={`Mapa das farmácias perto de casa: ${label}.`} className="relative z-0 h-[220px] overflow-hidden rounded-xl border border-rule isolate sm:h-[260px]">
+      <MapContainer center={[home.lat, home.lon]} zoom={15} maxZoom={16} scrollWheelZoom={false} zoomControl dragging style={{ height: "100%", width: "100%" }}>
+        <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}" attribution="© Esri · © OpenStreetMap" maxZoom={16} />
+        <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}" maxZoom={16} />
+        <FitBounds points={points} />
+        <Marker position={[home.lat, home.lon]} icon={homeIcon} title="Casa" alt="Casa">
+          <Popup>
+            <strong style={{ fontWeight: 600 }}>Casa</strong>
+          </Popup>
+        </Marker>
+        {pins.map(({ p, n }) => (
+          <Marker key={`${p.name}-${n}`} position={[p.lat as number, p.lon as number]} icon={pharmacyIcon(n)} title={p.name} alt={`${n}. ${p.name}`}>
+            <Popup>
+              <div style={{ display: "flex", flexDirection: "column", gap: 2, font: "14px/20px Onest,system-ui,sans-serif" }}>
+                <strong style={{ fontWeight: 600 }}>{p.name}</strong>
+                {p.distance && <span style={{ color: "#5a5466" }}>{p.distance}</span>}
+                <a href={p.routeUrl ?? mapsUrl(`${p.name}, ${p.address}`)} target="_blank" rel="noreferrer" style={{ color: "#4a2c82", fontWeight: 600 }}>
+                  Ver rota →
+                </a>
+              </div>
+            </Popup>
+          </Marker>
+        ))}
+      </MapContainer>
     </div>
   );
 }
 
 /** Whether there is enough to draw the map: the home and at least one pharmacy with coordinates. */
-export const canMap = (home: { lat: number; lon: number } | undefined, pharmacies: NearbyPharmacy[] | undefined): home is { lat: number; lon: number } =>
-  !!home && !!pharmacies?.some(located);
+export const canMap = (home: LatLon | undefined, pharmacies: NearbyPharmacy[] | undefined): home is LatLon => !!home && !!pharmacies?.some(isLocated);

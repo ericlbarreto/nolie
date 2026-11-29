@@ -182,7 +182,8 @@ export class EscalationConductor {
     const caregiver = await repo.getCaregiver(step.caregiver_id);
     const membership = (await repo.listMemberships(incident.person_id)).find((m) => m.caregiver_id === step.caregiver_id);
     if (!person || !caregiver || !membership) {
-      await this.finishStep(incident.id, step.order, { status: "failed", detail: "Cuidador não cadastrado" }, now);
+      // Skipped, not failed: a failure waits the retry delay, but there is nobody to retry; the next step goes on time.
+      await this.finishStep(incident.id, step.order, { status: "skipped", detail: "Cuidador não cadastrado" }, now);
       return;
     }
 
@@ -329,6 +330,53 @@ export class EscalationConductor {
     });
     if (stored) this.deps.publish(stored, now);
     return stored;
+  }
+
+  /**
+   * Safety net for a WhatsApp step that Meta accepted and then refused for the closed 24 h window (131047):
+   * sends it again as the template, once, while the alert is still escalating. False when nothing was resent,
+   * so the caller marks the step failed as before.
+   */
+  async resendOutsideWindow(incidentId: string, order: number): Promise<boolean> {
+    const incident = await this.deps.repo.getIncident(incidentId);
+    const step = incident?.escalation?.steps.find((s) => s.order === order);
+    if (!incident || !step || incident.status !== "escalating" || (step.status !== "sent" && step.status !== "delivered")) return false;
+    if (incident.timeline.some((t) => t.data?.order === order && t.data?.resent === "template")) return false;
+    const adapter = this.deps.adapters[step.channel];
+    if (!adapter?.resendOutsideWindow) return false;
+    const now = this.now();
+    const context = await this.contextFor(incident, step, now);
+    if (!context) return false;
+    let result: { status: "sent" | "failed"; provider_ref?: string };
+    try {
+      result = await adapter.resendOutsideWindow(step, context);
+    } catch {
+      return false;
+    }
+    if (result.status !== "sent") return false;
+    const stored = await updateIncidentWithRetry(this.deps.repo, incidentId, (current) => {
+      const target = current.escalation?.steps.find((s) => s.order === order);
+      if (!target || (target.status !== "sent" && target.status !== "delivered")) return undefined;
+      const next = structuredClone(current);
+      const nextStep = next.escalation!.steps.find((s) => s.order === order)!;
+      nextStep.status = "sent";
+      if (result.provider_ref) nextStep.provider_ref = result.provider_ref;
+      next.updated_at = now;
+      next.timeline.push(entry(now, "step_sent", "WhatsApp fora da janela: reenviado como modelo", { order, channel: nextStep.channel, resent: "template" }, nextStep.caregiver_id));
+      return next;
+    });
+    if (stored) this.deps.publish(stored, now);
+    return !!stored;
+  }
+
+  private async contextFor(incident: Incident, step: EscalationStep, now: Date): Promise<IncidentContext | undefined> {
+    const { repo } = this.deps;
+    const person = await repo.getPerson(incident.person_id);
+    const caregiver = await repo.getCaregiver(step.caregiver_id);
+    const membership = (await repo.listMemberships(incident.person_id)).find((m) => m.caregiver_id === step.caregiver_id);
+    if (!person || !caregiver || !membership) return undefined;
+    const place = describeLocation(incident.location, now);
+    return { incident, person, caregiver, membership, at: now, locationText: place.text, locationLink: place.link };
   }
 
   /** Development only: answers as if the caregiver had replied. */

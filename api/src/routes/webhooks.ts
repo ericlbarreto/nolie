@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { EscalationConductor } from "../alerts/escalation/conductor.js";
 import { verifyMeta, verifyTwilio } from "../alerts/escalation/providers/signatures.js";
 import { buildCallTwiml } from "../alerts/escalation/providers/twilio-call.js";
+import { WINDOW_CLOSED_CODE } from "../alerts/escalation/providers/whatsapp-client.js";
 import type { IncidentService } from "../alerts/incident/service.js";
 import { parseInbound, type InboundMessage } from "../agent/channels/whatsapp/inbound.js";
 
@@ -26,7 +27,7 @@ interface WhatsAppStatus {
   id?: string;
   status?: string;
   biz_opaque_callback_data?: string;
-  errors?: { title?: string }[];
+  errors?: { code?: number; title?: string }[];
 }
 
 const twiml = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
@@ -159,6 +160,8 @@ export function registerWebhookRoutes(
               if (status.status === "delivered") await conductor.applyDelivery(incidentId, Number(order), "delivered");
               else if (status.status === "read") await conductor.applyDelivery(incidentId, Number(order), "read");
               else if (status.status === "failed") {
+                // Meta accepted the reply buttons and refused them later, for the closed 24 h window: resend as the template.
+                if (status.errors?.some((e) => e.code === WINDOW_CLOSED_CODE) && (await conductor.resendOutsideWindow(incidentId, Number(order)))) continue;
                 const detail = status.errors?.[0]?.title ?? "WhatsApp não conseguiu entregar";
                 await conductor.applyDelivery(incidentId, Number(order), "failed", detail);
               }

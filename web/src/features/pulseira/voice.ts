@@ -1,16 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PERSON_ID, apiGet, apiPost, apiPostRaw } from "../../lib/api";
+import { ApiError, PERSON_ID, apiGet, apiPost, apiPostRaw } from "../../lib/api";
 import { NOT_UNDERSTOOD, POLL_MS, SOURCE, audioQuery, pollStep, type Utterance } from "./request";
 import { ackReducer, initialAck, type AckAction, type AckState } from "./ack";
 import { createSegmenter } from "./vad";
+import { createDownsampler, loadPcmWorklet } from "./clip";
+import { PHRASE_RATE, RING_SECONDS, createRing, createRmsTicker, encodeWav, preRollStart } from "./phrase";
+import { createRetryQueue, retryable } from "./retry";
 
 const V1 = "/api/voice/v1";
 const TICK_MS = 100;
 const NOTICE_MS = 6000;
 const MIMES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+/** Watchdog period, and how long without PCM samples counts as a dead capture. */
+const WATCHDOG_MS = 2000;
+const STALL_MS = 4000;
+/** A lost track asks the route for a new microphone at most this often. */
+const MIC_RETRY_MS = 10_000;
 
 /** Counters for the `?dev=1` diagnostics line; not used by the listening logic. */
-export const voiceDebug = { mime: "", recorder: "none", sent: 0, discarded: 0, uploadError: "", peak: 0, max: 0, thr: 0 };
+export const voiceDebug = {
+  mime: "", recorder: "none", sent: 0, discarded: 0, uploadError: "", peak: 0, max: 0, thr: 0,
+  /** 16 kHz samples captured since the page opened: if it stops growing, the capture stalled. */
+  samples: 0,
+  /** Times the watchdog rebuilt the capture or asked for a new microphone. */
+  recoveries: 0,
+  /** Failed phrases waiting in memory for another upload try. */
+  retrying: 0,
+  /** Failed phrases dropped because the retry queue was full. */
+  dropped: 0,
+};
 
 /** One phrase as the `?dev=1` panel shows it: what the server heard, newest first. */
 export type HeardLine = { id: number; at: number; text: string; status: "sending" | "heard" | "empty" | "failed" };
@@ -55,10 +73,11 @@ type SpeechRec = { lang: string; continuous: boolean; interimResults: boolean; s
 
 /**
  * Always-on listening for the virtual wristband. Starts when it is given a microphone and never stops on idle;
- * `pause()` only stops cutting phrases (the tracks stay open) and `resume()` starts a fresh one.
+ * `pause()` only stops cutting phrases (capture keeps running) and `resume()` starts a fresh one.
+ * `onMicLost` is called when the microphone track ended, so the route can open a new one.
  * Port of the lab watch's listening part, without spoken output.
  */
-export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undefined): Voice {
+export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undefined, onMicLost?: () => void): Voice {
   const [level, setLevel] = useState(0);
   const [queued, setQueued] = useState(0);
   const [ackState, setAckState] = useState<AckState>(initialAck);
@@ -71,8 +90,14 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const mockStt = useRef(false);
   const mounted = useRef(true);
-  const segRef = useRef<ReturnType<typeof createSegmenter>>(undefined);
-  const stopRec = useRef<(() => void) | undefined>(undefined);
+  /** Run by `pause()`: forgets the open phrase (and stops the fallback recorder). */
+  const onPause = useRef<(() => void) | undefined>(undefined);
+  /** Run by `resume()`: starts measuring a fresh phrase. */
+  const onResume = useRef<(() => void) | undefined>(undefined);
+  const micLost = useRef(onMicLost);
+  micLost.current = onMicLost;
+  const retries = useRef(createRetryQueue<Pending>());
+  const retryTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const dispatch = useCallback((a: AckAction) => {
     const next = ackReducer(ack.current, a);
@@ -111,17 +136,69 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
     return id;
   };
 
-  const sendAudio = useCallback(async (blob: Blob, startedAt: number) => {
-    const corrects = takeCorrection();
-    const q = audioQuery({ recordedAt: startedAt, correctsUtteranceId: corrects });
-    const heard = heardAdd(`áudio de ${((Date.now() - startedAt) / 1000).toFixed(1)} s`);
+  /** One upload try. A failure worth retrying keeps the phrase in memory; capture never waits on this. */
+  const upload = useCallback(async (p: Pending, retryId?: number) => {
+    const q = audioQuery({ recordedAt: p.startedAt, correctsUtteranceId: p.corrects });
+    heardSet(p.heard, { status: "sending" });
     track(1);
     try {
-      const r = await apiPostRaw<{ utterance_id?: string }>(`${V1}/ingest/audio?${q}`, blob, blob.type || "audio/webm");
-      if (r.utterance_id) void poll(r.utterance_id, heard); else { heardSet(heard, { status: "empty" }); track(-1); say(NOT_UNDERSTOOD); }
-    } catch (e) { heardSet(heard, { status: "failed" }); voiceDebug.uploadError = String((e as Error)?.message ?? e).slice(0, 80); track(-1); if (corrects) dispatch({ type: "restoreCorrection", utteranceId: corrects }); say("Não consegui enviar agora."); }
+      const r = await apiPostRaw<{ utterance_id?: string }>(`${V1}/ingest/audio?${q}`, p.blob, p.blob.type || "audio/webm");
+      if (retryId !== undefined) retries.current.done(retryId);
+      if (r.utterance_id) void poll(r.utterance_id, p.heard); else { heardSet(p.heard, { status: "empty" }); track(-1); say(NOT_UNDERSTOOD); }
+    } catch (e) {
+      heardSet(p.heard, { status: "failed" });
+      voiceDebug.uploadError = String((e as Error)?.message ?? e).slice(0, 80);
+      track(-1);
+      const status = e instanceof ApiError ? e.status : 0;
+      const q2 = retries.current;
+      if (!retryable(status)) {
+        if (retryId !== undefined) q2.done(retryId);
+        if (p.corrects) dispatch({ type: "restoreCorrection", utteranceId: p.corrects });
+      } else if (retryId !== undefined) {
+        q2.fail(retryId, Date.now());
+      } else {
+        const { dropped } = q2.add(p, p.blob.size, Date.now());
+        voiceDebug.dropped += dropped.length;
+        for (const d of dropped) if (d.corrects) dispatch({ type: "restoreCorrection", utteranceId: d.corrects });
+      }
+      voiceDebug.retrying = q2.size();
+      if (retryId === undefined) say("Não consegui enviar agora.");
+      scheduleRetry();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [poll, say, track]);
+  }, [poll, say, track, dispatch]);
+
+  /** Sends every phrase whose backoff is over, and sets the timer for the next one. */
+  const flushRetries = useCallback(() => {
+    clearTimeout(retryTimer.current);
+    if (!mounted.current) return;
+    for (const item of retries.current.due(Date.now())) void upload(item.payload, item.id);
+    voiceDebug.retrying = retries.current.size();
+    scheduleRetry();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [upload]);
+  const flushRef = useRef(flushRetries);
+  flushRef.current = flushRetries;
+  function scheduleRetry() {
+    clearTimeout(retryTimer.current);
+    const at = retries.current.nextAt();
+    if (at !== undefined && mounted.current) retryTimer.current = setTimeout(() => flushRef.current(), Math.max(0, at - Date.now()));
+  }
+
+  /** Hands a finished phrase to the upload path without waiting for it. */
+  const sendAudio = useCallback((blob: Blob, startedAt: number) => {
+    const corrects = takeCorrection();
+    const heard = heardAdd(`áudio de ${((Date.now() - startedAt) / 1000).toFixed(1)} s`);
+    void upload({ blob, startedAt, corrects, heard });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [upload]);
+
+  // Back online: every kept phrase is due now.
+  useEffect(() => {
+    const online = () => { retries.current.now(Date.now()); flushRef.current(); };
+    window.addEventListener("online", online);
+    return () => { window.removeEventListener("online", online); clearTimeout(retryTimer.current); };
+  }, []);
 
   const sendTextRaw = useCallback(async (text: string, source = SOURCE) => {
     const t = text.trim();
@@ -136,48 +213,24 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poll, say, track]);
 
-  // Listening loop: one MediaRecorder per phrase, cut by the segmenter; or Chrome's recognition when STT is mock.
+  // Listening loop. One continuous PCM capture per microphone (an AudioWorklet into a ring buffer): the segmenter only
+  // marks where phrases start and end, and each finished phrase is sliced out as a WAV and uploaded in parallel.
+  // Nothing about an upload stops the capture. Chrome's own recognition takes over when STT is mock; without
+  // AudioWorklet the old MediaRecorder-per-phrase loop runs instead.
   useEffect(() => {
     if (!mic) return;
     let alive = true;
     const { stream, ctx } = mic;
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 1024;
-    const src = ctx.createMediaStreamSource(stream);
-    src.connect(analyser);
-    const buf = new Float32Array(analyser.fftSize);
-    const seg = createSegmenter();
-    segRef.current = seg;
     let useChrome = false;
-    let rec: { r: MediaRecorder; chunks: Blob[]; mime: string; startedAt: number } | undefined;
     let sr: SpeechRec | undefined;
+    let stopCapture: (() => void) | undefined;
 
     const SR = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
     apiGet<{ stt?: string }>("/api/voice/health").then((h) => {
       mockStt.current = h.stt === "mock";
-      if (alive && mockStt.current && SR) { useChrome = true; stopRecorder(false); startChrome(); }
+      if (alive && mockStt.current && SR) { useChrome = true; onPause.current?.(); startChrome(); }
     }).catch(() => {});
 
-    function startRecorder() {
-      if (typeof MediaRecorder === "undefined") voiceDebug.recorder = "sem MediaRecorder";
-      if (rec || useChrome || paused.current || typeof MediaRecorder === "undefined") return;
-      const mime = MIMES.find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
-      try {
-        const r = new MediaRecorder(stream, mime ? { mimeType: mime } : {});
-        const chunks: Blob[] = [];
-        r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-        r.start(250);
-        rec = { r, chunks, mime: r.mimeType || mime, startedAt: Date.now() };
-        voiceDebug.mime = rec.mime; voiceDebug.recorder = "on";
-      } catch (e) { voiceDebug.recorder = `erro ${(e as Error)?.name ?? e}`; /* no recorder: the text fallback still works */ }
-    }
-    function stopRecorder(send: boolean) {
-      const cur = rec;
-      rec = undefined;
-      if (!cur) return;
-      cur.r.onstop = () => { if (send) void sendAudio(new Blob(cur.chunks, { type: cur.mime || "audio/webm" }), cur.startedAt); };
-      try { cur.r.stop(); } catch { /* already stopped */ }
-    }
     function startChrome() {
       let restarts = 0;
       const spawn = () => {
@@ -195,33 +248,19 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
       };
       spawn();
     }
-    stopRec.current = () => stopRecorder(false);
 
-    startRecorder();
-    const t0 = performance.now();
-    const timer = setInterval(() => {
-      analyser.getFloatTimeDomainData(buf);
-      let sum = 0;
-      for (const v of buf) sum += v * v;
-      const rms = Math.sqrt(sum / buf.length);
-      setLevel(Math.min(1, rms * 7));
-      voiceDebug.peak = Math.max(voiceDebug.peak * 0.9, rms); voiceDebug.max = Math.max(voiceDebug.max, rms);
-      if (paused.current) return;
-      if (!rec && !useChrome) startRecorder();
-      const a = seg.step(rms, performance.now() - t0);
-      voiceDebug.thr = seg.threshold();
-      if (useChrome) return;
-      if (a === "send") { voiceDebug.sent++; stopRecorder(true); startRecorder(); }
-      else if (a === "discard") { voiceDebug.discarded++; stopRecorder(false); startRecorder(); }
-    }, TICK_MS);
+    const loop = { stream, ctx, paused, isChrome: () => useChrome, setLevel, sendAudio, onPause, onResume, micLost };
+    loadPcmWorklet(ctx).then(
+      () => { if (alive) stopCapture = startPcmLoop(loop); },
+      (e) => { voiceDebug.recorder = `pcm erro ${(e as Error)?.name ?? e}`; if (alive) stopCapture = startRecorderLoop(loop); },
+    );
 
     return () => {
       alive = false;
-      clearInterval(timer);
-      stopRecorder(false);
+      stopCapture?.();
       try { sr?.stop(); } catch { /* ignore */ }
-      try { src.disconnect(); } catch { /* ignore */ }
-      stopRec.current = undefined;
+      onPause.current = undefined;
+      onResume.current = undefined;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mic]);
@@ -239,8 +278,8 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
   const pressA = useCallback(() => dispatch({ type: "pressA" }), [dispatch]);
   const pressB = useCallback(() => dispatch({ type: "pressB" }), [dispatch]);
   const sendText = useCallback((t: string) => { void sendTextRaw(t); }, [sendTextRaw]);
-  const pause = useCallback(() => { paused.current = true; stopRec.current?.(); segRef.current?.reset(); setLevel(0); }, []);
-  const resume = useCallback(() => { segRef.current?.reset(); paused.current = false; }, []);
+  const pause = useCallback(() => { paused.current = true; onPause.current?.(); setLevel(0); }, []);
+  const resume = useCallback(() => { onResume.current?.(); paused.current = false; }, []);
 
   const open = ackState.open;
   const state: VoiceState = denied ? "denied" : !mic ? "off" : open ? "window" : ackState.correctNext ? "correcting" : queued > 0 ? "analysing" : "listening";
@@ -252,4 +291,157 @@ export function useVoice(mic: { stream: MediaStream; ctx: AudioContext } | undef
     secondsLeft: Math.max(0, Math.ceil((open.endsAt - Date.now()) / 1000)),
   };
   return { state, level, queued, ack: out, notice, pressA, pressB, sendText, pause, resume };
+}
+
+/** A phrase on its way to the server (kept in memory for retries, never persisted). */
+type Pending = { blob: Blob; startedAt: number; corrects?: string; heard: number };
+
+type Loop = {
+  stream: MediaStream;
+  ctx: AudioContext;
+  paused: { current: boolean };
+  isChrome(): boolean;
+  setLevel(v: number): void;
+  sendAudio(blob: Blob, startedAt: number): void;
+  onPause: { current: (() => void) | undefined };
+  onResume: { current: (() => void) | undefined };
+  micLost: { current: (() => void) | undefined };
+};
+
+/**
+ * The continuous capture: one AudioWorklet tap on the page's stream, created once per microphone and only rebuilt
+ * by the watchdog. Every block goes into the ring; ~100 ms RMS ticks drive the segmenter, which only marks
+ * positions. Returns the cleanup.
+ */
+function startPcmLoop(o: Loop): () => void {
+  const { ctx } = o;
+  const ring = createRing(PHRASE_RATE * RING_SECONDS);
+  const seg = createSegmenter();
+  let ticks = 0;
+  let start: number | undefined; // ring index where the open phrase begins (pre-roll included)
+  let lastSample = performance.now();
+  let lastMicAsk = 0;
+  let nodes: { src: MediaStreamAudioSourceNode; node: AudioWorkletNode; sink: GainNode } | undefined;
+
+  const onBlock = (ds: ReturnType<typeof createDownsampler>, ticker: ReturnType<typeof createRmsTicker>) => (e: MessageEvent<Float32Array>) => {
+    const pcm = ds.push(e.data);
+    ring.push(pcm);
+    voiceDebug.samples += pcm.length;
+    lastSample = performance.now();
+    for (const rms of ticker.push(e.data)) {
+      o.setLevel(Math.min(1, rms * 7));
+      voiceDebug.peak = Math.max(voiceDebug.peak * 0.9, rms); voiceDebug.max = Math.max(voiceDebug.max, rms);
+      if (o.paused.current) continue;
+      const a = seg.step(rms, ++ticks * TICK_MS);
+      voiceDebug.thr = seg.threshold();
+      if (o.isChrome()) continue;
+      if (a === "start") start = preRollStart(ring.mark(), ring.oldest(), PHRASE_RATE);
+      else if (a === "send") {
+        voiceDebug.sent++;
+        const from = start ?? preRollStart(ring.mark(), ring.oldest(), PHRASE_RATE);
+        start = undefined;
+        const phrase = ring.slice(from, ring.mark());
+        const wav = encodeWav(phrase, PHRASE_RATE);
+        o.sendAudio(new Blob([wav.buffer as ArrayBuffer], { type: "audio/wav" }), Date.now() - (phrase.length * 1000) / PHRASE_RATE);
+      } else if (a === "discard") { voiceDebug.discarded++; start = undefined; }
+    }
+  };
+
+  const build = () => {
+    teardown();
+    try {
+      const src = ctx.createMediaStreamSource(o.stream);
+      const node = new AudioWorkletNode(ctx, "pcm-tap");
+      const sink = ctx.createGain();
+      sink.gain.value = 0; // the node must be pulled by the graph to run, but nothing is played
+      node.port.onmessage = onBlock(createDownsampler(ctx.sampleRate), createRmsTicker(ctx.sampleRate, TICK_MS));
+      src.connect(node).connect(sink).connect(ctx.destination);
+      nodes = { src, node, sink };
+      lastSample = performance.now();
+      voiceDebug.recorder = "pcm on"; voiceDebug.mime = "audio/wav";
+    } catch (e) { voiceDebug.recorder = `pcm erro ${(e as Error)?.name ?? e}`; }
+  };
+  function teardown() {
+    if (!nodes) return;
+    nodes.node.port.onmessage = null;
+    try { nodes.src.disconnect(); nodes.node.disconnect(); nodes.sink.disconnect(); } catch { /* already gone */ }
+    nodes = undefined;
+  }
+
+  // Watchdog for all-day listening: a suspended context is resumed, a stalled tap is rebuilt, an ended track asks
+  // the route for a new microphone (which remounts this loop with the new stream).
+  const watchdog = setInterval(() => {
+    if (ctx.state !== "running") { void ctx.resume().catch(() => {}); return; }
+    const t = o.stream.getAudioTracks()[0];
+    const now = performance.now();
+    if (!t || t.readyState === "ended") {
+      if (now - lastMicAsk >= MIC_RETRY_MS) { lastMicAsk = now; voiceDebug.recoveries++; voiceDebug.recorder = "pcm sem mic"; o.micLost.current?.(); }
+      return;
+    }
+    if (now - lastSample > STALL_MS) { voiceDebug.recoveries++; build(); }
+  }, WATCHDOG_MS);
+
+  o.onPause.current = () => { seg.reset(); start = undefined; };
+  o.onResume.current = () => { seg.reset(); start = undefined; };
+  build();
+  return () => { clearInterval(watchdog); teardown(); };
+}
+
+/** Fallback without AudioWorklet: one MediaRecorder per phrase, cut by the segmenter from an analyser. */
+function startRecorderLoop(o: Loop): () => void {
+  const { stream, ctx } = o;
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
+  const src = ctx.createMediaStreamSource(stream);
+  src.connect(analyser);
+  const buf = new Float32Array(analyser.fftSize);
+  const seg = createSegmenter();
+  let rec: { r: MediaRecorder; chunks: Blob[]; mime: string; startedAt: number } | undefined;
+
+  function startRecorder() {
+    if (typeof MediaRecorder === "undefined") voiceDebug.recorder = "sem MediaRecorder";
+    if (rec || o.isChrome() || o.paused.current || typeof MediaRecorder === "undefined") return;
+    const mime = MIMES.find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
+    try {
+      const r = new MediaRecorder(stream, mime ? { mimeType: mime } : {});
+      const chunks: Blob[] = [];
+      r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      r.start(250);
+      rec = { r, chunks, mime: r.mimeType || mime, startedAt: Date.now() };
+      voiceDebug.mime = rec.mime; voiceDebug.recorder = "mediarecorder on";
+    } catch (e) { voiceDebug.recorder = `erro ${(e as Error)?.name ?? e}`; /* no recorder: the text fallback still works */ }
+  }
+  function stopRecorder(send: boolean) {
+    const cur = rec;
+    rec = undefined;
+    if (!cur) return;
+    cur.r.onstop = () => { if (send) o.sendAudio(new Blob(cur.chunks, { type: cur.mime || "audio/webm" }), cur.startedAt); };
+    try { cur.r.stop(); } catch { /* already stopped */ }
+  }
+  o.onPause.current = () => { stopRecorder(false); seg.reset(); };
+  o.onResume.current = () => seg.reset();
+
+  startRecorder();
+  const t0 = performance.now();
+  const timer = setInterval(() => {
+    analyser.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    const rms = Math.sqrt(sum / buf.length);
+    o.setLevel(Math.min(1, rms * 7));
+    voiceDebug.peak = Math.max(voiceDebug.peak * 0.9, rms); voiceDebug.max = Math.max(voiceDebug.max, rms);
+    if (o.paused.current) return;
+    if (o.isChrome()) { stopRecorder(false); return; }
+    if (!rec) startRecorder();
+    const a = seg.step(rms, performance.now() - t0);
+    voiceDebug.thr = seg.threshold();
+    if (a === "send") { voiceDebug.sent++; stopRecorder(true); startRecorder(); }
+    else if (a === "discard") { voiceDebug.discarded++; stopRecorder(false); startRecorder(); }
+  }, TICK_MS);
+
+  return () => {
+    clearInterval(timer);
+    stopRecorder(false);
+    try { src.disconnect(); } catch { /* ignore */ }
+  };
 }

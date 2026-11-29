@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost, API_URL, PERSON_ID } from "../../lib/api";
+import type { ApiMessage } from "./live";
 
 /**
  * "Passo a passo do agente", from the server: what was understood, how the agent decided and, for each step, its reason,
@@ -18,6 +19,19 @@ export interface Detail {
     exam: string | null; when: { iso: string | null; text: string | null; assumed: boolean } | null; body_part: string | null; symptom: string | null;
   };
   plan: { source: string | null; model: string | null; notes: string[]; steps: Step[] };
+  /** "Já apareceu antes": earlier messages about the same symptom or body part (older servers omit it). */
+  related?: Array<{ id: string; at: string; quote: string }>;
+  /** Times it came up in the 7 days up to this message, this one included. */
+  related_count_7d?: number;
+}
+
+/** `GET /messages/:id`, shared by every card of the detail page (one request). Disabled without the API. */
+export function useMessageDetail(eventId: string | null | undefined) {
+  return useQuery({
+    queryKey: ["voice", "message", eventId],
+    enabled: API_URL !== undefined && !!eventId,
+    queryFn: () => apiGet<Detail & ApiMessage>(`/api/persons/${PERSON_ID}/messages/${encodeURIComponent(eventId!)}`),
+  });
 }
 
 const STATUS: Record<string, { text: string; cls: string }> = {
@@ -63,11 +77,7 @@ function RetryButton({ eventId, stepId }: { eventId: string; stepId: string }) {
 }
 
 export function AgentSteps({ eventId, compact = false }: { eventId: string | null | undefined; compact?: boolean }) {
-  const q = useQuery({
-    queryKey: ["voice", "message", eventId],
-    enabled: API_URL !== undefined && !!eventId,
-    queryFn: () => apiGet<Detail>(`/api/persons/${PERSON_ID}/messages/${encodeURIComponent(eventId!)}`),
-  });
+  const q = useMessageDetail(eventId);
   if (API_URL === undefined || !eventId) return null;
   const d = q.data;
   if (!d) return <p className="text-[13px] leading-5 text-ink-muted">{q.isError ? "Não consegui carregar o passo a passo do agente." : "Carregando o passo a passo do agente…"}</p>;

@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import type { Model, Schema as MongooseSchema } from "mongoose";
+import { WHATSAPP_INBOUND_TTL_S } from "../repository.js";
 
 // mongoose is a CommonJS package: under Node's ESM loader only the default import is reliable,
 // so every value is taken from it (a named import such as `models` fails at runtime, while the tests still pass).
@@ -23,7 +24,9 @@ const membershipSchema = new Schema(
     role: String,
     channels: [String],
     accepts_ai_calls: Boolean,
+    created_at: Date,
     consented_at: Date,
+    consented_by: String,
   },
   options,
 );
@@ -86,6 +89,10 @@ const incidentSchema = new Schema(
 );
 incidentSchema.index({ status: 1, "escalation.next_due_at": 1 });
 
+/** When each phone (by `phoneKey`) last wrote to our WhatsApp number. */
+// Old records (strangers included) expire after 48 h: the 24 h window needs no more.
+const whatsappInboundSchema = new Schema({ _id: String, last_at: { type: Date, expires: WHATSAPP_INBOUND_TTL_S } }, options);
+
 // `models.X ?? model(...)` keeps this safe when the module is imported twice (watch mode, tests).
 function define(name: string, schema: MongooseSchema): Model<any> {
   return (models[name] ?? model(name, schema)) as unknown as Model<any>;
@@ -98,3 +105,4 @@ export const DeviceModel = define("Device", deviceSchema);
 export const PolicyModel = define("EscalationPolicy", policySchema);
 export const DeviceEventModel = define("DeviceEvent", deviceEventSchema);
 export const IncidentModel = define("Incident", incidentSchema);
+export const WhatsAppInboundModel = define("WhatsAppInbound", whatsappInboundSchema);

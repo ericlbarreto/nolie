@@ -15,7 +15,7 @@ import { actionError } from "../features/painel/map";
 import { ConversarButton } from "../features/diario/conversar";
 import { diaryLive, useDiary } from "../features/diario/live";
 import { countByFilter, dayEntries, daySummary, dayTitle, weekRangeLabel, weekStrip, type DiaryEntry, type DiaryFilter } from "../features/diario/model";
-import { DayList, FilterChips, ViewToggle, WeekStrip, type DayView } from "../features/diario/ui";
+import { AutoHeight, DayList, FilterChips, ViewToggle, WeekStrip, type DayView } from "../features/diario/ui";
 
 /** `now`, refreshed every 30 s: "agora" on the timeline and "há N min" on a running fall. */
 function useNow(): Date {
@@ -170,12 +170,13 @@ export default function Painel() {
         {!diary.ready ? (
           <p className="text-sm text-ink-muted">Carregando o dia…</p>
         ) : (
+          <AutoHeight>
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={`${p.selected}-${p.view}-${p.filter}`}
               initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
+              exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.12 } }}
               transition={{ duration: reduce ? 0 : 0.25, ease: easeOutSoft }}
             >
               {p.view === "linha" ? (
@@ -192,6 +193,7 @@ export default function Painel() {
               )}
             </motion.div>
           </AnimatePresence>
+          </AutoHeight>
         )}
       </StaggerItem>
     </Stagger>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useMotionValue, useTransform } from "motion/react";
+import { card, h2 } from "./ui";
 
 /** Waveform from the design: [height px, voiced]. */
 const bars: ReadonlyArray<readonly [number, boolean]> = [
@@ -91,7 +92,7 @@ export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }
   const started = playing || elapsed > 0;
 
   return (
-    <div className="flex items-center gap-4 rounded-md bg-bg px-4 py-3">
+    <div className="flex items-center gap-4 rounded-md bg-paper px-4 py-3">
       {src && (
         <audio
           ref={audio}
@@ -137,7 +138,7 @@ export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }
           </motion.div>
         </div>
       </div>
-      <span className="shrink-0 text-sm leading-[18px] font-semibold text-ink-muted tabular-nums">
+      <span className="shrink-0 text-[13px] leading-[18px] font-semibold text-ink-muted tabular-nums">
         {failed ? "Sem áudio" : started ? clock(elapsed) : clock(seconds)}
       </span>
     </div>
@@ -168,64 +169,48 @@ export function Triage({
   pending?: boolean;
 }) {
   return (
-    <section className={`flex flex-col gap-4 rounded-lg bg-paper ${desktop ? "p-7" : "p-5"}`}>
-      <div className="flex items-baseline justify-between gap-4">
-        <h2
-          className={
-            desktop
-              ? "font-display text-2xl leading-[40px] font-bold text-ink"
-              : "font-display text-[20px] leading-[26px] font-semibold text-ink"
-          }
-        >
-          Triagem
-        </h2>
-        <span className="text-sm leading-[18px] text-ink-muted">Triagem, não diagnóstico</span>
+    <section className={card}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className={h2}>Triagem</h2>
+        <span className="text-[13px] leading-[18px] text-ink-muted">Triagem, não diagnóstico</span>
       </div>
-      <p className="text-base/normal text-ink">
+      <p className="text-[15px] leading-6 text-ink">
         A pulseira perguntou "Você está bem?"{clip === null ? "." : ` e gravou ${seconds} segundos.`}
       </p>
       {clip === null ? (
-        <p role="status" className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">{pending ? RECORDING : NO_AUDIO}</p>
+        <p role="status" className="rounded-md bg-paper px-4 py-3 text-[14px] leading-5 text-ink-muted">{pending ? RECORDING : NO_AUDIO}</p>
       ) : (
         <TriagePlayer seconds={seconds} src={clip?.src} />
       )}
       {transcript && (
-        <div className="flex flex-col gap-[6px]">
-          <span className={`text-sm leading-[18px] text-ink-muted ${desktop ? "font-bold" : "font-medium"}`}>
+        <div className="flex flex-col gap-1">
+          <span className="text-[13px] leading-[18px] font-medium text-ink-muted">
             Transcrição
           </span>
-          <p className="text-lg/normal text-ink">{transcript}</p>
+          <p className="text-[15px] leading-6 text-ink">“{transcript}”</p>
         </div>
       )}
-      <div className={`flex items-start rounded-md bg-bg p-4 ${desktop ? "gap-3" : "flex-col gap-[10px]"}`}>
+      <div className={`flex items-start rounded-md bg-paper px-4 py-3 ${desktop ? "gap-3" : "flex-col gap-1"}`}>
         <span
-          className={`flex h-7 shrink-0 items-center text-sm leading-[22px] font-semibold ${verdict.urgent ? "text-urgent" : "text-ink"}`}
+          className={`flex min-h-6 shrink-0 items-center text-[14px] leading-5 font-semibold ${verdict.urgent ? "text-urgent" : "text-ink"}`}
         >
           {verdict.label}
         </span>
-        {reading && <p className="text-base/normal text-ink">{reading}</p>}
+        {reading && <p className="text-[15px] leading-6 text-ink">{reading}</p>}
       </div>
     </section>
   );
 }
 
 /** The fall's audio on its own, for an incident that has a clip but no triage. */
-export function ClipCard({ desktop, seconds, clip, pending = false }: { desktop: boolean; seconds: number; clip: { src: string } | null; pending?: boolean }) {
+export function ClipCard({ seconds, clip, pending = false }: { seconds: number; clip: { src: string } | null; pending?: boolean }) {
   return (
-    <section className={`flex flex-col gap-4 rounded-lg bg-paper ${desktop ? "p-7" : "p-5"}`}>
-      <h2
-        className={
-          desktop
-            ? "font-display text-2xl leading-[40px] font-bold text-ink"
-            : "font-display text-[20px] leading-[26px] font-semibold text-ink"
-        }
-      >
-        Gravação
-      </h2>
+    <section className={card}>
+      <h2 className={h2}>Gravação</h2>
       {clip ? (
         <TriagePlayer seconds={seconds} src={clip.src} />
       ) : (
-        <p role="status" className="rounded-md bg-bg px-4 py-3 text-sm leading-[22px] text-ink-muted">{pending ? RECORDING : NO_AUDIO}</p>
+        <p role="status" className="rounded-md bg-paper px-4 py-3 text-[14px] leading-5 text-ink-muted">{pending ? RECORDING : NO_AUDIO}</p>
       )}
     </section>
   );

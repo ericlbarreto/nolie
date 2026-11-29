@@ -148,14 +148,15 @@ suite("falas ainda nao conferidas nao entram no resumo", () => {
 });
 
 suite("remedio: o apelido casa pelas palavras-chave (caso real: 'remedio DE pressao' x apelido 'o DA pressao')", () => {
-  it('"o remédio de pressão tá acabando" NAO fica retido e NAO vira Losartana: fica como ele falou', async () => {
+  it('"o remédio de pressão tá acabando" NAO fica retido e vira a Losartana do cadastro, com as palavras dele', async () => {
     const { post } = await setup();
     const b = (await post("o remédio de pressão tá acabando")).json();
     expect(b.needs_confirmation).toBe(false);
-    expect(b.events[0].details.medication_name).toBeUndefined();
+    expect(b.events[0].details.medication_name).toBe("Losartana");
+    expect(b.events[0].details.medication_source).toBe("purpose");
     expect(b.events[0].details.medication_spoken).toBe("remédio da pressão");
-    // sem nome do remedio nao ha o que buscar preco: tarefa e aviso a familia
-    expect(b.actions.map((a: any) => a.kind)).toEqual(["todo", "whatsapp"]);
+    // com o remedio do cadastro ha o que buscar preco
+    expect(b.actions.map((a: any) => a.kind)).toEqual(["price_quote", "todo", "whatsapp"]);
     expect(b.ack.title).toBe("Anotei: remédio da pressão acabou");
   });
   it("outras formas de dizer", async () => {

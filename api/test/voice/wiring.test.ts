@@ -1,47 +1,24 @@
 import mongoose from "mongoose";
-import { MongoMemoryServer } from "mongodb-memory-server";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import WebSocket from "ws";
 import { buildApp } from "../../src/app.js";
-import { loadConfig } from "../../src/config.js";
-import { DEMO_ADDRESS, DEMO_CAREGIVERS, DEMO_PERSON_ID, seedDemoData } from "../../src/db/seed.js";
+import { DEMO_ADDRESS, DEMO_CAREGIVERS, DEMO_PERSON_ID } from "../../src/db/seed.js";
 import { InMemoryRepository } from "../../src/db/memory.js";
 import { Store } from "../../src/voice/store.js";
 import { seedVoiceDemo } from "../../src/voice/seed.js";
 import { runDueActions } from "../../src/voice/engine.js";
 import type { GoogleCalendar } from "../../src/voice/google.js";
-import { demoPharmacies, demoPrices, type Notifier } from "../../src/voice/providers.js";
-import { RUN, suite } from "./harness.js";
+import { suite } from "./harness.js";
+import { boot, mongoUri, useApiMongo } from "./boot.js";
 
 /**
  * The module inside the real API: people and caregivers come from the incident Repository, the web app reads
  * the messages, tasks and insights, and `/ws/dashboard` pushes `voice_updated`.
  */
-let mongod: MongoMemoryServer | undefined;
-beforeAll(async () => { if (RUN) mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 90_000 } }); }, 180_000);
-afterAll(async () => { await mongoose.disconnect(); await mongod?.stop(); });
+useApiMongo();
 
 const PERSON = DEMO_PERSON_ID;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function boot(extra: { demoToken?: string; env?: Record<string, string>; google?: GoogleCalendar } = {}) {
-  await mongoose.disconnect();
-  await mongoose.connect(mongod!.getUri(`t_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true });
-  const repository = new InMemoryRepository();
-  await seedDemoData(repository);
-  let clock = new Date("2026-11-15T17:00:00Z"); // Sunday 14:00 in São Paulo
-  const sent: Array<{ to: string; text: string }> = [];
-  const notifier: Notifier = { async send(to, text) { sent.push({ to: to.name, text }); return { ok: true, id: "t" }; } };
-  const config = loadConfig({ OSM: "0", COMMIT_WINDOW_S: "10", ...(extra.env ?? {}) } as NodeJS.ProcessEnv);
-  const app = await buildApp({
-    repository, clock: () => clock, demoToken: extra.demoToken, webOrigin: "http://localhost:5173",
-    voice: { config: config.voice, db: mongoose.connection.db!, demoPersonId: PERSON, overrides: { notifier, prices: demoPrices(() => clock), pharmacies: demoPharmacies, extractFn: null, planner: undefined, ...(extra.google ? { google: extra.google } : {}) } },
-  });
-  const voice = app.voice!;
-  const say = async (text: string) => (await app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", headers: extra.demoToken ? { authorization: `Bearer ${extra.demoToken}` } : {}, payload: { elder_id: PERSON, text } })).json();
-  const get = async (url: string) => (await app.inject({ method: "GET", url })).json();
-  return { app, voice, sent, say, get, adv: (s: number) => { clock = new Date(clock.getTime() + s * 1000); }, repository };
-}
 
 suite("o modulo dentro da API do Nolie", () => {
   it("sobe junto: a pessoa e os cuidadores vem do Repository; so quem aceitou WhatsApp recebe mensagem", async () => {
@@ -146,6 +123,23 @@ suite("o modulo dentro da API do Nolie", () => {
     // another person's caregiver is not editable through this person
     expect((await app.inject({ method: "PUT", url: `/api/persons/${PERSON}/caregivers/cg_inventado/profile`, payload: { name: "X" } })).statusCode).toBe(404);
     expect((await app.inject({ method: "GET", url: `/api/persons/${PERSON}/caregivers/cg_inventado/profile` })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("perfil do cuidador: telefone de outra pessoa da familia (mesmo sem o 9) e 409 phone_in_use e nada muda", async () => {
+    const { app, repository } = await boot();
+    const ana = (await repository.getCaregiver(DEMO_CAREGIVERS.ana))!;
+    await repository.upsertCaregiver({ ...ana, phone: "+5581999990003" });
+    const url = `/api/persons/${PERSON}/caregivers/${DEMO_CAREGIVERS.maria}/profile`;
+    for (const phone of ["+55 81 99999-0003", "+558199990003"]) {
+      const r = await app.inject({ method: "PUT", url, payload: { name: "Maria Souza", phone } });
+      expect(r.statusCode).toBe(409);
+      expect(r.json()).toEqual({ error: "phone_in_use" });
+    }
+    expect(await repository.getCaregiver(DEMO_CAREGIVERS.maria)).toMatchObject({ name: "Maria", phone: "+55 00 00000-0001" });
+    // her own phone, in the other spelling, is fine
+    await app.inject({ method: "PUT", url, payload: { phone: "+5581999990001" } });
+    expect((await app.inject({ method: "PUT", url, payload: { phone: "+558199990001" } })).statusCode).toBe(200);
     await app.close();
   });
 
@@ -360,7 +354,7 @@ suite("o modulo dentro da API do Nolie", () => {
 });
 
 suite("seed da voz: endereço de demonstração", () => {
-  const freshStore = async () => Store.fromDb((await (async () => { await mongoose.disconnect(); await mongoose.connect(mongod!.getUri(`s_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true }); return mongoose.connection.db!; })()));
+  const freshStore = async () => Store.fromDb((await (async () => { await mongoose.disconnect(); await mongoose.connect(mongoUri(`s_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true }); return mongoose.connection.db!; })()));
 
   it("usa o mesmo endereço do seed principal", async () => {
     const store = await freshStore();
@@ -377,6 +371,18 @@ suite("seed da voz: endereço de demonstração", () => {
     await store.updateElder(PERSON, { address: "Rua Real, 1", city: "Recife" });
     await seedVoiceDemo(store, PERSON);
     expect(await store.getElder(PERSON)).toMatchObject({ address: "Rua Real, 1", city: "Recife" });
+  });
+});
+
+suite("seed da voz: remédios", () => {
+  it("deleted medicines are not seeded back on restart", async () => {
+    const store = await Store.fromDb((await (async () => { await mongoose.disconnect(); await mongoose.connect(mongoUri(`m_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true }); return mongoose.connection.db!; })()));
+    await store.updateElder(PERSON, { name: "Seu José" });
+    await seedVoiceDemo(store, PERSON);
+    expect(await store.medsOf(PERSON)).toHaveLength(2);
+    for (const m of await store.medsOf(PERSON)) await store.deleteMed(PERSON, m.id);
+    await seedVoiceDemo(store, PERSON);
+    expect(await store.medsOf(PERSON)).toEqual([]);
   });
 });
 
@@ -461,5 +467,56 @@ suite("Tentar de novo num passo que falhou", () => {
   it("recado de outra pessoa ou passo que nao falhou: recusa", async () => {
     const { app } = await boot();
     expect((await app.inject({ method: "POST", url: `/api/persons/${PERSON}/messages/evt_nao_existe/steps/x/retry` })).statusCode).toBe(404);
+  });
+});
+
+suite("Buscar farmacias de uma tarefa depois do endereco", () => {
+  it("refaz a busca com o endereco atual; 409 sem endereco; 404 para tarefa desconhecida", async () => {
+    const { app, say, get, adv, voice } = await boot();
+    await say("A Losartana tá acabando.");
+    adv(11); await runDueActions(voice.deps);
+    const id = (await get(`/api/persons/${PERSON}/tasks`)).items[0].id;
+    const url = `/api/persons/${PERSON}/tasks/${id}/pharmacies`;
+    const calls: Array<{ address: string; city: string }> = [];
+    voice.deps.pharmacies = { async nearby(q) { calls.push(q); return { source: "osm", home: { lat: 1, lon: 2 }, pharmacies: [{ name: "Farmácia Nova", address: "Rua B, 2", distance_m: 120, lat: 1.001, lon: 2.001 }] }; } };
+    expect((await app.inject({ method: "POST", url: `/api/persons/${PERSON}/tasks/tarefa_x/pharmacies` })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/api/persons/nao_existe/tasks/${id}/pharmacies` })).statusCode).toBe(404);
+    await voice.deps.store.updateElder(PERSON, { address: "", city: "" });
+    const none = await app.inject({ method: "POST", url });
+    expect(none.statusCode).toBe(409);
+    expect(none.json()).toEqual({ error: "no_address" });
+    expect(calls).toHaveLength(0);
+    await app.inject({ method: "PUT", url: `/api/persons/${PERSON}/home`, payload: { address: "Rua Exemplo, 100", city: "Recife" } });
+    const ok = await app.inject({ method: "POST", url });
+    expect(ok.statusCode).toBe(200);
+    expect(calls).toEqual([{ address: "Rua Exemplo, 100", city: "Recife" }]);
+    const t = (await get(`/api/persons/${PERSON}/tasks`)).items[0];
+    expect(t.pharmacies).toMatchObject([{ name: "Farmácia Nova", distance: "120 m", lat: 1.001 }]);
+    expect(t.home).toEqual({ lat: 1, lon: 2 });
+    expect(ok.json().count).toBe(1);
+    await app.close();
+  });
+  it("502 when the provider fails; 404 for a non-medicine task and for another person's task; a second concurrent search is refused", async () => {
+    const { app, say, get, adv, voice } = await boot();
+    await say("A Losartana tá acabando.");
+    adv(11); await runDueActions(voice.deps);
+    const id = (await get(`/api/persons/${PERSON}/tasks`)).items[0].id;
+    const post = (person: string, task: string) => app.inject({ method: "POST", url: `/api/persons/${person}/tasks/${task}/pharmacies` });
+    voice.deps.pharmacies = { async nearby() { throw new Error("osm down"); } };
+    expect((await post(PERSON, id)).statusCode).toBe(502);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    voice.deps.pharmacies = { async nearby() { await gate; return { source: "osm", pharmacies: [] }; } };
+    const first = post(PERSON, id);
+    await new Promise((r) => setTimeout(r, 200));
+    expect((await post(PERSON, id)).statusCode).toBe(409);
+    release();
+    const done = await first;
+    expect(done.statusCode).toBe(200);
+    expect(done.json().count).toBe(0);
+    expect((await post("outra", id)).statusCode).toBe(404);
+    await voice.deps.store.insertTodo({ id: "todo_consulta", elder_id: PERSON, kind: "schedule_appointment", text: "Marcar consulta", done: false, created_at: new Date().toISOString(), source_event_id: "x" } as never);
+    expect((await post(PERSON, "todo_consulta")).statusCode).toBe(404);
+    await app.close();
   });
 });

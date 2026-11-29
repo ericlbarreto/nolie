@@ -4,14 +4,18 @@ import { mapsUrl, type Task } from "./data";
 import { RecadoRow, TaskRow, recadoPath, taskPath } from "./home-cards";
 import { rankTasks, recadoWeight } from "./priority";
 import { PriceOffers, AskMenu, OwnerLabel } from "./tasks";
-import { Proof, ViewToggle, WeekView, recadoStatus, toneClass, type RecadosView } from "./recados";
+import { Proof, ViewToggle, WeekView, recadoOwnerState, toneClass, type RecadosView } from "./recados";
 import { personById, taskStatus, useAgente } from "./state";
-import { AgentSteps } from "./agent-steps";
+import { AgentSteps, useMessageDetail } from "./agent-steps";
+import { RelatedCard, relatedDay } from "./related-card";
 import { CheckCard } from "./check-card";
 import { DarkButton, DrawnCheck, Initial } from "./ui";
 import { CategoryChip } from "./category";
 import { SeeMore } from "./see-more";
 import { canMap, PharmacyMap } from "./pharmacy-map";
+import { pharmacyPanel } from "./pharmacy-panel";
+import { PharmacyHint, useHomeAddress } from "./pharmacy-search";
+import { liveEnabled, toRecado } from "./live";
 import { Sparkle } from "../../components/brand";
 
 /**
@@ -38,7 +42,7 @@ function BackLink({ back }: { back: { to: string; label: string } }) {
   );
 }
 
-function Shell({ back, title, subtitle, children }: { back: { to: string; label: string }; title: string; subtitle?: ReactNode; children: ReactNode }) {
+function Shell({ back, title, subtitle, children }: { back: { to: string; label: string }; title: string; subtitle?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-6 px-5 pt-7 pb-14 md:px-16 md:pt-9">
       <div className="flex flex-col gap-3">
@@ -62,7 +66,7 @@ function NotFound({ what, back }: { what: string; back: { to: string; label: str
 /** The links that prove what the agent did (Google event, .ics). The prices are shown in their own block. */
 const hasLinks = (r: { proof?: { googleLink?: string; agendaIcs?: string } }) => !!(r.proof?.googleLink || r.proof?.agendaIcs);
 
-const card = "flex flex-col gap-3 rounded-lg border border-rule bg-white p-5 md:p-7";
+const card = "flex min-w-0 flex-col gap-3 rounded-lg border border-rule bg-white p-5 md:p-7";
 const h2 = "text-[18px] leading-6 font-semibold tracking-[-0.01em] text-ink";
 
 /* -------------------------------------------------------------- lists */
@@ -192,7 +196,9 @@ export function TaskDetailPage() {
   const { state } = useAgente();
   const back = { to: "/painel", label: "Painel" };
   const task = state.tasks.find((t) => t.id === taskId);
+  const home = useHomeAddress();
   if (!task) return <NotFound what="essa tarefa" back={back} />;
+  const panel = pharmacyPanel({ isMedicine: task.category === "Remédio", live: liveEnabled, pharmacyCount: task.pharmacies?.length ?? 0, hasAddress: home.has });
   const recado = state.recados.find((r) => r.taskId === task.id);
 
   const steps: { when: string; text: string; tone: "ink" | "primary" | "resolved" }[] = [{ when: task.requestedAt, text: "O Seu José pediu e o agente criou a tarefa.", tone: "ink" }];
@@ -205,9 +211,14 @@ export function TaskDetailPage() {
     <Shell back={back} title={task.title} subtitle={<span className="flex flex-wrap items-center gap-2"><CategoryChip category={task.category} /> pedido às {task.requestedAt}</span>}>
       <div className="flex max-w-[1100px] flex-col gap-6">
         <OwnerBand task={task} />
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-6">
             {task.quote && <QuoteBlock quote={task.quote} when={task.requestedAt} detail={task.detail} />}
+            {task.category === "Remédio" && (
+              <Link to="/config?tab=remedios" className="w-fit rounded-sm text-[14px] leading-5 font-medium text-primary-strong underline-offset-4 hover:underline">Remédios cadastrados →</Link>
+            )}
+
+            {(panel === "no-address" || panel === "search") && <PharmacyHint panel={panel} taskId={task.id} />}
 
             {task.pharmacies?.length ? (
               <>
@@ -219,12 +230,13 @@ export function TaskDetailPage() {
                       <li key={`${ph.name}-${i}`} className={`flex items-center justify-between gap-4 rounded-xl px-4 py-[14px] ${i === 0 ? "border-[1.5px] border-ink bg-white" : "border border-rule bg-white"}`}>
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <p className="flex flex-wrap items-center gap-2 text-[15px] leading-5 font-semibold text-ink">
+                            <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary-strong text-[12px] leading-none font-semibold text-white">{i + 1}</span>
                             {ph.name}
                             {i === 0 && <span className="rounded-full bg-paper px-2.5 py-0.5 text-[12px] leading-4 font-medium text-ink">Mais perto</span>}
                           </p>
                           <p className="text-[13px] leading-[18px] text-ink-muted">{[ph.distance, ph.address, ph.hours].filter(Boolean).join(" · ")}</p>
                         </div>
-                        <a href={ph.routeUrl ?? mapsUrl(`${ph.name}, ${ph.address}`)} target="_blank" rel="noreferrer" className="shrink-0 rounded-sm text-[14px] leading-5 font-semibold whitespace-nowrap text-primary-strong underline-offset-4 hover:underline">Ver rota →</a>
+                        <a href={ph.routeUrl ?? mapsUrl(`${ph.name}, ${ph.address}`)} target="_blank" rel="noreferrer" className="shrink-0 rounded-sm text-[14px] leading-5 font-semibold text-primary-strong md:whitespace-nowrap underline-offset-4 hover:underline">Ver rota →</a>
                       </li>
                     ))}
                   </ul>
@@ -250,7 +262,7 @@ export function TaskDetailPage() {
                         <p className="text-xs leading-[18px] text-ink-muted">{task.place.detail}</p>
                       </div>
                     </div>
-                    <a href={mapsUrl(task.place.mapsQuery)} target="_blank" rel="noreferrer" className="shrink-0 rounded-sm text-[14px] leading-5 font-medium whitespace-nowrap text-primary-strong underline-offset-4 hover:underline">Ver rota →</a>
+                    <a href={mapsUrl(task.place.mapsQuery)} target="_blank" rel="noreferrer" className="shrink-0 rounded-sm text-[14px] leading-5 font-medium text-primary-strong md:whitespace-nowrap underline-offset-4 hover:underline">Ver rota →</a>
                   </div>
                 )}
                 {task.prices && <PriceOffers prices={task.prices} />}
@@ -292,14 +304,18 @@ export function TaskDetailPage() {
   );
 }
 
-/** One recado in full: the phrase, the state, what the agent did with it, the proof, and its task. */
+/** One recado in full: the phrase, who acts on it (when it has a task), the agent's steps, the prices and its task. */
 export function RecadoDetailPage() {
   const { recadoId } = useParams();
   const { state } = useAgente();
   const back = { to: "/agente/recados", label: "Recados" };
-  const recado = state.recados.find((r) => r.id === recadoId);
-  if (!recado) return <NotFound what="esse recado" back={back} />;
-  const s = recadoStatus(recado, state.tasks);
+  const detail = useMessageDetail(recadoId);
+  // Only today's recados are in the state; an earlier one (opened from "Já apareceu antes") comes from its detail.
+  const base = detail.data ? toRecado(detail.data) : undefined;
+  const fetched = base && detail.data ? { ...base, time: `${relatedDay(detail.data.at)} · ${base.time}` } : undefined;
+  const recado = state.recados.find((r) => r.id === recadoId) ?? fetched;
+  if (!recado) return detail.isLoading ? <Shell back={back} title="Carregando o recado…" /> : <NotFound what="esse recado" back={back} />;
+  const s = recadoOwnerState(recado, state.tasks);
   const weight = recadoWeight(recado);
   const task = recado.taskId ? state.tasks.find((t) => t.id === recado.taskId) : undefined;
   // A message that waits for a person puts the confirmation first: it is the one thing to do on this page.
@@ -307,21 +323,17 @@ export function RecadoDetailPage() {
 
   return (
     <Shell back={back} title={recado.quote} subtitle={<span className="flex flex-wrap items-center gap-2"><CategoryChip category={recado.category} /> {recado.time}</span>}>
-      <div className="grid max-w-[900px] gap-6">
+      <div className="grid max-w-[900px] grid-cols-[minmax(0,1fr)] gap-6">
         <CheckCard eventId={recado.id} quote={recado.quote} />
 
-        <section className={card} aria-labelledby="r-estado">
-          <h2 id="r-estado" className={h2}>Como está</h2>
-          <p className={`text-[16px] leading-6 font-medium ${weight >= 2 ? "text-pending" : toneClass[s.tone]}`}>{s.text || "Registrado"}</p>
-        </section>
-
-        {!waiting && (
-          <section className={card} aria-labelledby="r-agente">
-            <h2 id="r-agente" className={h2}>O que o agente fez</h2>
-            <p className="text-[15px] leading-6 text-ink">{recado.action}</p>
-            {hasLinks(recado) && <Proof proof={{ ...recado.proof, prices: undefined }} />}
+        {s && (
+          <section className={card} aria-labelledby="r-estado">
+            <h2 id="r-estado" className={h2}>Como está</h2>
+            <p className={`text-[16px] leading-6 font-medium ${weight >= 2 ? "text-pending" : toneClass[s.tone]}`}>{s.text}</p>
           </section>
         )}
+
+        {recado.category === "Saúde" && <RelatedCard detail={detail.data} />}
 
         <AgentSteps eventId={recado.id} compact={waiting} />
 

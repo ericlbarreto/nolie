@@ -67,7 +67,7 @@ suite("conferir um recado retido pelo painel", () => {
     const c = (await detail(id)).confirmation;
     expect(c.kind).toBe("medication");
     expect(c.medication_options.length).toBeGreaterThan(0);
-    expect(c.medication_options[0]).toEqual({ id: expect.any(String), name: expect.any(String), dose: expect.anything() });
+    expect(c.medication_options[0]).toEqual({ id: expect.any(String), name: expect.any(String), dose: expect.anything(), purpose: expect.anything() });
     const refused = await post(`${base}/${id}/confirm`, { caregiver_id: "cg_maria" });
     expect(refused.statusCode).toBe(400);
     expect(refused.json()).toMatchObject({ error: "medication_required" });

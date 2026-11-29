@@ -248,6 +248,19 @@ describe("when something goes wrong", () => {
     expect(calls.map((c) => c.caregiver)).toEqual(["Pedro"]);
   });
 
+  it("skips the step of someone removed from the family, and moves on at once", async () => {
+    await confirmFall();
+    await repo.deleteMembership(DEMO_PERSON_ID, DEMO_CAREGIVERS.maria);
+    await conductor.tick();
+    const incident = await current();
+    expect(stepStatuses(incident)).toEqual(["skipped", "pending"]);
+    expect(incident.escalation!.steps[0]!.detail).toBe("Cuidador não cadastrado");
+    expect(incident.escalation!.next_due_at).toEqual(t0);
+    await conductor.tick();
+    expect(stepStatuses(await current())).toEqual(["skipped", "sent"]);
+    expect(calls.map((c) => c.caregiver)).toEqual(["Pedro"]);
+  });
+
   it("an automated call needs the caregiver's consent to AI calls", async () => {
     const pedro = (await repo.listMemberships(DEMO_PERSON_ID)).find((m) => m.caregiver_id === DEMO_CAREGIVERS.pedro)!;
     await repo.upsertMembership({ ...pedro, accepts_ai_calls: false });

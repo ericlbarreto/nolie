@@ -25,6 +25,7 @@ import { registerConversationRoutes } from "./conversation-routes.js";
 import { repositoryDirectory } from "./directory.js";
 import type { Deps } from "./engine.js";
 import { registerLab } from "./lab.js";
+import { registerFamilyRoutes } from "./family-routes.js";
 import { registerPersonRoutes } from "./person-routes.js";
 import { registerVoiceRoutes, type VoiceRoutesOptions } from "./routes.js";
 import { seedVoiceDemo } from "./seed.js";
@@ -99,6 +100,7 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
     returnOrigins: o.webOrigin ? [o.webOrigin] : [], ...providers,
   });
   registerPersonRoutes(app, { deps, directory, demoToken: o.demoToken });
+  registerFamilyRoutes(app, { deps, repository: o.repository, demoToken: o.demoToken });
   const model: Complete | undefined = o.overrides?.complete ?? (answerer ? undefined : o.config.anthropicKey ? claudeComplete({ apiKey: o.config.anthropicKey, model: o.config.agentModel }) : undefined);
   const agentStore = await createAgentStore(o.db);
   const port: WritePort = {

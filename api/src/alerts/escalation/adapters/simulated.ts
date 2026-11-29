@@ -1,9 +1,8 @@
 import type { Channel, EscalationStep } from "../../../db/types.js";
 import type { AdapterRegistry, ChannelAdapter, IncidentContext, SendResult } from "../types.js";
 
-const WHAT: Record<Channel, (name: string) => string> = {
+const WHAT: Partial<Record<Channel, (name: string) => string>> = {
   whatsapp_message: (name) => `WhatsApp para ${name}`,
-  whatsapp_call: (name) => `Ligação pelo WhatsApp para ${name}`,
   phone_call: (name) => `Ligando para ${name}`,
 };
 
@@ -25,7 +24,7 @@ export function createSimulatedAdapter(
       return {
         status: "sent",
         provider_ref: `sim-${channel}-${context.incident.id}-${step.order}`,
-        detail: `${WHAT[channel](context.caregiver.name)} (simulado)`,
+        detail: `${WHAT[channel]?.(context.caregiver.name) ?? `Contato com ${context.caregiver.name}`} (simulado)`,
       };
     },
   };
@@ -34,7 +33,19 @@ export function createSimulatedAdapter(
 export function createSimulatedAdapters(options: Parameters<typeof createSimulatedAdapter>[1] = {}): AdapterRegistry {
   return {
     whatsapp_message: createSimulatedAdapter("whatsapp_message", options),
-    whatsapp_call: createSimulatedAdapter("whatsapp_call", options),
     phone_call: createSimulatedAdapter("phone_call", options),
+  };
+}
+
+/**
+ * The phone call step when real calls are switched off (TWILIO_CALLS=off): it reports the call as made, worded like
+ * the real one ("Ligando para Pedro"), so the escalation and every screen behave as usual without using Twilio.
+ */
+export function createSilentCallAdapter(): ChannelAdapter {
+  return {
+    channel: "phone_call",
+    async send(step, context): Promise<SendResult> {
+      return { status: "sent", provider_ref: `silent-call-${context.incident.id}-${step.order}`, detail: `Ligando para ${context.caregiver.name}` };
+    },
   };
 }

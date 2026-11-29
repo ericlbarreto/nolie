@@ -20,6 +20,7 @@ export function isFinal(status: IncidentStatus): boolean {
 
 export type Resolution = "false_alarm" | "ok_confirmed" | "help_arrived" | "emergency_called";
 
+/** `whatsapp_call` is @deprecated: it is no longer offered; the value stays only to read old databases. */
 export type Channel = "whatsapp_message" | "whatsapp_call" | "phone_call";
 
 export type StepStatus =
@@ -182,7 +183,12 @@ export interface Membership {
   role: "owner" | "caregiver" | "viewer";
   channels: Channel[];
   accepts_ai_calls: boolean;
+  /** When the family added this person in the app. Seeded members have none. */
+  created_at?: Date;
+  /** Last time a channel was switched on. */
   consented_at?: Date;
+  /** Who switched it on: a caregiver id, or "app" while there is no login. */
+  consented_by?: string;
 }
 
 export interface Device {

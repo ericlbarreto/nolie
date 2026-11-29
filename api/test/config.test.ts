@@ -31,3 +31,18 @@ describe("SEED_ADDRESS", () => {
     expect(() => loadConfig({ SEED_ADDRESS: "x" })).toThrow();
   });
 });
+
+describe("WEB_PUBLIC_URL", () => {
+  it("is optional and empty counts as unset", () => {
+    expect(loadConfig({}).WEB_PUBLIC_URL).toBeUndefined();
+    expect(loadConfig({ WEB_PUBLIC_URL: "" }).WEB_PUBLIC_URL).toBeUndefined();
+  });
+  it("takes an https address and drops a trailing slash", () => {
+    expect(loadConfig({ WEB_PUBLIC_URL: "https://nolie.example/" }).WEB_PUBLIC_URL).toBe("https://nolie.example");
+    expect(loadConfig({ WEB_PUBLIC_URL: "https://nolie.example" }).WEB_PUBLIC_URL).toBe("https://nolie.example");
+  });
+  it("refuses http and non-URLs", () => {
+    expect(() => loadConfig({ WEB_PUBLIC_URL: "http://nolie.example" })).toThrow();
+    expect(() => loadConfig({ WEB_PUBLIC_URL: "nolie" })).toThrow();
+  });
+});

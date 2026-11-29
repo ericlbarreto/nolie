@@ -49,6 +49,8 @@ The UI replaces the simple cancel window with a **triage** (`20-ui-to-api-map.md
 3. Escalation: **WhatsApp** to the first caregiver (with where the person is) → no reply in **2 minutes** → **AI phone call** to the next → **guidance to call the SAMU 192**.
 4. A caregiver closes the incident as *Falso alarme* or *Resolvido*.
 
+On WhatsApp (D28) the fall message carries three reply buttons, *Estou indo*, *Alarme falso* and *Já foi resolvido*, and a link to the alert page. A tap does what the Painel buttons do and the other caregivers who got the alert by WhatsApp are told who answered. Buttons go only to a caregiver who wrote to the Nolie number in the last 23 h 30 (Meta's 24 h window); otherwise the approved template goes and the caregiver answers in the Painel. If Meta refuses the buttons later for the window (131047), the step is resent as the template and the timeline says so. The timeline marks answers that came from WhatsApp (`data.via = "whatsapp"`).
+
 The incident data model and the lifecycle are in `21-accounts-caregivers-incidents.md`; the work plan is in `22-fall-and-incident-plan.md`. Until the team decides (Q16), the firmware keeps the 20 s cancel window.
 
 ## Open

@@ -51,7 +51,7 @@ Five screens in one responsive web app. Fewer screens, better made. The final de
 | 4 | Family agent: tasks, messages, insights and conversation | `/agente` | Computer only for now |
 | 5 | Alert detail | `/alerta/:id` | Computer and phone |
 
-Left out: "Preparar a demo"; a separate conversation screen (the conversation with the agent is a modal inside the Agente screen); and settings (Seu José's contacts and address come ready in the demo data). The dashboard shows only an agent summary card and an insights card, with a shortcut to the Agente screen.
+Left out: "Preparar a demo"; a separate conversation screen (the conversation with the agent is a modal inside the Agente screen). Settings (family, medicines, doctors, address) came later: see "6. Settings". The dashboard shows only an agent summary card and an insights card, with a shortcut to the Agente screen.
 
 **[Open]** The phone layout of the dashboard has a bottom tab "Agente", but the Agente screen has no phone design yet. Until it does, that tab opens the desktop layout.
 
@@ -159,6 +159,10 @@ Goal: show what happened and what the system already did.
 - Step-by-step escalation: WhatsApp sent, no answer in 2 min, call, confirmed
 - Actions: "Falso alarme", "Marcar como resolvido" (on a phone, "Resolvido") and, while the fall is open and nobody answered yet, "Estou indo" (`POST /api/incidents/:id/ack`)
 - States: in progress and resolved on a computer; in progress on a phone. False alarm and uncertain AI come later.
+
+### 6. Settings
+
+`/config/:userId` (click the caregiver's name). Tabs: **Perfil**, **Família** (people, "Receber WhatsApp" and "Receber ligação automática", the order of alerts), **Remédios** (name, dose, what it is for), **Médicos** (name, specialty, phone), **Endereço** and **Apps** (Google Agenda). `?tab=` opens one. "Editar família" on Quem cuida opens Família. The settings screens work at 375 px (the tabs are one row that scrolls); the API is in `27-active-listening-api.md`. Categories are only Remédio, Consulta and Saúde.
 
 ### Visual rules for every screen
 

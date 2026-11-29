@@ -29,10 +29,11 @@ export type Transition =
   /** Nothing to store. */
   | { kind: "none"; reason: string };
 
+/** `via` says where the caregiver acted when it was not the Painel (recorded in the timeline). */
 export type CaregiverAction =
-  | { type: "ack"; caregiver_id: string }
-  | { type: "resolve"; caregiver_id: string; resolution: Resolution; note?: string }
-  | { type: "false_alarm"; caregiver_id: string; note?: string };
+  | { type: "ack"; caregiver_id: string; via?: "whatsapp" }
+  | { type: "resolve"; caregiver_id: string; resolution: Resolution; note?: string; via?: "whatsapp" }
+  | { type: "false_alarm"; caregiver_id: string; note?: string; via?: "whatsapp" };
 
 export type ActionResult =
   | { ok: true; incident: Incident }
@@ -276,7 +277,7 @@ export function applyCaregiverAction(
     if (current.status !== "escalating") return { ok: false, error: "invalid_transition" };
     next.status = "acknowledged";
     next.updated_at = now;
-    next.timeline.push(entry(now, "acknowledged", "caregiver", TEXT.acknowledged, undefined, action.caregiver_id));
+    next.timeline.push(entry(now, "acknowledged", "caregiver", TEXT.acknowledged, action.via ? { via: action.via } : undefined, action.caregiver_id));
     next.timeline.push(...skipPendingSteps(next, now));
     return { ok: true, incident: next };
   }
@@ -292,7 +293,7 @@ export function applyCaregiverAction(
   next.resolved_by = action.caregiver_id;
   if (action.note !== undefined) next.note = action.note;
   const text = resolution === "false_alarm" ? TEXT.false_alarm : TEXT.resolved;
-  next.timeline.push(entry(now, "resolved", "caregiver", text, { resolution }, action.caregiver_id));
+  next.timeline.push(entry(now, "resolved", "caregiver", text, { resolution, ...(action.via ? { via: action.via } : {}) }, action.caregiver_id));
   next.timeline.push(...skipPendingSteps(next, now));
   return { ok: true, incident: next };
 }

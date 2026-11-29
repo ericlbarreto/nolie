@@ -260,7 +260,13 @@ function LivePulseira() {
   const [locationDismissed, setLocationDismissed] = useState(false);
   const [, setTick] = useState(0);
 
-  const voice = useVoice(mic);
+  // The microphone track ended (iOS can end it after a call or a long lock): open a new one on the same context.
+  const reopenMic = useCallback(() => {
+    const ctx = live.current.mic?.ctx;
+    if (!ctx) return;
+    openMic(ctx).then((m) => setMic(m)).catch((e) => setMicError(micErrorState(e)));
+  }, []);
+  const voice = useVoice(mic, reopenMic);
   const location = useLocationSharing();
   const feedback = useAlertFeedback(mic?.ctx);
 
@@ -560,7 +566,8 @@ function LivePulseira() {
       `nível:${v.peak.toFixed(3)} máx:${v.max.toFixed(3)} limiar:${v.thr.toFixed(3)}`,
       `voz:${live.current.voice.state}`,
       `grav:${v.recorder} ${v.mime}`,
-      `frases:${v.sent} desc:${v.discarded}`,
+      `pcm:${Math.round(v.samples / 16000)}s rec:${v.recoveries}`,
+      `frases:${v.sent} desc:${v.discarded}${v.retrying ? ` reenviar:${v.retrying}` : ""}${v.dropped ? ` perdidas:${v.dropped}` : ""}`,
       v.uploadError && `erro:${v.uploadError}`,
       locationDebug.lastError && `geo:${locationDebug.lastError}`,
     ].filter(Boolean).join(" · ");
@@ -569,8 +576,9 @@ function LivePulseira() {
   const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
   const urgent = state.kind === "verifying" || state.kind === "possivel_queda";
   const headerKey = urgent ? "queda" : state.kind === "ajuda_acionada" ? "ajuda" : "clock";
-  const listenKey = state.kind === "pronta" ? `pronta-${voice.state}` : state.kind;
   const micDenied = micError === "denied" || voice.state === "denied";
+  // Only what changes the body: understanding a phrase or an ack window is LiveNote's overlay, not a new screen.
+  const listenKey = state.kind === "pronta" ? `pronta-${micDenied ? "denied" : micError ? "deaf" : mic ? "on" : "waiting"}` : state.kind;
 
   const banners = (
     <>

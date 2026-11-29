@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
@@ -185,15 +185,23 @@ function DayCell({ day, selected, onSelect }: { day: StripDay; selected: boolean
 export type DayView = "lista" | "linha";
 
 export function ViewToggle({ value, onChange }: { value: DayView; onChange: (v: DayView) => void }) {
+  const reduce = useReducedMotion();
   const opt = (v: DayView, label: string) => (
     <button
       type="button"
       role="radio"
       aria-checked={value === v}
       onClick={() => onChange(v)}
-      className={`cursor-pointer rounded-lg px-3 py-1.5 text-[13px] leading-4 transition ${value === v ? "bg-white font-semibold text-ink shadow-[0_1px_2px_rgba(29,23,41,0.08)]" : "font-medium text-ink-muted hover:text-ink"}`}
+      className={`relative cursor-pointer rounded-lg px-3 py-1.5 text-[13px] leading-4 transition-colors duration-200 ${value === v ? "font-semibold text-ink" : "font-medium text-ink-muted hover:text-ink"}`}
     >
-      {label}
+      {value === v && (
+        <motion.span
+          layoutId="day-view-pill"
+          className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(29,23,41,0.08)]"
+          transition={{ duration: reduce ? 0 : 0.35, ease: easeOutSoft }}
+        />
+      )}
+      <span className="relative">{label}</span>
     </button>
   );
   return (
@@ -201,6 +209,30 @@ export function ViewToggle({ value, onChange }: { value: DayView; onChange: (v: 
       {opt("lista", "Lista")}
       {opt("linha", "Linha do tempo")}
     </div>
+  );
+}
+
+/** Animates its own height when the content inside grows or shrinks, so swapping a long list for a short view glides. */
+export function AutoHeight({ children }: { children: React.ReactNode }) {
+  const reduce = useReducedMotion();
+  const inner = useRef<HTMLDivElement>(null);
+  const [h, setH] = useState<number | "auto">("auto");
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([entry]) => setH(entry!.contentRect.height));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <motion.div
+      initial={false}
+      animate={{ height: h }}
+      transition={{ duration: reduce ? 0 : 0.4, ease: easeOutSoft }}
+      className="overflow-hidden"
+    >
+      <div ref={inner}>{children}</div>
+    </motion.div>
   );
 }
 
@@ -280,10 +312,11 @@ function RecadoFooter({ e, onClaim }: { e: RecadoEntry; onClaim?: (taskId: strin
 function RecadoCard({ e, onClaim }: { e: RecadoEntry; onClaim?: (taskId: string) => void }) {
   return (
     <article className={`flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-white ${e.urgent ? "border-[#E6A79F]" : "border-rule"}`}>
-      <Link to={e.taskId ? taskPath(e.taskId) : recadoPath(e.id)} className="flex flex-col gap-2.5 px-5 py-[18px] transition-colors hover:bg-[#FCFBFD]">
-        <span className="flex flex-wrap gap-2">
+      <Link to={e.taskId ? taskPath(e.taskId) : recadoPath(e.id)} className="group flex flex-col gap-2.5 px-5 py-[18px] transition-colors hover:bg-[#FCFBFD]">
+        <span className="flex flex-wrap items-center gap-2">
           <DiaryChip category={e.category} />
           {e.urgent && <span className="rounded-full bg-urgent-soft px-2.5 py-[3px] text-[13px] leading-4 font-medium text-urgent">Urgente</span>}
+          <span className="ml-auto text-[12px] leading-4 font-medium whitespace-nowrap text-ink-muted transition-colors group-hover:text-primary-strong">Ver detalhes →</span>
         </span>
         <span className="text-[20px] leading-7 font-medium text-ink">“{e.quote.replace(/^"|"$/g, "")}”</span>
         <span className="text-sm leading-5 text-ink-muted">✦ {e.action}</span>
@@ -355,21 +388,19 @@ function QuedaCard({ e, ago, onAck, onFalseAlarm, busy }: { e: QuedaEntry; ago: 
     );
   return (
     <article className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#F2B8B2] bg-white">
-      <div className="flex flex-col gap-2.5 px-5 py-[18px]">
-        <span className="flex flex-wrap gap-2">
+      <Link to={`/alerta/${e.id}`} className="group flex flex-col gap-2.5 px-5 py-[18px] transition-colors hover:bg-[#FCFBFD]">
+        <span className="flex flex-wrap items-center gap-2">
           <DiaryChip category="Queda" />
           {e.resolution && (
             <span className={`rounded-full px-2.5 py-[3px] text-[13px] leading-4 font-medium ${e.resolution === "false_alarm" ? "bg-paper text-ink-muted" : "bg-resolved-soft text-resolved"}`}>{RESOLUTION_TEXT[e.resolution]}</span>
           )}
+          <span className="ml-auto text-[12px] leading-4 font-medium whitespace-nowrap text-ink-muted transition-colors group-hover:text-primary-strong">Ver detalhes →</span>
         </span>
         <h3 className="text-[20px] leading-7 font-medium text-ink">{e.title} às {e.time}</h3>
         {e.note && <p className="text-sm leading-5 text-ink-muted">“{e.note}”</p>}
-      </div>
-      <div className="flex items-center justify-between gap-3 border-t border-[#F6E3E0] bg-paper px-5 py-3">
+      </Link>
+      <div className="flex items-center gap-3 border-t border-[#F6E3E0] bg-paper px-5 py-3">
         <span className="text-sm leading-5 text-ink">{e.resolvedBy ? `${e.resolvedBy} encerrou o alerta` : "Alerta encerrado"}</span>
-        <Link to={`/alerta/${e.id}`} className="text-sm leading-5 font-semibold text-primary-strong hover:underline">
-          Ver alerta completo →
-        </Link>
       </div>
     </article>
   );

@@ -1,11 +1,17 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { phoneFieldSchema } from "@nolie/shared";
 import { z } from "zod";
+import { samePhone } from "../agent/channels/whatsapp/phone.js";
+import { withPersonLock } from "../db/person-lock.js";
 import { bearerAuthorizer } from "../routes/authorize.js";
+import { autoAlias, norm } from "./text.js";
 import { weekdayHour } from "./datetime.js";
 import { confirmationOf, medicationPatch } from "./check.js";
 import { changed, confirmEvent, rejectEvent, retryAction, type Deps } from "./engine.js";
-import type { ActionRow, EventRow, PeopleDirectory, TodoRow } from "./store.js";
+import { newId, type ActionRow, type EventRow, type MedRow, type PeopleDirectory, type TodoRow } from "./store.js";
 import { weeklySummary } from "./summary.js";
+import { relatedMessages, RELATED_DAYS } from "./related.js";
+import { SPECIALTIES } from "./extract/rules.js";
 
 /**
  * Routes the web app reads, in the shape the screens need (docs/20-ui-to-api-map.md): the messages ("recados"),
@@ -14,8 +20,8 @@ import { weeklySummary } from "./summary.js";
  * and from what the agent did; nothing here interprets health.
  */
 
-/** Screen categories. "Pedido" (a general request to the family) and "Sono" are not produced yet. */
-export type Category = "Remédio" | "Consulta" | "Saúde" | "Pedido" | "Sono";
+/** Screen categories. */
+export type Category = "Remédio" | "Consulta" | "Saúde";
 
 export const CATEGORY: Record<string, Category> = {
   medication_out: "Remédio", medication_missed: "Remédio",
@@ -140,6 +146,20 @@ export interface TaskItem {
   importance: Importance;
 }
 
+/** E.164 phone, the rule of the profile and the family settings (shared with the web). */
+export const PhoneField = phoneFieldSchema;
+
+/** What every person route shares: the bearer check, and a Zod error becomes 400 `invalid_request`. */
+export function guardPersonRoutes(app: FastifyInstance, authorized: (req: FastifyRequest) => boolean): void {
+  app.addHook("onRequest", async (req, reply) => { if (req.method !== "OPTIONS" && !authorized(req)) return reply.code(401).send({ error: "unauthorized" }); });
+  app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
+    if (err instanceof z.ZodError) return reply.code(400).send({ error: "invalid_request", issues: err.issues });
+    const code = err.statusCode ?? 500;
+    if (code === 500) console.error("voice person route:", err.message);
+    reply.code(code).send({ error: code === 500 ? "internal_error" : err.message });
+  });
+}
+
 export interface PersonRoutesOptions {
   deps: Deps;
   directory: PeopleDirectory;
@@ -152,13 +172,7 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
   const authorized = bearerAuthorizer(o.demoToken);
 
   host.register(async (app) => {
-    app.addHook("onRequest", async (req, reply) => { if (req.method !== "OPTIONS" && !authorized(req)) return reply.code(401).send({ error: "unauthorized" }); });
-    app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
-      if (err instanceof z.ZodError) return reply.code(400).send({ error: "invalid_request", issues: err.issues });
-      const code = err.statusCode ?? 500;
-      if (code === 500) console.error("voice person route:", err.message);
-      reply.code(code).send({ error: code === 500 ? "internal_error" : err.message });
-    });
+    guardPersonRoutes(app, authorized);
 
     const known = async (personId: string) => !!(await store.getElder(personId));
     const nameOf = async (personId: string) => new Map((await directory.caregivers(personId)).map((c) => [c.id, c.name]));
@@ -243,7 +257,10 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
     const messageDetail = async (personId: string, eventId: string) => {
       const ev = await store.getEvent(eventId);
       if (!ev || ev.elder_id !== personId) return null;
-      const [actions, utt, todos] = await Promise.all([store.actionsOfEvent(ev.id), store.getUtterance(ev.utterance_id), store.todosOf(personId, 200)]);
+      const since = new Date(new Date(ev.occurred_at).getTime() - RELATED_DAYS * 86400_000).toISOString();
+      const [actions, utt, todos, earlier] = await Promise.all([
+        store.actionsOfEvent(ev.id), store.getUtterance(ev.utterance_id), store.todosOf(personId, 200), store.eventsBetween(personId, since, ev.occurred_at),
+      ]);
       const item = describeEvent(ev, actions, todos.find((t) => t.source_event_id === ev.id)?.id ?? null);
       const d = ev.details as Record<string, unknown>;
       const str = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : undefined);
@@ -264,6 +281,8 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
           body_part: str("body_part") ?? null,
           symptom: str("symptom") ?? null,
         },
+        /** "Já apareceu antes": earlier messages of this person about the same symptom or body part (see related.ts). */
+        ...relatedMessages(ev, earlier),
         plan: {
           source: plan.source ?? null, model: plan.model ?? null, notes: plan.notes ?? [],
           steps: actions.map((a) => ({
@@ -354,6 +373,29 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
         } satisfies TaskItem;
       });
     }
+
+    /** Searches the pharmacies near the CURRENT home again for a medicine task (the address may have been set after the task was made). */
+    const searching = new Set<string>();
+    app.post<{ Params: { personId: string; taskId: string } }>("/api/persons/:personId/tasks/:taskId/pharmacies", async (req, reply) => {
+      const { personId, taskId } = req.params;
+      const elder = await store.getElder(personId);
+      if (!elder) return reply.code(404).send({ error: "person_not_found" });
+      const t = await store.getTodo(taskId);
+      if (!t || t.elder_id !== personId || t.kind !== "buy_medication" || !t.source_event_id) return reply.code(404).send({ error: "task_not_found" });
+      if (!elder.address?.trim()) return reply.code(409).send({ error: "no_address" });
+      const quote = await store.doneActionOfKind(t.source_event_id, "price_quote");
+      if (!quote) return reply.code(404).send({ error: "no_quote" });
+      if (searching.has(taskId)) return reply.code(409).send({ error: "search_in_progress" });
+      searching.add(taskId);
+      try {
+        let found;
+        try { found = await deps.pharmacies.nearby({ address: elder.address, city: elder.city ?? "" }); }
+        catch (e) { req.log.warn({ err: (e as Error).message, taskId }, "pharmacy search failed"); return reply.code(502).send({ error: "pharmacy_search_failed" }); }
+        await store.mergeActionResult(quote.id, { pharmacies: found.pharmacies, pharmacies_source: found.source, pharmacies_home: found.home ?? null, pharmacies_error: null });
+        changed(deps, personId);
+        return { ok: true, count: found.pharmacies.length, task: (await taskItems(personId, taskId))[0] };
+      } finally { searching.delete(taskId); }
+    });
 
     /** `?status=open|done|all`, `?sort=importance` (nobody has it first, then asked in the group, then someone is on it) and `?limit=3` for the home. */
     app.get<{ Params: { personId: string }; Querystring: { status?: string; sort?: string; limit?: string } }>("/api/persons/:personId/tasks", async (req, reply) => {
@@ -499,20 +541,118 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       name: z.string().trim().min(1).max(80).optional(),
       email: z.union([z.literal(""), z.string().trim().max(120).pipe(z.email())]).optional(),
       // Stored as E.164 ("+5581999990001"): the only format the fall alert can send to (providers/phone.ts).
-      phone: z.string().trim().regex(/^\+?[0-9][0-9 ()-]{7,19}$/, "invalid_phone")
-        // Without "+", a 10-11 digit number is Brazilian with DDD: add 55 (same rule as the web field).
-        .transform((s) => { const d = s.replace(/\D/g, ""); return `+${!s.startsWith("+") && (d.length === 10 || d.length === 11) ? `55${d}` : d}`; })
-        .refine((s) => /^\+\d{10,15}$/.test(s), "invalid_phone").optional(),
+      phone: PhoneField.optional(),
       label: z.string().trim().max(30).optional(),
     }).strict();
 
     app.put<{ Params: { personId: string; caregiverId: string } }>("/api/persons/:personId/caregivers/:caregiverId/profile", async (req, reply) => {
       const { personId, caregiverId } = req.params;
       const patch = ProfilePatch.parse(req.body);
-      if (!(await directory.updateProfile(personId, caregiverId, { name: patch.name, phone: patch.phone, label: patch.label }))) return reply.code(404).send({ error: "caregiver_not_found" });
+      // Same rules as the family routes: one phone per family (with or without the mobile's extra 9), checked
+      // and stored inside the person lock so two edits at once cannot both take it.
+      const outcome = await withPersonLock(personId, async () => {
+        if (patch.phone !== undefined) {
+          const others = (await directory.caregivers(personId)).filter((c) => c.id !== caregiverId);
+          if (others.some((c) => samePhone(c.phone, patch.phone!))) return "phone_in_use" as const;
+        }
+        return (await directory.updateProfile(personId, caregiverId, { name: patch.name, phone: patch.phone, label: patch.label })) ? "ok" as const : "caregiver_not_found" as const;
+      });
+      if (outcome === "phone_in_use") return reply.code(409).send({ error: "phone_in_use" });
+      if (outcome === "caregiver_not_found") return reply.code(404).send({ error: "caregiver_not_found" });
       if (patch.email !== undefined) await store.saveProfileExtra(caregiverId, { email: patch.email === "" ? null : patch.email });
       changed(deps, personId);
       return { ok: true, profile: await readProfile(personId, caregiverId) };
+    });
+
+    // ---- medicines ----
+    const medView = (m: MedRow) => ({ id: m.id, name: m.name, dose: m.dose, purpose: m.purpose ?? null, stock_status: m.stock_status });
+    const MedCreate = z.object({ name: z.string().trim().min(1).max(60), dose: z.string().trim().max(30).optional(), purpose: z.string().trim().max(80).optional() });
+    const MedPatch = z.object({ name: z.string().trim().min(1).max(60).optional(), dose: z.string().trim().max(30).optional(), purpose: z.string().trim().max(80).optional() }).strict();
+    /** An empty dose or purpose is "none". */
+    const orNull = (v: string | undefined) => (v === undefined || v === "" ? null : v);
+
+    app.get<{ Params: { personId: string } }>("/api/persons/:personId/medications", async (req, reply) => {
+      if (!(await known(req.params.personId))) return reply.code(404).send({ error: "person_not_found" });
+      return { items: (await store.medsOf(req.params.personId)).map(medView) };
+    });
+
+    app.post<{ Params: { personId: string } }>("/api/persons/:personId/medications", async (req, reply) => {
+      const { personId } = req.params;
+      const b = MedCreate.parse(req.body);
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      if ((await store.medsOf(personId)).some((m) => norm(m.name) === norm(b.name))) return reply.code(409).send({ error: "medication_exists" });
+      const purpose = orNull(b.purpose);
+      const row: MedRow = { id: newId("md"), elder_id: personId, alias: autoAlias(purpose, b.name), name: b.name, dose: orNull(b.dose), purpose, stock_status: "ok" };
+      await store.insertMed(row);
+      changed(deps, personId);
+      return { ok: true, item: medView(row) };
+    });
+
+    app.put<{ Params: { personId: string; medId: string } }>("/api/persons/:personId/medications/:medId", async (req, reply) => {
+      const { personId, medId } = req.params;
+      const b = MedPatch.parse(req.body);
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      if (b.name && (await store.medsOf(personId)).some((m) => m.id !== medId && norm(m.name) === norm(b.name!))) return reply.code(409).send({ error: "medication_exists" });
+      const patch: Parameters<typeof store.updateMed>[2] = {};
+      if (b.name !== undefined) patch.name = b.name;
+      if (b.dose !== undefined) patch.dose = orNull(b.dose);
+      if (b.purpose !== undefined) patch.purpose = orNull(b.purpose);
+      const item = await store.updateMed(personId, medId, patch);
+      if (!item) return reply.code(404).send({ error: "medication_not_found" });
+      changed(deps, personId);
+      return { ok: true, item: medView(item) };
+    });
+
+    app.delete<{ Params: { personId: string; medId: string } }>("/api/persons/:personId/medications/:medId", async (req, reply) => {
+      const { personId, medId } = req.params;
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      if (!(await store.deleteMed(personId, medId))) return reply.code(404).send({ error: "medication_not_found" });
+      changed(deps, personId);
+      return { ok: true };
+    });
+
+    // ---- doctors ----
+    const Specialty = z.enum(SPECIALTIES);
+    const DoctorCreate = z.object({ name: z.string().trim().min(1).max(80), specialty: Specialty.or(z.literal("")).optional(), phone: PhoneField });
+    const DoctorPatch = z.object({ name: z.string().trim().min(1).max(80).optional(), specialty: Specialty.or(z.literal("")).optional(), phone: PhoneField.optional() }).strict();
+    const docView = (d: { id: string; name: string; specialty: string | null; phone: string }) => ({ id: d.id, name: d.name, specialty: d.specialty ?? null, phone: d.phone });
+
+    app.get<{ Params: { personId: string } }>("/api/persons/:personId/doctors", async (req, reply) => {
+      const elder = await store.getElder(req.params.personId);
+      if (!elder) return reply.code(404).send({ error: "person_not_found" });
+      return { items: (elder.doctors ?? []).map(docView) };
+    });
+
+    app.post<{ Params: { personId: string } }>("/api/persons/:personId/doctors", async (req, reply) => {
+      const { personId } = req.params;
+      const b = DoctorCreate.parse(req.body);
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      const d = { id: newId("doc"), name: b.name, specialty: b.specialty || null, phone: b.phone };
+      await store.addDoctor(personId, d);
+      changed(deps, personId);
+      return { ok: true, item: docView(d) };
+    });
+
+    app.put<{ Params: { personId: string; doctorId: string } }>("/api/persons/:personId/doctors/:doctorId", async (req, reply) => {
+      const { personId, doctorId } = req.params;
+      const b = DoctorPatch.parse(req.body);
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      const patch: Parameters<typeof store.updateDoctor>[2] = {};
+      if (b.name !== undefined) patch.name = b.name;
+      if (b.specialty !== undefined) patch.specialty = b.specialty || null;
+      if (b.phone !== undefined) patch.phone = b.phone;
+      const item = await store.updateDoctor(personId, doctorId, patch);
+      if (!item) return reply.code(404).send({ error: "doctor_not_found" });
+      changed(deps, personId);
+      return { ok: true, item: docView(item) };
+    });
+
+    app.delete<{ Params: { personId: string; doctorId: string } }>("/api/persons/:personId/doctors/:doctorId", async (req, reply) => {
+      const { personId, doctorId } = req.params;
+      if (!(await known(personId))) return reply.code(404).send({ error: "person_not_found" });
+      if (!(await store.removeDoctor(personId, doctorId))) return reply.code(404).send({ error: "doctor_not_found" });
+      changed(deps, personId);
+      return { ok: true };
     });
 
     void cfg;

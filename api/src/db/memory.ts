@@ -5,6 +5,7 @@ import {
   type DeviceStatusPatch,
   type ListIncidentsOptions,
   type Repository,
+  WHATSAPP_INBOUND_TTL_S,
 } from "./repository.js";
 import {
   isFinal,
@@ -22,6 +23,7 @@ const copy = <T>(value: T): T => structuredClone(value);
 
 /** The in-memory twin of the MongoDB repository: same behaviour, no database. */
 export class InMemoryRepository implements Repository {
+  private readonly whatsappInbound = new Map<string, Date>();
   private people = new Map<string, Person>();
   private caregivers = new Map<string, Caregiver>();
   private memberships = new Map<string, Membership>();
@@ -38,6 +40,11 @@ export class InMemoryRepository implements Repository {
     return copyOrUndefined(this.people.get(personId));
   }
 
+  async listPersonIds(): Promise<string[]> {
+    const ids = new Set([...this.people.keys(), ...[...this.memberships.values()].map((m) => m.person_id), ...this.policies.keys()]);
+    return [...ids].sort();
+  }
+
   async upsertCaregiver(caregiver: Caregiver): Promise<void> {
     this.caregivers.set(caregiver.caregiver_id, copy(caregiver));
   }
@@ -52,6 +59,10 @@ export class InMemoryRepository implements Repository {
 
   async listMemberships(personId: string): Promise<Membership[]> {
     return [...this.memberships.values()].filter((m) => m.person_id === personId).map(copy);
+  }
+
+  async deleteMembership(personId: string, caregiverId: string): Promise<boolean> {
+    return this.memberships.delete(`${personId}:${caregiverId}`);
   }
 
   async upsertDevice(device: Device): Promise<void> {
@@ -81,6 +92,19 @@ export class InMemoryRepository implements Repository {
 
   async getPolicy(personId: string): Promise<EscalationPolicy | undefined> {
     return copyOrUndefined(this.policies.get(personId));
+  }
+
+  async recordWhatsAppInbound(phoneKey: string, at: Date): Promise<void> {
+    const last = this.whatsappInbound.get(phoneKey);
+    if (!last || last < at) this.whatsappInbound.set(phoneKey, new Date(at));
+    // Bounded like the Mongo TTL index: what is older than 48 h is of no use for the 24 h window.
+    const oldest = at.getTime() - WHATSAPP_INBOUND_TTL_S * 1000;
+    for (const [key, time] of this.whatsappInbound) if (time.getTime() < oldest) this.whatsappInbound.delete(key);
+  }
+
+  async lastWhatsAppInbound(phoneKey: string): Promise<Date | undefined> {
+    const last = this.whatsappInbound.get(phoneKey);
+    return last ? new Date(last) : undefined;
   }
 
   async recordDeviceEvent(record: DeviceEventRecord): Promise<boolean> {

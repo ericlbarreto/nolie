@@ -29,8 +29,8 @@ function remember(way: Way) {
 const FIRST_MESSAGE = "Oi! Como está o Seu José hoje?";
 
 /**
- * One button to talk to the agent. With the agent's WhatsApp number set it asks where (WhatsApp or here), and can
- * remember the answer on this device; without the number it opens the chat here directly.
+ * One button to talk to the agent. It always asks where (WhatsApp or here) and can remember the answer on this device;
+ * without the agent's WhatsApp number the WhatsApp option is shown but unavailable.
  */
 export function ConversarButton({ className = "" }: { className?: string }) {
   const { openChat } = useAgenteUi();
@@ -38,7 +38,7 @@ export function ConversarButton({ className = "" }: { className?: string }) {
   const wa = agentWhatsAppLink(FIRST_MESSAGE);
 
   const start = () => {
-    const way = wa ? remembered() : "aqui";
+    const way = remembered();
     if (way === "aqui") return openChat();
     if (way === "whatsapp" && wa) return void window.open(wa, "_blank", "noopener");
     setOpen(true);
@@ -102,13 +102,14 @@ function WayModal({ open, whatsapp, onClose, onHere }: { open: boolean; whatsapp
               </button>
             </div>
             <div className="flex flex-col gap-3.5 md:flex-row">
-              <a
-                href={whatsapp}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => pick("whatsapp")}
-                className="flex flex-1 flex-col gap-3.5 rounded-[14px] border-[1.5px] border-[#1F8F4E] bg-[#F2FAF5] p-5 transition-colors hover:bg-[#E7F5EC]"
-              >
+              {whatsapp ? (
+                <a
+                  href={whatsapp}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => pick("whatsapp")}
+                  className="flex flex-1 flex-col gap-3.5 rounded-[14px] border-[1.5px] border-[#1F8F4E] bg-[#F2FAF5] p-5 transition-colors hover:bg-[#E7F5EC]"
+                >
                 <span className="flex size-10 items-center justify-center rounded-xl bg-[#1F8F4E] text-white">
                   <WhatsAppIcon size={22} />
                 </span>
@@ -118,6 +119,18 @@ function WayModal({ open, whatsapp, onClose, onHere }: { open: boolean; whatsapp
                 </span>
                 <span className="rounded-lg bg-[#1F8F4E] px-4 py-2.5 text-center text-sm leading-[18px] font-semibold text-white">Abrir no WhatsApp ↗</span>
               </a>
+              ) : (
+                <div aria-disabled="true" className="flex flex-1 flex-col gap-3.5 rounded-[14px] border-[1.5px] border-dashed border-rule bg-paper p-5">
+                  <span className="flex size-10 items-center justify-center rounded-xl bg-rule text-ink-muted">
+                    <WhatsAppIcon size={22} />
+                  </span>
+                  <span className="flex flex-1 flex-col gap-1.5">
+                    <span className="text-[17px] leading-[22px] font-semibold text-ink-muted">Pelo WhatsApp</span>
+                    <span className="text-sm leading-5 text-ink-muted">O número do agente ainda não foi configurado neste ambiente.</span>
+                  </span>
+                  <span className="rounded-lg bg-rule px-4 py-2.5 text-center text-sm leading-[18px] font-semibold text-ink-muted">Indisponível</span>
+                </div>
+              )}
               <button type="button" onClick={() => pick("aqui")} className="flex flex-1 cursor-pointer flex-col gap-3.5 rounded-[14px] border-[1.5px] border-rule bg-white p-5 text-left transition-colors hover:border-ink-muted">
                 <span className="flex size-10 items-center justify-center rounded-xl bg-primary-soft text-[18px] font-semibold text-primary-strong">✦</span>
                 <span className="flex flex-1 flex-col gap-1.5">

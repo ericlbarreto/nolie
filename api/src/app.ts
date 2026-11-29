@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { EscalationConductor } from "./alerts/escalation/conductor.js";
+import { createFallReplyHandler } from "./alerts/escalation/fall-replies.js";
 import { createSimulatedAdapters } from "./alerts/escalation/adapters/simulated.js";
 import type { AdapterRegistry } from "./alerts/escalation/types.js";
 import { IncidentService } from "./alerts/incident/service.js";
@@ -29,6 +30,8 @@ import { registerDashboardWs } from "./ws/dashboard.js";
 import { registerPhoneWs } from "./ws/phone.js";
 import type { InboundMessage } from "./agent/channels/whatsapp/inbound.js";
 import type { WhatsAppGateway } from "./agent/channels/whatsapp/gateway.js";
+import { phoneKey } from "./agent/channels/whatsapp/phone.js";
+import type { WhatsAppClient } from "./alerts/escalation/providers/whatsapp-client.js";
 import { registerVoice, type VoiceHandle, type VoiceOptions } from "./voice/index.js";
 
 declare module "fastify" {
@@ -67,6 +70,8 @@ export interface AppOptions {
   classifier?: TriageClassifier;
   /** Provider webhooks (Twilio, WhatsApp). Each one is registered only when its settings are given. */
   webhooks?: WebhookOptions;
+  /** The escalation's WhatsApp Cloud API client. With the Meta webhook, it answers the fall alert's reply buttons. */
+  whatsappClient?: WhatsAppClient;
   /** The WhatsApp Cloud API gateway for the agent channel. Leave out to keep the channel off. */
   whatsappGateway?: WhatsAppGateway;
   /** Sends symptom alerts and weekly summaries. Needs `internalToken` as well. */
@@ -140,9 +145,28 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   registerDashboardRoutes(app, repository, incidents, { demoToken: options.demoToken, clock: options.clock });
   registerPolicyRoutes(app, repository, options.demoToken);
   if (options.devEndpoints) registerDevRoutes(app, conductor, incidents, commands);
+  // Taps on the fall message's buttons are answered first, through the same incident operations as the Painel,
+  // and with the escalation's own WhatsApp client (so they work with the agent channel off); the rest goes to the agent.
+  const sendText = options.whatsappClient?.sendText?.bind(options.whatsappClient);
+  const fallReplies = options.webhooks?.whatsapp && sendText
+    ? createFallReplyHandler({ repo: repository, incidents, send: (to, text) => sendText({ to, text }), log: (message) => app.log.warn(message) })
+    : undefined;
   // The voice module is built after the routes: the webhook reaches it through the app at request time.
   const webhooks = options.webhooks?.whatsapp
-    ? { ...options.webhooks, whatsapp: { ...options.webhooks.whatsapp, onMessages: async (m: InboundMessage[]) => { await app.voice?.inbound?.(m); } } }
+    ? {
+        ...options.webhooks,
+        whatsapp: {
+          ...options.webhooks.whatsapp,
+          onMessages: async (m: InboundMessage[]) => {
+            // When each phone last wrote: the fall alert sends reply buttons only inside Meta's 24 h window.
+            for (const message of m) {
+              await repository.recordWhatsAppInbound(phoneKey(message.from), new Date(message.at)).catch((error: unknown) => app.log.warn({ err: error }, "whatsapp: last inbound time not recorded"));
+            }
+            const rest = fallReplies ? await fallReplies.handle(m) : m;
+            if (rest.length) await app.voice?.inbound?.(rest);
+          },
+        },
+      }
     : options.webhooks;
   if (webhooks) registerWebhookRoutes(app, conductor, incidents, webhooks);
   if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);

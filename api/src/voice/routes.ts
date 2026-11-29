@@ -116,7 +116,7 @@ export function registerVoiceRoutes(host: FastifyInstance, o: VoiceRoutesOptions
     const elderId = z.string().min(1).parse(fields.elder_id);
     if (!(await store.getElder(elderId))) return reply.code(404).send({ error: "elder_not_found" });
     // the days of the week come first: the recogniser only takes the first few terms
-    const hints = [...SPEECH_VOCAB.slice(0, 7), ...(await store.medsOf(elderId)).flatMap((m) => [m.name, m.alias]), ...SPEECH_VOCAB.slice(7)];
+    const hints = [...SPEECH_VOCAB.slice(0, 7), ...(await store.medsOf(elderId)).flatMap((m) => [m.name, m.alias, ...(m.purpose ? m.purpose.split(",").map((p) => p.trim()).filter(Boolean) : [])]), ...SPEECH_VOCAB.slice(7)];
     let transcript: string;
     const t0 = performance.now();
     try {
@@ -207,9 +207,9 @@ export function registerVoiceRoutes(host: FastifyInstance, o: VoiceRoutesOptions
   // ---------- cadastros ----------
   app.get<{ Params: { id: string } }>("/v1/elders/:id/medications", async (req) => store.medsOf(req.params.id));
   app.post<{ Params: { id: string } }>("/v1/elders/:id/medications", async (req) => {
-    const b = z.object({ alias: z.string().min(1), name: z.string().min(1), dose: z.string().optional() }).parse(req.body);
+    const b = z.object({ alias: z.string().min(1), name: z.string().min(1), dose: z.string().optional(), purpose: z.string().max(80).optional() }).parse(req.body);
     const id = newId("md");
-    await store.insertMed({ id, elder_id: req.params.id, alias: b.alias, name: b.name, dose: b.dose ?? null, stock_status: "ok" });
+    await store.insertMed({ id, elder_id: req.params.id, alias: b.alias, name: b.name, dose: b.dose ?? null, purpose: b.purpose ?? null, stock_status: "ok" });
     return { id, ...b };
   });
   app.get<{ Params: { id: string } }>("/v1/elders/:id/contacts", async (req) => store.contactsOf(req.params.id));
