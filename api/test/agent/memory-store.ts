@@ -116,5 +116,12 @@ export function createMemoryAgentStore(): AgentStore & { nudges: Map<string, Rec
       consultations.splice(i, 1);
       return true;
     },
+    async deletePersonData(personId, caregiverIds) {
+      for (const [id, p] of proposals) if (p.personId === personId) proposals.delete(id);
+      for (const [id, c] of clarifications) if (c.personId === personId) clarifications.delete(id);
+      for (const [id, n] of nudges) if (n.person_id === personId) nudges.delete(id);
+      for (let i = consultations.length - 1; i >= 0; i--) if (consultations[i]!.personId === personId) consultations.splice(i, 1);
+      for (const id of caregiverIds) { windows.delete(id); prefs.delete(id); modes.delete(id); }
+    },
   };
 }

@@ -77,11 +77,22 @@ const app = await buildApp({
   whatsappGateway,
   notifier,
   internalToken: config.INTERNAL_TOKEN,
+  // assertEvaluatorModeReady already refused a start without the secret or Nolie's number.
+  onboarding: config.ONBOARDING_REQUIRED === "1"
+    ? {
+        secret: config.ACCESS_SECRET!, whatsappNumber: config.AGENT_WHATSAPP_NUMBER!, maxActive: config.DEMO_MAX_ACTIVE,
+        signupsPerHour: config.SIGNUPS_PER_HOUR, signupsPerIpPerHour: config.SIGNUPS_PER_IP_PER_HOUR,
+      }
+    : undefined,
   voice: voiceDb
     ? { config: config.voice, db: voiceDb, demoPersonId: DEMO_PERSON_ID, seedAddress: config.SEED_ADDRESS === "1", startWorker: true, agent: { proactive: { enabled: config.AGENT_PROACTIVE === "1", quietStartHour: config.AGENT_QUIET_START, quietEndHour: config.AGENT_QUIET_END, maxPerDay: config.AGENT_MAX_NUDGES_PER_DAY, everyS: config.AGENT_PROACTIVE_EVERY_S } }, log: (m) => console.log(m), ...(voiceNotifier ? { overrides: { notifier: voiceNotifier } } : {}) }
     : undefined,
 });
 app.log.info(`storage: ${kind}`);
+if (config.ONBOARDING_REQUIRED === "1") {
+  app.log.info(`evaluator mode: on (signup by WhatsApp to ${config.AGENT_WHATSAPP_NUMBER}, at most ${config.DEMO_MAX_ACTIVE} demo persons)`);
+  if (!whatsappGateway) app.log.warn("evaluator mode: the agent WhatsApp channel is off (AGENT_WHATSAPP=1 and its keys), so no signup can be confirmed");
+}
 app.log.info(voiceDb ? "active listening: on (needs the keys of the speech and language providers; see docs/27)" : "active listening: off (set MONGODB_URI to turn it on)");
 app.log.info(voiceDb && config.AGENT_PROACTIVE === "1" ? "agent proactive: on" : "agent proactive: off");
 if (whatsappGateway) app.log.info(`agent whatsapp: on (${whatsappAllowed} allowed numbers)`);

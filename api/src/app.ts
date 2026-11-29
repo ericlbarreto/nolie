@@ -33,6 +33,9 @@ import type { WhatsAppGateway } from "./agent/channels/whatsapp/gateway.js";
 import { phoneKey } from "./agent/channels/whatsapp/phone.js";
 import type { WhatsAppClient } from "./alerts/escalation/providers/whatsapp-client.js";
 import { registerVoice, type VoiceHandle, type VoiceOptions } from "./voice/index.js";
+import { seedVoiceDemo, seedVoiceHome } from "./voice/seed.js";
+import { Onboarding, type OnboardingSettings, type VoiceSide } from "./onboarding/service.js";
+import { registerOnboardingRoutes } from "./onboarding/routes.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -42,6 +45,8 @@ declare module "fastify" {
     commands: CommandBus;
     /** The active-listening module, when it is on. */
     voice?: VoiceHandle;
+    /** The evaluator signup, in evaluator mode only. */
+    onboarding?: Onboarding;
   }
 }
 
@@ -79,12 +84,26 @@ export interface AppOptions {
   /** Secret for the internal notification routes. */
   internalToken?: string;
   /** Active listening (`src/voice`): what it needs from the server. Leave out to run without it. */
-  voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock">;
+  voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock" | "onboarding">;
+  /** Evaluator mode (ONBOARDING_REQUIRED=1): the signup routes and the "NOLIE <code>" WhatsApp confirmation. */
+  onboarding?: OnboardingSettings;
+}
+
+/** The voice module as the onboarding sees it: seeding a new demo person, erasing a retired one. */
+function voiceSide(voice: VoiceHandle): VoiceSide {
+  return {
+    async seed(personId, o) {
+      await seedVoiceHome(voice.store, personId, { address: o.address, city: o.city });
+      await seedVoiceDemo(voice.store, personId, { address: false, doctorPhone: o.doctorPhone });
+    },
+    retire: (personId, caregiverIds) => voice.retireElder(personId, caregiverIds),
+  };
 }
 
 /** Builds the server without starting it (tests start it on a free port). */
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
-  const app = Fastify({ logger: options.logger ?? false });
+  // Evaluator mode sits behind the host's proxy: the per-IP sign-up limit needs the forwarded client address.
+  const app = Fastify({ logger: options.logger ?? false, ...(options.onboarding ? { trustProxy: true } : {}) });
   const bus = new EventBus();
   const commands = new CommandBus({ clock: options.clock });
   const repository = options.repository ?? new InMemoryRepository();
@@ -170,9 +189,21 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     : options.webhooks;
   if (webhooks) registerWebhookRoutes(app, conductor, incidents, webhooks);
   if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
+  const onboarding = options.onboarding
+    ? new Onboarding({
+        repo: repository, settings: options.onboarding, now: () => options.clock?.() ?? new Date(),
+        voice: () => (app.voice ? voiceSide(app.voice) : undefined), log: (message) => app.log.warn(message),
+      })
+    : undefined;
+  if (onboarding) app.decorate("onboarding", onboarding);
+  registerOnboardingRoutes(app, onboarding);
 
   if (options.voice) {
-    const voice = await registerVoice(app, { ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken: options.demoToken, clock: options.clock, whatsapp: options.whatsappGateway ? { gateway: options.whatsappGateway } : undefined });
+    const voice = await registerVoice(app, {
+      ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken: options.demoToken, clock: options.clock,
+      whatsapp: options.whatsappGateway ? { gateway: options.whatsappGateway } : undefined,
+      onboarding: onboarding ? { confirm: (waId, code) => onboarding.confirm(waId, code) } : undefined,
+    });
     app.decorate("voice", voice);
     app.addHook("onClose", async () => voice.stop());
   }

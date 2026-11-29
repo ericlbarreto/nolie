@@ -10,6 +10,7 @@ import type { WhatsAppGateway } from "./gateway.js";
 import type { InboundMessage } from "./inbound.js";
 import { maskPhone, samePhone, toE164 } from "./phone.js";
 import { renderForWhatsApp } from "./render.js";
+import { parseNolieMessage } from "../../../onboarding/codes.js";
 
 export interface ConversationPort {
   /** The caregiver's conversation updated in the last 24 h, else a new one. */
@@ -32,6 +33,11 @@ export interface RouterOptions {
   proposals?: { execute(id: string, caregiverId: string, decision: "confirm" | "cancel"): ReturnType<typeof executeProposal> };
   /** Keeps what was said in a consultation (the text only). */
   consultations?: { save(c: { personId: string; caregiverId: string; transcript: string; at: Date }): Promise<unknown> };
+  /**
+   * Evaluator mode: a "NOLIE <6 digits>" message confirms a signup. Handled before anything else; returns the
+   * reply (undefined = stay silent). Leave out (mode "0") and such a message is an ordinary one.
+   */
+  onboarding?: { confirm(waId: string, code: string): Promise<string | undefined> };
   webUrl?: string;
   now: () => Date;
   log?: (message: string) => void;
@@ -170,6 +176,13 @@ export function createChannelRouter(o: RouterOptions): { handle(messages: Inboun
     let who: { personId: string; caregiver: ContactRow } | undefined;
     try {
       if (!(await o.store.claimInbound(m.id, o.now()))) return;
+      // Before the agent and before the "unknown number" answer: the sender has no signup yet.
+      const code = o.onboarding && m.kind === "text" ? parseNolieMessage(m.text) : undefined;
+      if (code) {
+        const reply = await o.onboarding!.confirm(m.from, code);
+        if (reply) await send(toE164(m.from), reply);
+        return;
+      }
       who = await resolve(m.from);
       if (!who) {
         if (await o.store.claimUnknownReply(m.from, o.now(), UNKNOWN_WINDOW_MS)) await send(toE164(m.from), UNKNOWN_REPLY);

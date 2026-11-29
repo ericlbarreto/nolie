@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Repository } from "./repository.js";
-import type { Caregiver, Channel, Membership, PolicyStep } from "./types.js";
+import type { Caregiver, Channel, DemoInfo, Membership, PolicyStep } from "./types.js";
 
 export const DEMO_PERSON_ID = "person_seu_jose";
 export const DEMO_DEVICE_ID = "wristband-001";
@@ -201,6 +201,11 @@ export interface DemoPersonFamily {
   address: string;
   deviceId: string;
   now: Date;
+  /**
+   * The demo record (evaluator mode). Written with the person, before anything else: the unique owner phone is
+   * claimed first, so a DuplicateKeyError leaves nothing behind.
+   */
+  demo?: DemoInfo;
 }
 
 /**
@@ -215,6 +220,7 @@ export async function seedDemoPersonFamily(repo: Repository, p: DemoPersonFamily
     phone: "+55 00 00000-0000",
     address: p.address,
     rooms: ["sala", "cozinha", "quarto", "banheiro"],
+    ...(p.demo ? { demo: p.demo } : {}),
   });
   await repo.upsertCaregiver({ caregiver_id: p.owner.caregiverId, name: p.owner.name, phone: p.owner.phone });
   const ownerCalls = p.callee === null;

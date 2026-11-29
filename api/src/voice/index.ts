@@ -7,7 +7,7 @@ import { createFamilyAgent } from "../agent/agent.js";
 import { claudeComplete } from "../agent/claude.js";
 import { storeAgentData } from "../agent/data.js";
 import type { Complete } from "../agent/loop.js";
-import { createChannelRouter } from "../agent/channels/whatsapp/router.js";
+import { createChannelRouter, type RouterOptions } from "../agent/channels/whatsapp/router.js";
 import { storeConversations } from "../agent/channels/whatsapp/conversation-port.js";
 import { transcriberFromConfig } from "../agent/channels/whatsapp/stt.js";
 import type { WhatsAppGateway } from "../agent/channels/whatsapp/gateway.js";
@@ -41,6 +41,8 @@ export interface VoiceHandle {
   proactive?: { run: () => ReturnType<typeof runProactive> };
   /** The clarification pass (asks a checker which medicine), for tests to run one pass (present when a WhatsApp gateway exists). */
   clarify?: { run: () => ReturnType<typeof runClarifications> };
+  /** Evaluator mode: erases everything this module and the agent keep about one elder (and its caregivers' extras). */
+  retireElder(personId: string, caregiverIds: string[]): Promise<void>;
   /** Stops the embedded worker (the API calls it on close). */
   stop(): Promise<void>;
 }
@@ -63,6 +65,8 @@ export interface VoiceOptions {
   startWorker?: boolean;
   /** The WhatsApp channel of the agent: with a gateway, messages that arrive are answered. */
   whatsapp?: { gateway?: WhatsAppGateway };
+  /** Evaluator mode: the WhatsApp router hands "NOLIE <code>" messages to this first. */
+  onboarding?: RouterOptions["onboarding"];
   /** The proactive agent: off unless `enabled`. `everyS` is how often the worker runs it. */
   agent?: { proactive?: PolicyConfig & { everyS: number } };
   log?: (message: string) => void;
@@ -156,6 +160,7 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
       clarify,
       proposals: { execute: (id, caregiverId, decision) => executeProposal(agentStore, port, id, caregiverId, deps.now(), decision) },
       consultations: { save: (c) => agentStore.saveConsultation(c) },
+      onboarding: o.onboarding,
       webUrl: o.webOrigin, now: deps.now, log: o.log,
     });
     // One delivery at a time: two overlapping webhooks must not race on the same conversation.
@@ -193,6 +198,10 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
   }
   return {
     deps, store, inbound, ...(runEngine ? { proactive: { run: runEngine } } : {}), ...(runClarify ? { clarify: { run: runClarify } } : {}),
+    async retireElder(personId, caregiverIds) {
+      await agentStore.deletePersonData(personId, caregiverIds);
+      await store.retireElder(personId, caregiverIds);
+    },
     async stop() {
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();

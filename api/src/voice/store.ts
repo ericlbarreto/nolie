@@ -477,6 +477,19 @@ export class Store {
   async deleteElderData(elderId: string) {
     for (const k of ["actions", "events", "utterances", "todo_items", "reminders", "appointments", "outbox"] as const) await this.c[k].deleteMany({ elder_id: elderId });
   }
+  /**
+   * Evaluator mode, when a demo person is retired: removes everything this module keeps about the elder (the
+   * settings document, whose doctors carry the evaluator's phone, the address, city and seeded marks; what was
+   * heard and everything derived from it; conversations; Google) and the profile extras of its caregivers.
+   */
+  async retireElder(elderId: string, caregiverIds: string[] = []): Promise<void> {
+    for (const k of ["actions", "events", "utterances", "todo_items", "reminders", "appointments", "outbox", "medications", "contacts", "conversations", "integrations", "oauth_states"] as const) {
+      await this.c[k].deleteMany({ elder_id: elderId });
+    }
+    if (caregiverIds.length) await this.c.profiles.deleteMany({ _id: { $in: caregiverIds as never[] } });
+    // Last: a retry after a crash still finds nothing else left behind.
+    await this.c.elders.deleteOne({ _id: elderId as never });
+  }
   async count(name: keyof Store["c"], filter: Document = {}) { return this.c[name].countDocuments(filter); }
 }
 
