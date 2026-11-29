@@ -1,172 +1,149 @@
-# Onboarding do avaliador (um Seu José por avaliador) — Implementation Plan
+# Onboarding do avaliador (um Seu José por avaliador) — Implementation Plan (v2)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Cada avaliador faz um cadastro curto (com o WhatsApp verificado por código), ganha o próprio Seu José isolado dos outros, conecta o celular como pulseira e testa tudo de verdade.
+**Goal:** Cada avaliador faz um cadastro curto, confirma o WhatsApp mandando um código para a Nolie, ganha o próprio Seu José isolado dos outros, conecta o celular como pulseira e testa tudo de verdade.
 
-**Architecture:** A API ganha "pessoas de demonstração" criadas pelo cadastro, cada uma com um código de acesso que vira a credencial de todas as rotas do idoso e dos canais ao vivo quando `ONBOARDING_REQUIRED=1`. O seed passa a criar um Seu José completo para qualquer id. A web lê a sessão do avaliador (ids + código) do navegador no carregamento, no lugar das constantes fixas, e ganha `/comecar`, o modal do Seu José, a tela "Pronto", `/entrar/:code` e o pareamento da pulseira por `?c=`.
+**Architecture:** No modo avaliador (`ONBOARDING_REQUIRED=1`) a API bloqueia tudo por padrão e só libera com o código de acesso do avaliador, que aponta para um idoso de demonstração criado no cadastro. A verificação é invertida: o avaliador manda "NOLIE <código>" pelo WhatsApp e o webhook liga o número ao cadastro. A web lê a sessão (ids + código) do navegador no carregamento e recarrega a página sempre que a sessão muda.
 
-**Tech Stack:** API Fastify 5 + Zod + MongoDB (vitest; Mongo suites com `MONGO_MEMORY=1`); web React 19 + Vite + Tailwind v4 (vitest sem jsdom: só lógica pura); shared Zod.
+**Tech Stack:** API Fastify 5 + Zod + MongoDB (vitest; Mongo com `MONGO_MEMORY=1`); web React 19 + Vite + Tailwind v4 (vitest sem jsdom); shared Zod.
 
-**Spec:** `docs/superpowers/specs/2026-11-29-avaliador-onboarding-design.md` (decisões 1–22).
+**Spec:** `docs/superpowers/specs/2026-11-29-avaliador-onboarding-design.md` (decisões 1–32; 23–32 prevalecem sobre as anteriores onde conflitam).
 
 ## Global Constraints
 
-- Worktree `/Users/roberiof/Dev/nolie-wt-onboarding`, branch `feat/onboarding-avaliador` (base `feat/cadastros`). Ler `AGENTS.md`. Código/commits em inglês; textos de tela em pt-BR. Nunca inferir gênero de nomes nos textos.
-- Tudo novo fica atrás de `ONBOARDING_REQUIRED=1` (padrão desligado). Desligado = comportamento atual idêntico (Seu José fixo, `DEMO_TOKEN`, constantes da web). Toda suíte existente continua verde.
-- Variáveis novas (api/src/config.ts): `ONBOARDING_REQUIRED` ("0"|"1", padrão "0"), `DEMO_ADMIN_TOKEN` (opcional), `WHATSAPP_ALLOW_FAMILY` ("0"|"1", padrão "0"), `WHATSAPP_TEMPLATE_AUTH` (padrão `"nolie_codigo"`), `WHATSAPP_TEMPLATE_AUTH_LANG` (padrão `"pt_BR"`), `ONBOARDING_DEV_CODE` ("0"|"1", padrão "0": devolve o código na resposta para teste sem template aprovado; recusado se `NODE_ENV=production`), `DEMO_MAX_ACTIVE` (padrão 20), `DEMO_TTL_DAYS` (padrão 7).
-- Limites do código de verificação: 6 dígitos, válido 10 min, até 5 tentativas, até 3 envios por número por hora. Guardado só como hash.
-- Código de acesso: ≥ 128 bits aleatórios em base32 sem ambiguidade; guardado só como hash (sha256) no idoso.
-- Telefone: regra existente (`phoneFieldSchema` / `samePhone` / `phoneKey`).
-- Comandos: pnpm scripts falham nesta worktree; usar `api/node_modules/.bin/vitest` e `tsc --noEmit` direto (api, web, shared).
-- Cada tarefa termina com testes verdes e verificação real na sua área (API: `curl`/inject; web: navegador em 1280 e 375 px).
+- Worktree `/Users/roberiof/Dev/nolie-wt-onboarding`, branch `feat/onboarding-avaliador` (base `feat/cadastros`). Ler `AGENTS.md`. Código/commits em inglês; textos de tela em pt-BR; nunca inferir gênero.
+- Tudo novo atrás de `ONBOARDING_REQUIRED=1` (padrão "0"). Com "0" o comportamento atual é idêntico e toda suíte existente fica verde. Cada tarefa traz um teste de regressão do modo "0".
+- Variáveis novas (`api/src/config.ts`): `ONBOARDING_REQUIRED` ("0"|"1"), `AGENT_WHATSAPP_NUMBER` (número público da Nolie, E.164; obrigatório no modo "1"), `DEMO_MAX_ACTIVE` (20), `DEMO_TTL_DAYS` (14), `SIGNUPS_PER_HOUR` (30, global), `SIGNUPS_PER_IP_PER_HOUR` (5), `DEMO_ADMIN_TOKEN` (opcional, Parte 2), `ACCESS_SECRET` (obrigatório no modo "1": HMAC de códigos e links assinados). `WEB_PUBLIC_URL` já existe.
+- Na partida, modo "1" recusa: sem módulo de voz, sem `ACCESS_SECRET`/`AGENT_WHATSAPP_NUMBER`, com `DEV_ENDPOINTS=1`, `TWILIO_ALLOW_UNSIGNED=1` ou `DEV_TOOLS` ligado.
+- Código de verificação: 6 dígitos, 10 min, guardado como HMAC; mensagem aceita: `NOLIE 123456` (sem diferenciar maiúsculas/espaços).
+- Código de acesso: 128 bits base32 sem ambiguidade; guardado como HMAC; vários ativos por idoso (`access_hashes[]`); nunca aparece em logs (redigir `access`, `c`, `Authorization`).
+- Telefones: `phoneFieldSchema` / `samePhone` / `phoneKey`.
+- Comandos: pnpm scripts falham aqui; usar `node_modules/.bin/vitest` e `tsc --noEmit` direto.
+- **Parte 1 = Tasks 0–10. Parte 2 = Tasks 11–13.** Task 14 (verificação final) e 15 (relatório do Eric) fecham cada parte que for entregue.
 
 ## Review Focus
 
-1. Avaliador B tentando ler o Painel, um alerta (`/api/incidents/:id`), um áudio, uma frase (`/api/voice/v1/utterances/:id`) ou o canal ao vivo do avaliador A com o próprio código → 403 / nenhum evento. → Tasks 4, 5.
-2. Pulseira conectando com `device_id` de outro avaliador ou trocando de `device_id` no meio da conexão → recusada. → Task 5.
-3. O mesmo WhatsApp tentando o segundo cadastro → recusa clara com opção de reabrir o existente, nunca dois idosos. → Task 3.
-4. A 21ª pessoa chegando → mensagem de vagas esgotadas; um idoso expirado libera vaga e telefone. → Tasks 3, 7.
-5. Com `ONBOARDING_REQUIRED=0`, nada muda (testes existentes, web, pulseira, WhatsApp do Seu José fixo). → Tasks 4, 5, 6, 8 (teste de regressão em cada uma).
+1. Avaliador B com o próprio código acessando qualquer rota, link, áudio, `.ics`, canal ao vivo ou pulseira do avaliador A → 403/recusa. → Tasks 5, 6.
+2. B escrevendo no WhatsApp com um número que A colocou como "outra pessoa" → nunca cai no Seu José de A. → Task 7.
+3. O mesmo WhatsApp tentando outro cadastro ativo → recusa só depois da verificação, com caminho de volta ao cadastro existente. → Task 4.
+4. A sessão morre (sair, expirar, limpeza) → a web limpa e volta a `/comecar?motivo=expirou`, sem mostrar dados de exemplo. → Task 8.
+5. Modo "0" → tudo igual a hoje (web, pulseira, WhatsApp do Seu José fixo, testes). → todas.
 
 ---
 
-### Task 0: Telas no Paper (aprovação do Robério antes da web)
+### Task 0: Checklist curta para o Eric (antes do código)
 
-Feita pelo controlador com as ferramentas do Paper (não por subagente).
-- [ ] Ler o guia do Paper; usar a página "Telas"; visual atual (Onest, branco, roxo escuro, papel lilás claro, sem sidebar), referência: Configurações e landing atuais.
-- [ ] Desenhar, em computador (1280) e celular (375): `/comecar` (três blocos; "Outra pessoa recebe a ligação" fechada e aberta; ajuste de tempo aberto); passo do código de 6 dígitos (enviado, erro, reenviar); modal "O idoso integrado para você é o Seu José" (remédios, médicos, Editar, Continuar); tela "Pronto" (QR, link, Abrir o Painel, Conectar Google Agenda opcional); tela da pulseira sem sessão ("Termine o cadastro no computador para conectar"); aviso de vagas esgotadas.
-- [ ] Screenshots para o Robério; ajustar até aprovar. Registrar o nome dos artboards aprovados no ledger. **Tasks 9–10 só começam após aprovação.**
+**File:** `docs/setup/2026-11-29-onboarding-checklist-eric.md`.
+- [ ] Uma página: o que é a feature em 3 linhas; o que ele precisa fazer já, por ordem de demora: (1) número próprio na Meta (registro, PIN, nome exibido, verificação do negócio, forma de pagamento, token permanente de System User, app em Live e inscrito na WABA, webhook `https://<api>/api/webhooks/whatsapp` com o verify token, campo `messages`); (2) templates com nome, categoria, idioma e texto exatos já usados pelo código (`queda_detectada` só corpo, `{{1}}` pessoa, `{{2}}` local, `{{3}}` hora; `agente_novidade` e `agente_pergunta` via `pnpm --filter api agent-templates --create`); (3) Twilio fora do trial, Geo Permissions Brasil, saldo, número (EUA é o caminho rápido; BR exige bundle), `TWILIO_ALLOW_UNSIGNED=0`; (4) Google OAuth: em modo Testing só e-mails listados conectam; (5) variáveis novas com exemplo; (6) o ambiente do palco separado (modo "0").
+- [ ] Commit `docs: setup checklist for the evaluator onboarding`. O controlador entrega ao Robério para repassar ao Eric.
 
-### Task 1: API — idoso de demonstração e configuração
+### Task 1: Telas no Paper (aprovação antes da web)
 
-**Files:** `api/src/config.ts`; `api/src/db/types.ts` (Person); `api/src/db/repository.ts`, `db/memory.ts`, `db/mongo/repository.ts`, `db/mongo/models.ts`; `api/test/db/repository.contract.ts`; `api/test/config.test.ts` (ou o existente).
+Controlador, com o Paper (página "Telas", visual atual: Onest, branco, roxo escuro, papel lilás claro, sem sidebar), em 1280 e 375:
+- [ ] `/comecar` (três blocos; "outra pessoa" fechada/aberta; ajuste de tempo; aviso de mesmo número na outra pessoa); passo "Confirmar pelo WhatsApp" (código grande, botão que abre o WhatsApp, "aguardando sua mensagem…", confirmado, expirou, "já tenho cadastro com este número" após confirmar); modal do Seu José (remédios, médicos com "seu número, para teste", Editar, Continuar); "Pronto" (QR + link + "Abrir a pulseira neste celular" quando aberto no celular; "Fale com a Nolie no WhatsApp"; roteiro de 4 passos; Abrir o Painel; Google opcional com aviso); pulseira sem sessão; sessão expirada; vagas esgotadas; landing com "Entrar na plataforma".
+- [ ] Screenshots ao Robério até aprovar; nomes dos artboards no ledger. **Tasks 8–10 só começam com aprovação.**
 
-**Interfaces — Produces:**
-- `Person.demo?: { access_hash: string; owner_phone: string; created_at: Date; last_used_at: Date; active: boolean; deactivated_at?: Date }`
-- `Repository.findDemoPersonByAccessHash(hash: string): Promise<Person | undefined>` (só ativos)
-- `Repository.listActiveDemoPersonIds(): Promise<string[]>`
-- `Repository.findActiveDemoPersonByOwnerPhone(phone: string): Promise<Person | undefined>` (comparação por `phoneKey`)
-- `Repository.touchDemoPerson(personId: string, at: Date): Promise<void>`
-- `Repository.deactivateDemoPerson(personId: string, at: Date): Promise<void>`
-- `Repository.listDemoPersonsIdleSince(before: Date): Promise<string[]>`
-- As variáveis da seção Global Constraints em `Config`.
+### Task 2: API — idoso de demonstração, configuração e partida
 
-- [ ] Testes de contrato (memory e mongo) para cada método: inativo não é achado; `listActiveDemoPersonIds` não inclui o Seu José fixo; telefone achado com e sem o 9 extra.
-- [ ] Teste de config: padrões; `ONBOARDING_DEV_CODE=1` com `NODE_ENV=production` falha no load.
-- [ ] Implementar; suíte + tsc verdes. Commit `feat(api): demo persons with an access code and onboarding settings`.
+**Files:** `api/src/config.ts`; `api/src/db/types.ts`; `db/repository.ts`, `db/memory.ts`, `db/mongo/repository.ts`, `db/mongo/models.ts` (incluir `demo` no `personSchema`); `api/test/db/repository.contract.ts`; `api/src/server.ts` (checagens de partida); `api/test/config.test.ts`.
+**Produces:**
+- `Person.demo?: { access_hashes: string[]; owner_phone_key: string; created_at: Date; last_used_at: Date; active: boolean; deactivated_at?: Date }`
+- `Repository`: `findDemoPersonByAccessHash(h)`, `listActiveDemoPersonIds()`, `findActiveDemoPersonByOwnerPhone(phone)`, `addDemoAccessHash(personId, h)`, `touchDemoPerson(personId, at)`, `deactivateDemoPerson(personId, at)` (também troca nome/telefone dos cuidadores por "Avaliador removido"/vazio), `listDemoPersonsIdleSince(before)`, `deletePersonData(personId)` (incidentes, pulseiras, vínculos, política).
+- Índice único parcial em `demo.owner_phone_key` com `demo.active: true` (Mongo).
+- [ ] Testes de contrato (memory e mongo) por método; teste de config e das recusas de partida.
+- [ ] Commit `feat(api): demo persons with access codes and evaluator mode settings`.
 
-### Task 2: API — semear um Seu José completo para qualquer id
+### Task 3: API — semear um Seu José completo para qualquer id
 
-**Files:** `api/src/db/seed.ts`; `api/src/voice/seed.ts`; `api/src/voice/store.ts` (`ElderRow.doctors_seeded`, `setDoctorsSeeded`); testes em `api/test/db/seed.test.ts`, `api/test/voice/seed.test.ts` (criar se faltar).
+**Files:** `api/src/db/seed.ts`; `api/src/voice/seed.ts`; `api/src/voice/store.ts` (`ElderRow.doctors_seeded`, `setDoctorsSeeded`, e `getElder` incluindo o campo); `api/test/db/seed.test.ts`; `api/test/voice/seed.test.ts`.
+**Produces:**
+- `seedDemoPersonFamily(repo, p: { personId; owner: { caregiverId; name; phone }; callee: { caregiverId; name; phone } | null; waitS: number; address: string; deviceId: string; now: Date }): Promise<void>` — Person "Seu José" (78), dono (`owner`, WhatsApp; ligação + `accepts_ai_calls` se `callee` null; `consented_at: now`, `consented_by: "whatsapp_verified"`), outra pessoa só ligação, ordem `[owner/whatsapp_message/waitS, (callee ?? owner)/phone_call/waitS]`, `samu_guidance_after_s: 120`, `triage_wait_s: 20`, pulseira (`token_hash` aleatório não usado no modo "1").
+- `seedVoiceDemo(store, personId, opts: { address?: boolean; doctorPhone?: string })`: remédios como hoje; médicos uma vez (`doctors_seeded`): "Dra. Helena Costa" cardiologista e "Dr. Carlos Lima" clinico geral, telefone = `doctorPhone` (o do avaliador) ou, sem ele, nenhum médico.
+- `seedVoiceHome(store, personId, { address, city })`.
+- [ ] Testes: família/ordem/pulseira nos dois casos; remédios/médicos uma vez; Seu José fixo igual a hoje.
+- [ ] Commit `feat(api): seed a complete Seu José for any demo person`.
 
-**Interfaces — Produces:**
-- `seedDemoPersonFamily(repo: Repository, p: { personId: string; owner: { caregiverId: string; name: string; phone: string }; callee: { caregiverId: string; name: string; phone: string } | null; waitS: number; address: string; deviceId: string; deviceTokenHash: string; now: Date }): Promise<void>` — cria Person "Seu José" (idade 78), o dono (`role: "owner"`, WhatsApp, e ligação + `accepts_ai_calls` se `callee` for null), o "callee" só com ligação, a ordem `[{owner, whatsapp_message, waitS}, {callee ?? owner, phone_call, waitS}]`, `samu_guidance_after_s: 120`, `triage_wait_s: 20`, a pulseira; `consented_by: "verified_whatsapp"` no dono.
-- `seedVoiceDemo(store, personId, opts)` passa a também inserir os médicos do seed uma vez (`doctors_seeded`): `Dra. Helena Costa` / `cardiologista` / `+5511900000001` e `Dr. Carlos Lima` / `clinico geral` / `+5511900000002`.
-- `seedVoiceHome(store, personId, { address: string; city: string }): Promise<void>`.
+### Task 4: API — cadastro com verificação invertida
 
-- [ ] Testes: família/ordem/pulseira corretas nos dois casos de `callee`; remédios e médicos entram uma vez e não voltam depois de apagados; o seed do Seu José fixo continua igual.
-- [ ] Implementar; commit `feat(api): seed a complete Seu José for any demo person`.
+**Files:** Create `api/src/onboarding/{codes.ts,limits.ts,routes.ts}`; Modify `api/src/app.ts` (`AppOptions.onboarding`, `trustProxy: true` no modo "1"), `api/src/agent/channels/whatsapp/router.ts` (antes de tudo: mensagem `NOLIE <6 dígitos>` → `onboarding.confirm(from, code)`), `api/src/server.ts`; `api/test/voice/boot.ts` (opções de onboarding e de seed fixo); Tests `api/test/onboarding/{codes,routes}.test.ts`.
+**Produces (sem bearer; `/api/onboarding/*` só no modo "1", exceto `config`):**
+- `GET /api/onboarding/config` → `{ required, slots_left, whatsapp_number }`.
+- `POST /api/onboarding/start` `{ name 1–80, callee: {name, phone} | null, wait_s ∈ {30,60,120,180,300}, address 3–200, city 2–80 }` → `{ pending_id, code, wa_link, expires_in_s: 600 }`; 429 `too_many_signups` (IP ou global), 503 `slots_full`.
+- Webhook: `NOLIE <code>` de um número → acha o pendente; se o número já é dono de cadastro ativo, marca o pendente como `phone_in_use` e responde no WhatsApp "Você já tem um cadastro. Volte à tela e toque em Entrar no meu cadastro."; senão cria tudo (Tasks 2–3, `doctorPhone` = número verificado, callee igual ao dono → tratado como null) e responde "Pronto! Pode voltar para a tela." Mensagem com código errado/expirado → "Esse código não vale mais. Gere um novo na tela.".
+- `GET /api/onboarding/pending/:pending_id` → `{ status: "waiting" | "done" | "expired" | "phone_in_use" }`; com `done` (uma vez só, depois some) → `{ person_id, caregiver_id, device_id, access_code }`; com `phone_in_use` → `{ can_enter: true }`.
+- `POST /api/onboarding/enter/:pending_id` (só se `phone_in_use` e verificado há < 10 min) → nova `access_code` adicionada ao idoso existente → mesma forma de `done`.
+- `POST /api/onboarding/session` (Bearer access) → `{ person_id, caregiver_id, device_id }` + touch; 401.
+- `POST /api/onboarding/leave` (Bearer access) → `deactivateDemoPerson` + `deletePersonData` + fecha canais ao vivo do idoso.
+- [ ] Testes puros: código, HMAC, parse de `NOLIE 123456` (variações), limites por IP/global.
+- [ ] Testes de rota/webhook com gateway falso: fluxo feliz; código errado/expirado; mesmo número com cadastro ativo → `phone_in_use` → `enter`; callee igual ao dono; 21º → `slots_full`; modo "0" → 404.
+- [ ] Commit `feat(api): evaluator signup confirmed by a WhatsApp message to Nolie`.
 
-### Task 3: API — cadastro com código no WhatsApp
+### Task 5: API — bloqueio por padrão com o código de acesso
 
-**Files:** Create `api/src/onboarding/codes.ts`, `api/src/onboarding/routes.ts`, `api/src/onboarding/geocode.ts`; Modify `api/src/app.ts`, `api/src/server.ts`; Test `api/test/onboarding/codes.test.ts`, `api/test/onboarding/routes.test.ts`.
+**Files:** Create `api/src/routes/access.ts` (hook global `preHandler` em `buildApp` no modo "1"); Modify `routes/clips.ts` (dono via `clip.device_id`; `ClipStore` com chave `device_id:clip_id`), `voice/routes.ts` (`.ics` e TTS; `check_token` com 128 bits), `routes/location.ts`, `alerts/incident` view (`clip.url` assinado); `web`-facing: nenhuma; Test `api/test/access.test.ts` (Mongo, `boot()` com 2 cadastros).
+**Produces:**
+- `resolveAccess(request): Promise<{ personId } | null>` (Bearer ou `?sig=` assinado para áudio/`.ics`, válidos 30 min).
+- Regra: modo "1" → todo `/api/*` e `/ws/*` exige acesso, exceto a lista pública (`/api/onboarding/*`, `/health`, webhooks, `/api/voice/c/`, `/api/voice/v1/check/`, callback do Google); rotas com `:personId`, `/v1/elders/:id`, ou recursos por id (incidente, clipe, frase, evento, ação, consulta, `.ics`, tarefa, conversa) só respondem se o dono = idoso do acesso; corpo com `elder_id` checado no `preHandler`; rota desconhecida → 403. `DEMO_TOKEN` e `LOCATION_TOKEN` → 401 no modo "1". Desativação fecha os sockets do idoso.
+- `signedUrl(path, personId, ttlS)` para `clip.url` e links de `.ics`.
+- [ ] Teste de matriz por grupo de rota (A 2xx, B 403, sem acesso 401), áudio por `<audio src>` com `?sig=`, modo "0" igual.
+- [ ] Commit `feat(api): evaluator mode denies everything but the evaluator's own Seu José`.
 
-**Interfaces — Consumes:** Task 1, Task 2, `WhatsAppClient.sendTemplate` (`alerts/escalation/providers/whatsapp-client.ts`).
-**Produces (todas sem bearer; só existem com `ONBOARDING_REQUIRED=1`):**
-- `GET /api/onboarding/config` → `{ required: boolean, slots_left: number }` (existe sempre; `required:false` quando desligado).
-- `POST /api/onboarding/code` `{ phone }` → `{ ok: true, expires_in_s: 600, dev_code?: string }`; 409 `phone_in_use` (com `{ can_reopen: true }`), 429 `too_many_codes`, 503 `slots_full`, 502 `whatsapp_failed`.
-- `POST /api/onboarding` `{ name 1–80, phone, code, callee?: { name, phone } | null, wait_s ∈ {30,60,120,180,300}, address 3–200, city 2–80 }` → `{ person_id, caregiver_id, device_id, device_token, access_code }`; 400 `code_invalid` (com `attempts_left`), 410 `code_expired`, 429 `too_many_attempts`, 409 `phone_in_use`, 503 `slots_full`. Idempotente: o mesmo telefone + código válido já consumido devolve o mesmo resultado em até 10 min.
-- `POST /api/onboarding/reopen` `{ phone }` → manda ao WhatsApp do dono um link `${WEB_PUBLIC_URL}/entrar/<access_code novo>` (gira o código) → `{ ok: true }` (sempre 200, para não revelar quem existe).
-- `POST /api/onboarding/geocode` `{ lat, lon }` → `{ address, city }` (Nominatim, User-Agent genérico `nolie-demo`, timeout 5 s; 502 `geocode_failed`).
-- `POST /api/onboarding/session` (Bearer access_code) → `{ person_id, caregiver_id, device_id }` + `touchDemoPerson`; 401 se inválido/inativo.
-- `POST /api/onboarding/leave` (Bearer access_code) → desativa o idoso.
-- `POST /api/admin/demo/reset` (Bearer `DEMO_ADMIN_TOKEN`; rota só existe com a variável) → desativa todos os demo e apaga recados, tarefas, alertas, conversas deles.
-- `sendVerificationCode(client, phone, code)` usa o template `WHATSAPP_TEMPLATE_AUTH` (`params: [code]`, botão de copiar código se o template tiver).
+### Task 6: API — canais ao vivo e pulseira
 
-- [ ] Testes de `codes.ts` (puros): gera 6 dígitos; valida; expira em 10 min; 5 tentativas; 3 envios/h por número; guarda hash.
-- [ ] Testes de rotas (inject, client WhatsApp falso): fluxo feliz cria tudo (Task 2) e devolve os 5 campos; cada erro listado; `phone_in_use` com outro cadastro ativo; o 21º → `slots_full`; com `ONBOARDING_REQUIRED=0` as rotas (menos `config`) dão 404; `dev_code` só com `ONBOARDING_DEV_CODE=1`.
-- [ ] Implementar; verificação ao vivo com `ONBOARDING_DEV_CODE=1`; commit `feat(api): evaluator signup with a WhatsApp code`.
+**Files:** `api/src/ws/{dashboard,device,phone}.ts`; Test `api/test/ws-isolation.test.ts`.
+**Produces:** no modo "1": `/ws/dashboard` e `/ws/phone` recebem o código na primeira mensagem `{type:"auth", access}` (nada antes disso; recusa e fecha com 4401); o dashboard entrega só mensagens do idoso (`incident_updated`, `voice_updated`, `device_status`/eventos/`clip_ready` pelo dono do `device_id`, `location` marcada) e descarta tipos desconhecidos; `/ws/device` exige `{type:"auth", access}` e só aceita a pulseira daquele idoso, presa ao `device_id` do auth.
+- [ ] Testes: dois cadastros sem vazamento; troca de `device_id` recusada; sem auth → 4401; modo "0" com `ws.test.ts` etc. sem mudança.
+- [ ] Commit `feat(api): live channels and the wristband speak only for the evaluator's Seu José`.
 
-### Task 4: API — código de acesso como credencial das rotas do idoso
+### Task 7: API — vários idosos, WhatsApp só para verificados
 
-**Files:** Create `api/src/routes/access.ts`; Modify `routes/authorize.ts`, `routes/policy.ts`, `routes/dashboard.ts`, `routes/incidents.ts`, `routes/clips.ts`, `voice/person-routes.ts` (`guardPersonRoutes`), `voice/family-routes.ts`, `voice/conversation-routes.ts`, `agent/routes.ts`, `agent/consultations.ts`, `voice/routes.ts` (hook do prefixo); Test `api/test/access.test.ts` (Mongo suite com `boot()` + 2 cadastros).
+**Files:** `api/src/voice/index.ts`; `agent/channels/whatsapp/router.ts`; `agent/proactive/engine.ts`; `agent/clarify/engine.ts` (`personIds` vira `() => Promise<string[]>`); `agent/channels/whatsapp/gateway.ts`; `voice/whatsapp-notifier.ts`; `alerts/escalation/conductor.ts` (pulo de canal para não verificados); `voice/google-config.ts` (sem `GOOGLE_CALENDAR_ID` para demo); Tests nos arquivos existentes + `api/test/onboarding/serving.test.ts`.
+**Produces:** `personIds()` = modo "1" ? ativos : `[DEMO_PERSON_ID]`; lab desligado no modo "1"; no modo "1" o remetente é resolvido só por `findActiveDemoPersonByOwnerPhone`; o dono não muda telefone por `PUT .../profile` nem `/family` (409 `owner_phone_locked`); membro com telefone de dono de outro cadastro → 409 `phone_in_use`; WhatsApp sai só para o dono verificado (gateway/notifier/escalada; outros membros ficam "Sem consentimento"); limite de envios por idoso/dia (WhatsApp 200, ligação 20).
+- [ ] Testes: WhatsApp de B não cai em A mesmo com o número de B como "outra pessoa" de A; recados/alerta chegam ao dono; limites; modo "0" igual.
+- [ ] Commit `feat(api): serve every demo Seu José and message only verified owners`.
 
-**Interfaces — Produces:**
-- `accessOf(request): Promise<{ personId: string } | "legacy" | null>` — com `ONBOARDING_REQUIRED=0`: comportamento atual (`DEMO_TOKEN`) → `"legacy"`/null; com 1: Bearer = access_code → idoso ativo (via hash) ou null; atualiza `last_used_at` no máximo 1×/min.
-- `requirePerson(request, personId): Promise<boolean>` — usado pelas rotas com `:personId`.
-- Resolução de dono para rotas sem `:personId`: incidente (`incident.person_id`), clipe (via incidente), `/api/voice/v1/utterances|events|actions|appointments/:id` (`elder_id` do registro), `/v1/elders/:id`, `/v1/ingest/*` e `/v1/dev/reset` (`elder_id` do corpo/consulta), `agent/preferences` e `consultations` (`caregiver_id` precisa ser membro do idoso). Públicos continuam públicos (`/c/`, `/v1/check/`, `/oauth/google/callback`, `/health`, webhooks).
+### Task 8: Web — sessão, 401 e trava (após Task 1 aprovada)
 
-- [ ] Teste de matriz: para cada grupo de rota acima, A com o próprio código → 2xx; B com o código de B na rota de A → 403; sem código → 401; com `ONBOARDING_REQUIRED=0` os testes de 401/200 existentes continuam passando.
-- [ ] Implementar; suíte completa verde; commit `feat(api): the evaluator's access code guards every route of their Seu José`.
+**Files:** Create `web/src/lib/session.ts` (+ test), `web/src/features/onboarding/gate.ts` (+ test); Modify `web/src/lib/api.ts` (constantes no load, `TOKEN`, `wsUrl` sem código na URL, envio do `auth` nos sockets, 401/4401 → `clearSession` + `location.replace('/comecar?motivo=expirou')`), `features/pulseira/{device.ts,location.ts}`, `routes/pulseira.tsx`, `main.tsx`/`router.tsx` (boot: `config` → se `required` valida a sessão com `/session` antes de montar o router; `required=false` ignora sessão salva), `components/layout.tsx` (guarda fora do `AgenteProvider`), `features/alerta/data.ts`, `features/settings/profile-link.tsx` (sem fallback "Maria").
+**Produces:** `Session = { personId; caregiverId; deviceId; accessCode }`; `readSession/saveSession/clearSession` (`nolie-session-v1`); `gateTarget(required, sessionValid, path)` com `?next=` preservado; listener de `storage` que recarrega outras abas; sem `API_URL` → `required=false` sem chamada.
+- [ ] Testes puros; navegador nos dois modos (sessão inválida → `/comecar?motivo=expirou`; nenhum dado de exemplo aparece no modo "1").
+- [ ] Commit `feat(web): the evaluator's session drives the platform`.
 
-### Task 5: API — canais ao vivo isolados
+### Task 9: Web — `/comecar` e confirmação pelo WhatsApp (após Task 1)
 
-**Files:** `api/src/ws/dashboard.ts`, `api/src/ws/device.ts`, `api/src/ws/phone.ts`, `routes/location.ts`; Test `api/test/ws-isolation.test.ts` (padrão de `ws.test.ts`).
+**Files:** Create `web/src/routes/comecar.tsx`, `web/src/features/onboarding/{form.ts,form.test.ts,confirm-step.tsx}`; Modify `web/src/router.tsx`, `routes/landing.tsx`, `features/landing/{family.tsx,hero.tsx}`, `features/entrada/qr-modal.tsx`, `routes/entrada.tsx` (CTAs "Entrar na plataforma" → `/comecar` ou `/painel`).
+**Produces:** `validateSignup(form)`, `toStartBody(form)` (puros). Fluxo: formulário → `POST /start` → passo de confirmação (código grande, botão `wa_link`, consulta `pending` a cada 2 s até 10 min) → `done` → `saveSession` → `location.replace('/pronto')`; `phone_in_use` → "Entrar no meu cadastro" (`/enter`); `expired` → "Gerar novo código". Endereço digitado (geolocalização é Parte 2).
+- [ ] Testes puros; navegador 1280/375 seguindo o Paper; fluxo completo com um WhatsApp real.
+- [ ] Commit `feat(web): evaluator signup confirmed through WhatsApp`.
 
-**Interfaces — Produces:**
-- `/ws/dashboard?access=<code>`: com a exigência, recusa sem código válido; entrega só mensagens do idoso: `incident_updated` (`incident.person_id`), `voice_updated` (`person_id`), `device_status` e eventos de pulseira (dono do `device_id`), `clip_ready` (dono do incidente), `location` (só se marcada com o idoso).
-- `/ws/device?device_id=<id>&token=<t>`: com a exigência, confere `sha256(token) === device.token_hash` e o idoso ativo antes de aceitar; um socket fica preso ao `device_id` do handshake (mensagem com outro `device_id` é recusada com erro).
-- `/ws/phone?access=<code>` e rotas de localização: com a exigência, a localização é marcada com o idoso do código.
+### Task 10: Web — modal do Seu José, "Pronto", pulseira pareada, sair (após Task 1)
 
-- [ ] Testes: dois cadastros; incidente do A não chega ao dashboard do B; pulseira com token errado recusada; troca de `device_id` recusada; com a exigência desligada, `ws.test.ts` etc. passam sem mudança.
-- [ ] Implementar; commit `feat(api): live channels only carry the evaluator's own Seu José`.
+**Files:** Create `web/src/routes/pronto.tsx`, `web/src/features/onboarding/seu-jose-modal.tsx`; Modify `web/src/router.tsx` (`/pronto` permitido pela trava), `routes/pulseira.tsx` (com `?c=`: troca pela sessão via `/session`, remove o parâmetro com `history.replaceState`, recarrega, e só monta a pulseira depois; em navegador embutido não consome `?c=`), `routes/config.tsx` ("Sair e recomeçar" → `/leave`).
+**Produces:** `/pronto` (lê a sessão do load fresco): modal do Seu José (remédios e médicos do idoso) → tela com QR para `${WEB_PUBLIC_URL || origin}/pulseira?c=<código>`, "Abrir a pulseira neste celular" em tela pequena, "Fale com a Nolie no WhatsApp" (`wa.me/<número>?text=Oi`), roteiro de 4 passos, "Abrir o Painel", Google opcional com aviso (retorno em `/config?tab=apps`).
+- [ ] Navegador 1280/375; celular pareado conecta e recebe a queda; "Sair e recomeçar" volta a `/comecar`.
+- [ ] Commit `feat(web): Seu José summary, the ready screen and phone pairing`.
 
-### Task 6: API — servir todos os idosos de demonstração e WhatsApp para os cadastrados
+### Task 11 (Parte 2): Expiração
 
-**Files:** `api/src/voice/index.ts` (providers `personIds`, lab), `api/src/server.ts` (seed fixo e condições de WhatsApp), `api/src/agent/channels/whatsapp/gateway.ts`, `api/src/voice/whatsapp-notifier.ts`; Tests nos arquivos de teste existentes de router/gateway/notifier + `api/test/onboarding/serving.test.ts`.
+`api/src/onboarding/expiry.ts` + `server.ts`: `expireIdleDemoPersons(repo, now, ttlDays)` a cada hora; desativa, apaga dados e fecha canais. Testes: 15 dias expira, 13 não; vaga e telefone liberados. Commit `feat(api): idle demo Seu José expire`.
 
-**Interfaces — Produces:**
-- `personIds()` = `ONBOARDING_REQUIRED ? listActiveDemoPersonIds() : [DEMO_PERSON_ID]` (router, proativo, clarify; o lab segue o demo fixo).
-- Com a exigência ligada o seed fixo não roda e o Seu José fixo não é servido.
-- `isAllowedRecipient(phone): Promise<boolean>` = lista fixa OU (`WHATSAPP_ALLOW_FAMILY=1` e o telefone é de cuidador de um idoso ativo); gateway e notifier usam isso; com `WHATSAPP_ALLOW_FAMILY=1` listas vazias não desligam o agente nem os recados.
-- Limite de envios por idoso: 100 (contador em memória por `personId`, zerado ao desativar).
+### Task 12 (Parte 2): Limpeza geral
 
-- [ ] Testes: o WhatsApp de um avaliador cai no Seu José dele (dois cadastros); recados e alerta saem para o número cadastrado sem estar na lista fixa; número fora de tudo continua bloqueado; exigência desligada = como hoje.
-- [ ] Implementar; commit `feat(api): serve every active demo Seu José and message their verified family`.
+`POST /api/admin/demo/reset` (Bearer `DEMO_ADMIN_TOKEN`, rota só existe com a variável): desativa e apaga todos os idosos de demonstração. Só por curl (sem tela). Testes de autorização e efeito. Commit `feat(api): admin reset of every demo Seu José`.
 
-### Task 7: API — expiração
+### Task 13 (Parte 2): Endereço pela localização
 
-**Files:** Create `api/src/onboarding/expiry.ts`; Modify `api/src/server.ts`; Test `api/test/onboarding/expiry.test.ts`.
-**Produces:** `expireIdleDemoPersons(repo, now, ttlDays): Promise<string[]>` rodando a cada hora (com relógio injetável) e desativando quem está parado há mais de `DEMO_TTL_DAYS`.
-- [ ] Testes: parado há 8 dias expira; 6 dias não; expirado libera vaga e telefone (novo cadastro com o mesmo número funciona).
-- [ ] Implementar; commit `feat(api): idle demo Seu José expire after a week`.
+`POST /api/onboarding/geocode` `{lat, lon}` (Nominatim, User-Agent `nolie-demo`, 1 req/s global, 5 s timeout) e o botão "Usar minha localização atual" em `/comecar` (do Paper). Testes da rota com fetch falso. Commit `feat: fill the address from the current location`.
 
-### Task 8: Web — sessão no lugar das constantes
+### Task 14: Verificação de ponta a ponta (fecha cada parte)
 
-**Files:** Create `web/src/lib/session.ts` + `session.test.ts`; Modify `web/src/lib/api.ts` (constantes, `TOKEN`, `wsUrl`/`connectLive`/`connectDashboard` com `?access=`), `web/src/features/pulseira/device.ts` + `routes/pulseira.tsx` (`device_id` e `token` na URL do WS), `features/alerta/data.ts` (literais).
+- [ ] API modo "1", `TWILIO_CALLS=off`, banco próprio, `DEMO_MAX_ACTIVE=2`. Avaliador A no navegador do app, B no Claude in Chrome (armazenamentos separados). Pulseira em aba com `?dev=1` (enviar frase, simular queda); a parte com celular real é do Robério.
+- [ ] Conferir: confirmação pelo WhatsApp com número real (Robério manda a mensagem); A não acessa nada de B (Painel, `/alerta/:id` por URL, áudio, canal ao vivo); escalada de cada queda nas linhas do alerta e no log da API só com os números do próprio cadastro; terceiro cadastro → vagas esgotadas; "Sair e recomeçar" libera; modo "0" igual a hoje.
+- [ ] Docs curtos (`docs/07`, `docs/26`). Commit `docs: evaluator onboarding`.
 
-**Interfaces — Produces:**
-- `type Session = { personId: string; caregiverId: string; deviceId: string; deviceToken?: string; accessCode: string }`
-- `readSession(storage: Pick<Storage,"getItem">): Session | null`, `saveSession(storage, s)`, `clearSession(storage)` (chave `nolie-session-v1`; try/catch).
-- `PERSON_ID`, `CAREGIVER_ID`, `DEVICE_ID` continuam exportados, mas calculados **no carregamento do módulo**: sessão salva → valores da sessão; senão → os atuais. `TOKEN` = `session.accessCode ?? VITE_API_TOKEN`. Depois de criar/restaurar/limpar a sessão a web faz navegação completa (`location.assign`), para todos os módulos lerem os valores novos.
-- `pairPhone(code: string): Promise<Session>` (chama `POST /api/onboarding/session`).
+### Task 15: Relatório completo para o Eric
 
-- [ ] Testes puros de `session.ts` (ler/salvar/limpar, storage que lança erro, sessão inválida ignorada) e da montagem de URLs com `access`/`token`.
-- [ ] Implementar; navegador: sem sessão a web funciona como hoje (exigência desligada); commit `feat(web): the evaluator's session replaces the fixed demo ids`.
-
-### Task 9: Web — trava e entradas (após Task 0 aprovada)
-
-**Files:** `web/src/router.tsx`, `web/src/components/layout.tsx` (guarda), `web/src/routes/landing.tsx`, `features/landing/family.tsx`, `routes/entrada.tsx`, `routes/pulseira.tsx`; Create `web/src/features/onboarding/gate.ts` + teste.
-**Produces:** `useOnboardingConfig()` (lê `/api/onboarding/config`, cache); `gateTarget(required: boolean, hasSession: boolean, path: string): string | null` (puro; testado): rotas da plataforma sem sessão → `/comecar`; `/comecar` com sessão → `/painel`. CTAs da landing para `/comecar` ou `/painel`. Pulseira sem sessão e sem `?c=` → tela "Termine o cadastro no computador para conectar" (do Paper); com `?c=` → `pairPhone` e recarrega.
-- [ ] Testes de `gateTarget`; navegador nos dois modos (exigência ligada/desligada).
-- [ ] Commit `feat(web): the platform asks for the evaluator signup first`.
-
-### Task 10: Web — `/comecar`, código, modal, "Pronto", `/entrar/:code`, sair (após Task 0 aprovada)
-
-**Files:** Create `web/src/routes/comecar.tsx`, `web/src/features/onboarding/{form.ts,form.test.ts,code-step.tsx,seu-jose-modal.tsx,ready.tsx}`, `web/src/routes/entrar.tsx`; Modify `web/src/router.tsx`, `web/src/routes/config.tsx` ("Sair e recomeçar" e, com `?admin=1`, o reset geral pedindo o token).
-**Produces:** `validateSignup(form): Record<string,string>` e `toSignupBody(form)` (puros). Fluxo: formulário (Paper) → `POST /code` → passo do código (reenviar após 60 s; mensagens por erro) → `POST /api/onboarding` → `saveSession` → modal do Seu José (lê remédios e médicos) → "Pronto" (QR via biblioteca já usada em `features/entrada/qr-modal.tsx`, link `${origin}/pulseira?c=<access_code>`, Abrir o Painel, Google opcional) → navegação completa. `/entrar/:code` → `pairPhone` → `/painel`. "Usar minha localização" → `navigator.geolocation` → `POST /geocode` → preenche endereço/cidade editáveis. `phone_in_use` → oferece "Receber link de acesso no WhatsApp" (`/reopen`). Mesmo número para a "outra pessoa" → aviso e sugestão de "Você recebe a mensagem e a ligação".
-- [ ] Testes puros de validação/corpo; navegador 1280/375 seguindo o Paper aprovado; fluxo completo com `ONBOARDING_DEV_CODE=1`.
-- [ ] Commit `feat(web): evaluator signup, Seu José summary and the ready screen`.
-
-### Task 11: Verificação de ponta a ponta com dois avaliadores
-
-- [ ] API com `ONBOARDING_REQUIRED=1`, `ONBOARDING_DEV_CODE=1`, `TWILIO_CALLS=off`, banco próprio. Avaliador A no navegador do app; avaliador B no Chrome (perfil/aba anônima). Cada um: cadastro → modal → Pronto → pulseira no celular/aba (`?c=`) → frase de remédio → queda simulada.
-- [ ] Conferir: A não vê nada de B (Painel, alerta por URL direta, canal ao vivo); cada queda escala só para os números do próprio cadastro; "Sair e recomeçar" libera; o 21º vê vagas esgotadas (com `DEMO_MAX_ACTIVE=2` no teste); com a exigência desligada a plataforma segue como hoje.
-- [ ] Docs: `docs/07-family-and-contacts.md` e `docs/26-features-and-frontend.md` (seção curta do onboarding). Commit `docs: evaluator onboarding`.
-
-### Task 12: Relatório de configuração para o Eric
-
-**Files:** Create `docs/setup/2026-11-29-onboarding-meta-twilio.md`.
-- [ ] Autocontido para quem não conhece a feature: o que ela faz e por quê; Meta: número próprio, verificação do negócio, templates com nome, categoria, idioma, texto e variáveis exatos (`nolie_codigo` autenticação com `{{1}}` e botão de copiar; o alerta de queda com os três botões e o link; mensagens do agente fora da janela), webhook (URL, verify token, campos `messages`), números e limites; Twilio: sair do trial, número, `TWILIO_CALLS`, webhooks que a API expõe; todas as variáveis novas e alteradas com exemplo e onde ficam; roteiro de teste passo a passo com o resultado esperado; diagnóstico das falhas mais prováveis (template não aprovado, fora da janela de 24 h, número não verificado, assinatura do webhook, `ONBOARDING_DEV_CODE` ligado por engano).
-- [ ] Revisão do texto pelo Robério; commit `docs: Meta and Twilio setup for the evaluator onboarding`.
+**File:** `docs/setup/2026-11-29-onboarding-meta-twilio.md`.
+- [ ] Autocontido para quem não conhece a feature: o que faz e por quê; tudo da checklist da Task 0 com o passo a passo; que a verificação é o avaliador mandando "NOLIE <código>" (sem template); variáveis novas e alteradas com exemplo; o ambiente do palco separado; roteiro de teste com resultado esperado; diagnóstico (template não aprovado, fora da janela de 24 h, número não registrado, webhook sem assinatura, Google em Testing, limites de envio).
+- [ ] Revisão do Robério; commit `docs: Meta and Twilio setup for the evaluator onboarding`.
