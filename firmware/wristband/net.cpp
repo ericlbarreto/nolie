@@ -114,7 +114,11 @@ void netTask(void*) {
 
     if (!wsStarted) {
       snprintf(authHeader, sizeof(authHeader), "Authorization: Bearer %s", DEVICE_TOKEN);
+#if SERVER_TLS
+      ws.beginSSL(SERVER_HOST, SERVER_PORT, "/ws/device");  // no fingerprint and no CA: encrypted, certificate not checked
+#else
       ws.begin(SERVER_HOST, SERVER_PORT, "/ws/device");
+#endif
       ws.setExtraHeaders(authHeader);
       ws.onEvent(onWsEvent);
       ws.setReconnectInterval(2000);

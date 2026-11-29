@@ -48,6 +48,8 @@ ListenView listenView();
 /// "Certo" (true) or "Corrigir" (false) for the last answer, while its correction window is open.
 /// Returns false if there is nothing to decide.
 bool listenDecide(bool ok);
+/// True once after the server answered that a phrase was urgent ("socorro, cai"). The caller runs the "Voce esta bem?" alarm.
+bool listenTakeUrgent();
 
 #if ENABLE_SERIAL_SIM
 /// Bench only: records the next `ms` milliseconds as ONE phrase, without the speech detector, and sends it. Answers the

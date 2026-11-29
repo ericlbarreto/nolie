@@ -104,7 +104,12 @@ static void onImpact(float g, bool strong, uint32_t freeFallMs) {
   setMode(Mode::CHECKING);
 }
 
+// The alarm can come from a fall (sensor) or from a phrase ("socorro, cai"). A spoken one has no incident on the server
+// yet: nobody answering, or B, sends an SOS (the server alerts the family); A cancels and nothing is sent.
+static bool alarmFromVoice = false;
+
 static void onChecked(float mad, float gyroMedian, bool calm) {
+  alarmFromVoice = false;
   EventHeader h = nextHeader();
   emit(h, jsonFallChecked(h, incidentRef, mad, gyroMedian, calm));
   if (calm) {
@@ -217,11 +222,18 @@ static void drawConfigBanner() {
 // ---- listening -----------------------------------------------------------------------------------------------
 
 static uint32_t listenIdleSince = 0;
+// B starts listening on release ("clicked"), but stops it on press. Without this, the release of the press that stopped
+// the session lands on the main screen as a new click and starts listening again at once.
+static bool bPressedOnMonitor = false;
+static bool listenStopping = false;       // B asked to stop: leave for the main screen as soon as the microphone is closed
+static bool listenResultPending = false;  // the last phrase is still with the server: its answer is shown on the main screen
 static uint32_t lastListenDraw = 0;
 
 static void startListening() {
   if (listenStart()) {
     listenIdleSince = 0;
+    listenStopping = false;
+    listenResultPending = false;
     setMode(Mode::LISTEN);
     return;
   }
@@ -319,11 +331,22 @@ static void handleListening(uint32_t now) {
     return;
   }
   if (M5.BtnA.wasPressed()) listenDecide(true);                                           // "Certo"
-  if (M5.BtnB.wasPressed() && !listenDecide(false)) listenStop();                           // "Corrigir" if it can, else stop
-  if (M5.BtnB.wasHold()) listenStop();
+  if (M5.BtnB.wasPressed() && !listenDecide(false)) { listenStop(); listenStopping = true; }  // "Corrigir" if it can, else stop
+  if (M5.BtnB.wasHold()) { listenStop(); listenStopping = true; }
 
   // The session is over and nothing is on its way to the server: leave once the last answer was read.
   const bool pending = v.state == ListenState::Sending || v.state == ListenState::Waiting;
+  // Stopped with B: back to the main screen at once. A phrase still with the server finishes in the background.
+  if (!v.active && (listenStopping || pending)) {
+    snprintf(visorText, sizeof(visorText), "%s", pending ? "Escuta parada. Enviando a ultima frase..." : "Escuta parada.");
+    visorUntil = millis() + (pending ? 20000 : 2500);
+    lastVisorDraw = 0;
+    listenResultPending = pending;
+    listenStopping = false;
+    listenIdleSince = 0;
+    setMode(Mode::MONITOR);
+    return;
+  }
   if (!v.active && !pending) {
     if (!listenIdleSince) listenIdleSince = now;
     if (v.state == ListenState::Off || now - listenIdleSince > 4000) {
@@ -472,6 +495,18 @@ void loop() {
     case Mode::MONITOR:
     case Mode::CHECKING:
     case Mode::LISTEN: {
+#if ENABLE_LISTEN
+      // "Socorro, cai" heard: the same "Voce esta bem?" countdown as a fall, then an SOS if nobody answers.
+      if ((mode == Mode::LISTEN || mode == Mode::MONITOR) && listenTakeUrgent()) {
+        Serial.println("voz: frase urgente, perguntando se esta bem");
+        listenAbort();
+        listenResultPending = false;
+        alarmFromVoice = true;
+        setMode(Mode::ALARM);
+        beep(2000, 200);
+        break;
+      }
+#endif
       DetectorEvent e = detector.feed(now, mag, gyro);
       if (e.kind == DetectorEventKind::Impact) {
 #if ENABLE_LISTEN
@@ -482,10 +517,25 @@ void loop() {
         onChecked(e.mad_g, e.gyro_median_dps, e.calm);
       }
       if (mode == Mode::MONITOR) {
+#if ENABLE_LISTEN
+        if (listenResultPending) {  // the answer to the last phrase, once the server has it
+          const ListenView lv = listenView();
+          if (lv.state == ListenState::Result && lv.title[0]) {
+            snprintf(visorText, sizeof(visorText), "%s - %s", lv.title, lv.subtitle);
+            visorUntil = millis() + 8000;
+            lastVisorDraw = 0;
+            listenResultPending = false;
+          } else if (lv.active || (lv.state != ListenState::Sending && lv.state != ListenState::Waiting)) {
+            if (lv.note[0]) { snprintf(visorText, sizeof(visorText), "%s", lv.note); visorUntil = millis() + 4000; lastVisorDraw = 0; }
+            listenResultPending = false;
+          }
+        }
+        if (M5.BtnB.wasPressed()) bPressedOnMonitor = true;  // this press began here: its release may start listening
+#endif
         if (M5.BtnA.pressedFor(SOS_HOLD_MS)) sendSos();
 #if ENABLE_LISTEN
-        else if (M5.BtnB.wasHold()) simulateFall();
-        else if (M5.BtnB.wasClicked()) startListening();
+        else if (M5.BtnB.wasHold()) { bPressedOnMonitor = false; simulateFall(); }
+        else if (M5.BtnB.wasClicked() && bPressedOnMonitor) { bPressedOnMonitor = false; startListening(); }
 #else
         else if (M5.BtnB.wasPressed()) simulateFall();
 #endif
@@ -510,6 +560,20 @@ void loop() {
         beep(2200, 250);
       }
       drawAlarm();
+      if (alarmFromVoice) {
+        if (M5.BtnA.wasPressed()) {  // "estou bem": it was not an emergency, nothing goes out
+          Serial.println("voz: socorro cancelado (estou bem)");
+          alarmFromVoice = false;
+          beep(1200, 150);
+          setMode(Mode::MONITOR);
+        } else if (M5.BtnB.wasPressed() || now - modeSince >= CANCEL_MS) {
+          Serial.println("voz: socorro sem resposta ou pediu ajuda: SOS");
+          alarmFromVoice = false;
+          sendSos();
+          snprintf(sentReason, sizeof(sentReason), "PEDIU SOCORRO (voz)");
+        }
+        break;
+      }
       if (M5.BtnA.wasPressed()) {  // "estou bem"
         EventHeader h = nextHeader();
         emit(h, jsonTriageAnswer(h, incidentRef, true));

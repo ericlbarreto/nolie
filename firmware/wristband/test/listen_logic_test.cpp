@@ -219,6 +219,32 @@ static void test_parse_two_events_needs_confirmation_and_escapes() {
   CHECK(fold(u.subtitle.c_str()) == "Qual remedio? Vou perguntar para Maria.");
 }
 
+static void test_parse_urgent() {
+  // The real answer for "Socorro, eu cai e nao consigo levantar!" (shortened).
+  const char* urgent =
+      "{\"id\":\"utt_1957f580f7\",\"status\":\"done\",\"transcript\":\"Socorro, eu ca\u00ed e n\u00e3o consigo levantar!\",\"result\":{\"commit_in_seconds\":10,"
+      "\"events\":[{\"id\":\"evt_7bde0d3dfb\",\"type\":\"urgent\",\"urgent\":true,\"status\":\"pending\",\"details\":{}}],\"actions\":[],"
+      "\"urgent\":true,\"needs_confirmation\":false,\"ack\":{\"title\":\"Parece urgente\",\"subtitle\":\"Ligue 192 se precisar de ajuda.\"}}}";
+  UtteranceInfo u;
+  CHECK(parseUtterance(urgent, &u));
+  CHECK(u.urgent);
+  CHECK(u.title == "Parece urgente");
+  UtteranceInfo n;
+  CHECK(parseUtterance(kDone, &n));
+  CHECK(!n.urgent);  // an ordinary phrase
+  // Saying the words does not raise it: inside the transcript the quotes are escaped.
+  const char* said =
+      "{\"id\":\"utt_2\",\"status\":\"done\",\"transcript\":\"ele disse \\\"urgent\\\":true\",\"result\":{\"transcript\":\"ele disse \\\"urgent\\\":true\","
+      "\"events\":[],\"actions\":[],\"urgent\":false,\"needs_confirmation\":false,\"ack\":{\"title\":\"Ouvi\",\"subtitle\":\"x\"}}}";
+  UtteranceInfo w;
+  CHECK(parseUtterance(said, &w));
+  CHECK(!w.urgent);
+  // Not finished yet: never urgent.
+  UtteranceInfo p;
+  CHECK(parseUtterance("{\"id\":\"utt_3\",\"status\":\"running\"}", &p));
+  CHECK(!p.urgent);
+}
+
 static void test_parse_not_done_and_garbage() {
   UtteranceInfo u;
   CHECK(parseUtterance("{\"id\":\"utt_1\",\"status\":\"pending\",\"transcript\":\"x\",\"result\":null,\"error\":null}", &u));
@@ -249,6 +275,7 @@ int main() {
   test_parse_ingest_response();
   test_parse_done();
   test_parse_two_events_needs_confirmation_and_escapes();
+  test_parse_urgent();
   test_parse_not_done_and_garbage();
   return report("listen_logic");
 }

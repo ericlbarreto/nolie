@@ -1,6 +1,7 @@
 #include "listen.h"
 
 #include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #if ENABLE_SERIAL_SIM
 #include <mbedtls/base64.h>
 #endif
@@ -304,7 +305,13 @@ int httpCall(const char* method, const std::string& path, const uint8_t* data, s
   HTTPClient http;
   http.setReuse(false);
   http.setTimeout(20000);
+#if SERVER_TLS
+  WiFiClientSecure tls;
+  tls.setInsecure();  // encrypted, certificate not checked (see SERVER_TLS in config.h)
+  if (!http.begin(tls, SERVER_HOST, SERVER_PORT, path.c_str(), true)) return -1;
+#else
   if (!http.begin(SERVER_HOST, SERVER_PORT, path.c_str())) return -1;
+#endif
 #ifdef LISTEN_API_TOKEN
   http.addHeader("Authorization", "Bearer " LISTEN_API_TOKEN);
 #endif
@@ -326,7 +333,10 @@ int httpCall(const char* method, const std::string& path, const uint8_t* data, s
   return code;
 }
 
+std::atomic<bool> urgentHeard{false};
+
 void showResult(const UtteranceInfo& u) {
+  if (u.urgent) urgentHeard = true;
   Lock l;
   asciiFold(u.title.c_str(), view.title, sizeof(view.title));
   asciiFold(u.subtitle.c_str(), view.subtitle, sizeof(view.subtitle));
@@ -483,6 +493,8 @@ void listenAbort() {
 }
 
 bool listenActive() { return active.load(); }
+
+bool listenTakeUrgent() { return urgentHeard.exchange(false); }
 
 ListenView listenView() {
   Lock l;

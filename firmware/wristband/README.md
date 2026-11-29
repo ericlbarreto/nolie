@@ -105,6 +105,10 @@ python3 firmware/tools/bench.py --port /dev/cu.usbserial-XXXX --api http://127.0
 
 It sends `SIM_FALL` over USB and waits for the new incident on the server.
 
+## Deployed API (HTTPS)
+
+A deployed API (Railway) only answers on HTTPS, port 443. In `secrets.h` put the host name only (no `https://`, no slash), `SERVER_PORT 443` and `SERVER_TLS 1`. With `SERVER_TLS 1` the device socket uses WSS and the phrase uploads use HTTPS. The connection is encrypted but the server certificate is **not checked** yet (no CA bundle on the device): fine for a pilot, not for production. If the API has `DEMO_TOKEN` set, also define `LISTEN_API_TOKEN` with it, or the phrase uploads get 401. The device socket has no token check yet. `~/OpenBot/Shared/nolie-gravar-pulseira.sh` does this when run with `NOLIE_API_URL=https://...`.
+
 ## Secrets
 
 `secrets.h` is git-ignored. Never commit it, and never paste its contents in chat.

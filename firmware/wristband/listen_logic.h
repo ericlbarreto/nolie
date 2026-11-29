@@ -126,6 +126,7 @@ struct UtteranceInfo {
   std::vector<std::string> eventIds;  // the events this phrase produced (at most 6), for Certo / Corrigir
   bool needsConfirmation = false;     // a caregiver must check it: "Certo" does not release it
   int commitSeconds = 0;              // how long the correction window lasts
+  bool urgent = false;                // "socorro, cai": the wristband asks "Voce esta bem?" and sends an SOS if nobody answers
 };
 
 /// Reads `GET /api/voice/v1/utterances/:id`. Returns false if the text is not that answer.

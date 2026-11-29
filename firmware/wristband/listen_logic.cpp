@@ -371,6 +371,10 @@ bool parseUtterance(const std::string& json, UtteranceInfo* out) {
     }
   }
 
+  // Urgent ("socorro", "cai e nao consigo levantar"): the phrase or any of its events. An escaped quote inside the
+  // transcript ("\\\"urgent\\\":true") never matches, so a person cannot raise it by saying the words.
+  out->urgent = json.find("\"urgent\":true", resultAt) != std::string::npos;
+
   const size_t ackAt = json.find("\"ack\":{", resultAt);
   if (ackAt != std::string::npos) {
     findString(json, "title", ackAt, &out->title);
