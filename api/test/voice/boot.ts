@@ -10,6 +10,7 @@ import type { WhatsAppGateway } from "../../src/agent/channels/whatsapp/gateway.
 import type { InboundMessage } from "../../src/agent/channels/whatsapp/inbound.js";
 import { metaSignature } from "../../src/alerts/escalation/providers/signatures.js";
 import { demoPharmacies, demoPrices, type Notifier } from "../../src/voice/providers.js";
+import type { GeocodeOptions } from "../../src/onboarding/geocode.js";
 import { RUN } from "./harness.js";
 
 /**
@@ -57,6 +58,8 @@ export async function boot(extra: {
   seedFixed?: boolean;
   /** Folder for the fall clips (default: memory only). */
   clipsDir?: string;
+  /** Evaluator mode: the reverse-geocode lookup (a fake fetch). */
+  geocode?: GeocodeOptions;
 } = {}) {
   await mongoose.disconnect();
   await mongoose.connect(mongoUri(`t_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true });
@@ -69,7 +72,7 @@ export async function boot(extra: {
   const ob = extra.onboarding === true ? {} : extra.onboarding;
   const wa = extra.whatsapp || ob ? recordingGateway() : undefined;
   const app = await buildApp({
-    repository, clock: () => clock, demoToken: extra.demoToken, clipsDir: extra.clipsDir, locationToken: extra.locationToken, webOrigin: "http://localhost:5173",
+    repository, ...(extra.geocode ? { geocode: extra.geocode } : {}), clock: () => clock, demoToken: extra.demoToken, clipsDir: extra.clipsDir, locationToken: extra.locationToken, webOrigin: "http://localhost:5173",
     ...(wa ? { webhooks: { whatsapp: { appSecret: WA_APP_SECRET, verifyToken: "verify-123" } } } : {}),
     ...(ob ? {
       onboarding: {

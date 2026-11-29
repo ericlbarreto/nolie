@@ -1,18 +1,20 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Navigate, useSearchParams } from "react-router";
-import { ApiCodeError, apiPostCoded } from "../lib/api";
+import { API_URL, ApiCodeError, apiPostCoded } from "../lib/api";
 import { getBoot } from "../lib/session";
 import { ConfirmStep } from "../features/onboarding/confirm-step";
 import { useOnboardingConfig } from "../features/onboarding/config";
 import { comecarRedirect } from "../features/onboarding/entry";
 import { darkButton, OnboardingHeader, SlotsFullCard, StateCard, WhatsAppIcon } from "../features/onboarding/ui";
 import { emptySignup, startError, toStartBody, validateSignup, waitLabel, WAIT_OPTIONS, type SignupErrors, type SignupForm, type StartAnswer } from "../features/onboarding/form";
+import { answerFailure, canUseLocation, CHECK_NUMBER_HINT, fetchAddress, fillAddress, locationErrorMessage, positionFailure } from "../features/onboarding/geocode";
 import { formatPhone } from "../features/settings/phone";
 
 /**
  * `/comecar`, the evaluator signup (Paper "Onboarding · 1 Começar" and "2 Confirmar pelo WhatsApp"): three
  * short blocks, then the WhatsApp confirmation. There is no phone field for the evaluator: the number that
- * sends the code becomes the owner. The address is typed ("Usar minha localização atual" comes in Part 2).
+ * sends the code becomes the owner. The address is typed, or filled from the
+ * current location ("Usar minha localização atual", still editable).
  */
 
 const field =
@@ -87,6 +89,29 @@ function SignupFormView({ form, setForm, errors, sending, sendError, onSubmit }:
   const uid = useId();
   const id = (k: keyof SignupErrors) => `${uid}-${k}`;
   const [waitOpen, setWaitOpen] = useState(false);
+  const [locating, setLocating] = useState(false);
+  // The answer lands seconds later: fill onto what the form holds then, not what it held at the tap.
+  const latest = useRef(form);
+  latest.current = form;
+  /** After a fill: "Confira o número da casa."; after a failure: its message (neither blocks typing). */
+  const [locationNote, setLocationNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const canLocate = API_URL !== undefined && canUseLocation({ geolocation: globalThis.navigator?.geolocation, isSecureContext: globalThis.isSecureContext });
+  const useLocation = () => {
+    setLocating(true);
+    setLocationNote(null);
+    const fail = (text: string) => { setLocationNote({ ok: false, text }); setLocating(false); };
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const answer = await fetchAddress(API_URL!, { lat: pos.coords.latitude, lon: pos.coords.longitude }, (url, init) => fetch(url, init));
+        if (answer.kind !== "ok") return fail(locationErrorMessage(answerFailure(answer)));
+        setForm(fillAddress(latest.current, answer));
+        setLocationNote({ ok: true, text: CHECK_NUMBER_HINT });
+        setLocating(false);
+      },
+      (err) => fail(locationErrorMessage(positionFailure(err.code))),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  };
   const set = (k: "name" | "calleeName" | "address" | "city") => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
   const a11y = (k: keyof SignupErrors) => ({ id: id(k), name: k, "aria-invalid": errors[k] ? true : undefined, "aria-describedby": errors[k] ? `${id(k)}-err` : undefined });
 
@@ -188,6 +213,25 @@ function SignupFormView({ form, setForm, errors, sending, sendError, onSubmit }:
             <FieldError id={`${id("city")}-err`} text={errors.city} />
           </div>
         </div>
+        {canLocate && (
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              disabled={locating}
+              onClick={useLocation}
+              className="flex w-fit cursor-pointer items-center gap-[10px] rounded-full border border-rule bg-white px-4 py-[10px] text-[15px] leading-[18px] font-semibold text-ink transition-colors hover:border-ink-muted disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" className="shrink-0">
+                <path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" fill="none" stroke="#4A2C82" strokeWidth="2" />
+                <circle cx="12" cy="9.5" r="2.5" fill="none" stroke="#4A2C82" strokeWidth="2" />
+              </svg>
+              {locating ? "Buscando endereço…" : "Usar minha localização atual"}
+            </button>
+            {locationNote && (
+              <p role={locationNote.ok ? "status" : "alert"} className={`text-[13px] leading-5 ${locationNote.ok ? "text-ink-muted" : "text-urgent"}`}>{locationNote.text}</p>
+            )}
+          </div>
+        )}
       </Block>
 
       <div className="flex flex-col gap-3 border-t border-rule pt-7 md:pl-14">

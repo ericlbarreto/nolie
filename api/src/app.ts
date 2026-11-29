@@ -37,6 +37,7 @@ import { registerVoice, type VoiceHandle, type VoiceOptions } from "./voice/inde
 import { seedVoiceDemo, seedVoiceHome } from "./voice/seed.js";
 import { Onboarding, type OnboardingSettings, type VoiceSide } from "./onboarding/service.js";
 import { registerOnboardingRoutes } from "./onboarding/routes.js";
+import type { GeocodeOptions } from "./onboarding/geocode.js";
 import { registerDemoAdminRoutes } from "./onboarding/admin.js";
 import { registerAccessGuard, urlSigner } from "./routes/access.js";
 import { createOutboundGate } from "./onboarding/outbound.js";
@@ -93,6 +94,8 @@ export interface AppOptions {
   voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock" | "onboarding" | "signLink" | "minimalHealth" | "evaluator">;
   /** Evaluator mode (ONBOARDING_REQUIRED=1): the signup routes and the "NOLIE <code>" WhatsApp confirmation. */
   onboarding?: OnboardingSettings;
+  /** Evaluator mode: the Nominatim lookup behind "Usar minha localização atual". Tests inject a fake fetch and clock. */
+  geocode?: GeocodeOptions;
 }
 
 /** The voice module as the onboarding sees it: seeding a new demo person, erasing a retired one. */
@@ -232,7 +235,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   if (onboarding) app.decorate("onboarding", onboarding);
   // A retired evaluator's sockets close at once (4401: the web app shows "session expired").
   if (onboarding && live) onboarding.onRetire((personId) => live.sockets.closePerson(personId));
-  registerOnboardingRoutes(app, onboarding);
+  registerOnboardingRoutes(app, onboarding, options.geocode);
   if (onboarding && options.onboarding?.adminToken) registerDemoAdminRoutes(app, onboarding, options.onboarding.adminToken);
 
   if (options.voice) {

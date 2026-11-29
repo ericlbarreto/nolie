@@ -3,6 +3,7 @@ import { z } from "zod";
 import { phoneFieldSchema } from "@nolie/shared";
 import { normalizeAccessCode } from "./codes.js";
 import type { Onboarding } from "./service.js";
+import { createGeocoder, type GeocodeOptions } from "./geocode.js";
 
 const name = z.string().trim().min(1).max(80);
 const signupSchema = z.object({
@@ -12,6 +13,9 @@ const signupSchema = z.object({
   address: z.string().trim().min(3).max(200),
   city: z.string().trim().min(2).max(80),
 });
+
+const geocodeSchema = z.object({ lat: z.number().finite().min(-90).max(90), lon: z.number().finite().min(-180).max(180) });
+const GEOCODE_STATUS = { not_found: 404, timeout: 504, unavailable: 502, busy: 429, too_many: 429 } as const;
 
 /** The access code of `Authorization: Bearer <code>`, normalized; undefined when absent or malformed. */
 export function bearerAccessCode(request: FastifyRequest): string | undefined {
@@ -26,12 +30,24 @@ const noStore = (reply: FastifyReply) => reply.header("cache-control", "no-store
  * The evaluator signup (`/api/onboarding/*`, no shared token). `config` always exists so the web app can tell the
  * mode; every other route exists only in evaluator mode (with `onboarding`).
  */
-export function registerOnboardingRoutes(app: FastifyInstance, onboarding: Onboarding | undefined): void {
+export function registerOnboardingRoutes(app: FastifyInstance, onboarding: Onboarding | undefined, geocode: GeocodeOptions = {}): void {
   app.get("/api/onboarding/config", async () => onboarding
     ? { required: true, slots_left: await onboarding.slotsLeft(), whatsapp_number: onboarding.whatsappNumber }
     : { required: false, slots_left: null, whatsapp_number: null });
 
   if (!onboarding) return;
+
+  // "Usar minha localização atual": public like the rest of the signup, limited per IP and over the whole process.
+  // Neither the coordinates nor the answer are logged.
+  const reverse = createGeocoder(geocode);
+  app.post("/api/onboarding/geocode", async (request, reply) => {
+    const parsed = geocodeSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body" });
+    const result = await reverse(request.ip, parsed.data);
+    noStore(reply);
+    if (!result.ok) return reply.code(GEOCODE_STATUS[result.error]).send({ error: result.error });
+    return reply.send({ address: result.address, city: result.city });
+  });
 
   app.post("/api/onboarding/start", async (request, reply) => {
     const parsed = signupSchema.safeParse(request.body);
