@@ -51,6 +51,13 @@ export class InMemoryRepository implements Repository {
     return copyOrUndefined(this.people.get(personId));
   }
 
+  async setPersonAddress(personId: string, address: string): Promise<boolean> {
+    const person = this.people.get(personId);
+    if (!person || person.demo?.active === false) return false;
+    person.address = address;
+    return true;
+  }
+
   async listPersonIds(): Promise<string[]> {
     const ids = new Set([...this.people.keys(), ...[...this.memberships.values()].map((m) => m.person_id), ...this.policies.keys()]);
     return [...ids].sort();

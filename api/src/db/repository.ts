@@ -54,6 +54,11 @@ export interface Repository {
    */
   upsertPerson(person: Person): Promise<void>;
   getPerson(personId: string): Promise<Person | undefined>;
+  /**
+   * Sets only the home address (one targeted update: a concurrent retirement or access hash is never lost).
+   * False when the person is unknown or a retired demo person, whose address stays erased.
+   */
+  setPersonAddress(personId: string, address: string): Promise<boolean>;
   /** Every person id known to the database: people, plus anyone a membership or a policy points to. Sorted. */
   listPersonIds(): Promise<string[]>;
 
@@ -72,15 +77,16 @@ export interface Repository {
   /** Moves `demo.last_used_at` forward to `at` (never back). No-op unless the person is an active demo person. */
   touchDemoPerson(personId: string, at: Date): Promise<void>;
   /**
-   * THE teardown entry point: removing an evaluator's demo person (leaving, expiry, admin clean-up) calls only
-   * this. In a crash-safe order: anonymise the caregivers only this person has, delete its alert data
+   * THE teardown of the incident side: removing an evaluator's demo person (leaving, expiry, admin clean-up) goes
+   * through `Onboarding.retire`, which deactivates first, erases the other modules, then calls this. In a crash-safe order: anonymise the caregivers only this person has, delete its alert data
    * (`deletePersonData`), then erase the evaluator's fields and deactivate it (`deactivateDemoPerson`). It
    * also finishes the job on a demo person that is already inactive, so a retry after a crash completes it.
    * Never touches a person that is not a demo person. Returns true if the person was an active demo person.
    */
   retireDemoPerson(personId: string, at: Date): Promise<boolean>;
   /**
-   * Part of `retireDemoPerson`; call that instead. Anonymises the caregivers linked to this person and to no
+   * Part of `retireDemoPerson`. Called alone only by `Onboarding.retire`, before anything is erased, so the access
+   * code opens nothing while the erase runs (`retireDemoPerson` then finishes the job). Anonymises the caregivers linked to this person and to no
    * other person (name "Avaliador removido", empty phone) FIRST, then in one atomic update erases the
    * evaluator's fields (`phone`, `address`, `demo.owner_phone_key` → "") and marks it inactive at `at`. The
    * access hashes stay, so an old code is recognised as expired. On an already inactive demo person it still

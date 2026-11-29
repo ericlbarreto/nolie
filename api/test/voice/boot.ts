@@ -55,6 +55,8 @@ export async function boot(extra: {
   whatsapp?: boolean;
   /** false = no fixed Seu José (the incident seed). Default true. */
   seedFixed?: boolean;
+  /** Folder for the fall clips (default: memory only). */
+  clipsDir?: string;
 } = {}) {
   await mongoose.disconnect();
   await mongoose.connect(mongoUri(`t_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true });
@@ -67,7 +69,7 @@ export async function boot(extra: {
   const ob = extra.onboarding === true ? {} : extra.onboarding;
   const wa = extra.whatsapp || ob ? recordingGateway() : undefined;
   const app = await buildApp({
-    repository, clock: () => clock, demoToken: extra.demoToken, locationToken: extra.locationToken, webOrigin: "http://localhost:5173",
+    repository, clock: () => clock, demoToken: extra.demoToken, clipsDir: extra.clipsDir, locationToken: extra.locationToken, webOrigin: "http://localhost:5173",
     ...(wa ? { webhooks: { whatsapp: { appSecret: WA_APP_SECRET, verifyToken: "verify-123" } } } : {}),
     ...(ob ? {
       onboarding: {

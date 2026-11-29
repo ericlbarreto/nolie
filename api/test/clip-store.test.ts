@@ -28,6 +28,32 @@ const start = {
   post_ms: 30000,
 };
 
+describe("ClipStore.deleteDevice", () => {
+  it("removes one device's clips from disk and memory, and leaves the other devices' alone", () => {
+    const store = new ClipStore(dir);
+    store.save(start, Buffer.alloc(3200, 7));
+    store.save({ ...start, clip_id: "clp_two" }, Buffer.alloc(3200, 8));
+    store.save({ ...start, device_id: "wristband-002" }, Buffer.alloc(3200, 9));
+    store.deleteDevice("wristband-001");
+    expect(store.get("clp_disk", "wristband-001")).toBeUndefined();
+    expect(store.get("clp_two", "wristband-001")).toBeUndefined();
+    expect(readdirSync(dir)).toEqual(["wristband-002"]);
+    expect(store.get("clp_disk", "wristband-002")?.pcm[0]).toBe(9);
+    // A new store on the same folder (a restart) finds nothing of it either.
+    expect(new ClipStore(dir).find("clp_disk").map((c) => c.device_id)).toEqual(["wristband-002"]);
+    // Unknown device, or done twice: no error.
+    store.deleteDevice("wristband-001");
+    store.deleteDevice("nobody");
+  });
+
+  it("works without a folder (memory only)", () => {
+    const store = new ClipStore();
+    store.save(start, Buffer.alloc(3200, 7));
+    store.deleteDevice("wristband-001");
+    expect(store.get("clp_disk", "wristband-001")).toBeUndefined();
+  });
+});
+
 describe("clips saved on disk", () => {
   it("survives a new store on the same folder", () => {
     const first = new ClipStore(dir);

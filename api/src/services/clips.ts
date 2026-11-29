@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AudioStart } from "@nolie/shared";
 
@@ -108,6 +108,15 @@ export class ClipStore {
       }
     }
     return [...found.values()];
+  }
+
+  /**
+   * Erases every clip of one device, on disk (its folder) and in memory: a retired evaluator's fall audio. Clips
+   * saved by an older version at the top of the folder are not looked at (no demo wristband ever wrote there).
+   */
+  deleteDevice(deviceId: string): void {
+    for (const [k, clip] of this.clips) if (clip.device_id === deviceId) this.clips.delete(k);
+    if (this.dir) rmSync(join(this.dir, deviceFolder(deviceId)), { recursive: true, force: true });
   }
 
   private read(folder: string, clipId: string): Clip | undefined {

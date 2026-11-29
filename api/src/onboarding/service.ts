@@ -128,6 +128,8 @@ export class Onboarding {
     settings: OnboardingSettings;
     now: () => Date;
     voice: () => VoiceSide | undefined;
+    /** What this process keeps outside the databases: the wristbands' fall clips, the phone's last location. */
+    local?: { forget(personId: string, deviceIds: string[]): void };
     log?: (message: string) => void;
   }) {
     this.limits = new SignupLimits({ perHour: o.settings.signupsPerHour, perIpPerHour: o.settings.signupsPerIpPerHour, startsPerHour: o.settings.startsPerHour });
@@ -179,10 +181,17 @@ export class Onboarding {
     const now = this.o.now();
     const p = this.pendings.get(pendingId);
     if (!p || p.status !== "phone_in_use" || !p.personId || !this.withinVerify(p, now)) return undefined;
+    // Taken before any await, so two enters at once give one session; given back if the database fails.
     p.status = "entered";
     const accessCode = newAccessCode();
-    // The existing signup was retired meanwhile: nothing to enter, and the screen must not wait for a session.
-    const ids = (await this.o.repo.addDemoAccessHash(p.personId, hashAccessCode(this.o.settings.secret, accessCode))) ? await this.ids(p.personId) : undefined;
+    let ids: Ids | undefined;
+    try {
+      // The existing signup was retired meanwhile: nothing to enter, and the screen must not wait for a session.
+      ids = (await this.o.repo.addDemoAccessHash(p.personId, hashAccessCode(this.o.settings.secret, accessCode))) ? await this.ids(p.personId) : undefined;
+    } catch (error) {
+      p.status = "phone_in_use";
+      throw error;
+    }
     if (!ids) {
       p.status = "expired";
       return undefined;
@@ -262,19 +271,26 @@ export class Onboarding {
   }
 
   /**
-   * Removes an evaluator's Seu José everywhere: the voice and agent data first (it needs the caregiver ids,
-   * which the incident side deletes), then `retireDemoPerson`. Safe to run again after a crash.
+   * Removes an evaluator's Seu José everywhere. Inactive FIRST: from then on the access code opens nothing (no
+   * route, no live socket), so the phone still listening cannot write while the rest is erased. Then the live
+   * sockets close, then the erase: the voice and agent data (it needs the caregiver ids, which the incident side
+   * deletes), the fall clips and the last location (they need the wristband ids, deleted with the incident data),
+   * and last `retireDemoPerson`. Safe to run again after a crash: `leave` accepts an inactive code, and what the
+   * erase needs is deleted last.
    */
   async retire(personId: string): Promise<void> {
-    const caregiverIds = (await this.o.repo.listMemberships(personId)).map((m) => m.caregiver_id);
-    await this.o.voice()?.retire(personId, caregiverIds);
-    await this.o.repo.retireDemoPerson(personId, this.o.now());
+    const [memberships, devices] = await Promise.all([this.o.repo.listMemberships(personId), this.o.repo.listDevicesByPerson(personId)]);
+    const at = this.o.now();
+    await this.o.repo.deactivateDemoPerson(personId, at);
     for (const listener of this.retireListeners) {
       try { listener(personId); } catch { /* a listener never stops the retirement */ }
     }
+    await this.o.voice()?.retire(personId, memberships.map((m) => m.caregiver_id));
+    this.o.local?.forget(personId, devices.map((d) => d.device_id));
+    await this.o.repo.retireDemoPerson(personId, at);
   }
 
-  /** Called after a demo person is retired (the live channels close that elder's sockets). */
+  /** Called once a demo person is inactive, before its data is erased (the live channels close that elder's sockets). */
   onRetire(listener: (personId: string) => void): void {
     this.retireListeners.push(listener);
   }

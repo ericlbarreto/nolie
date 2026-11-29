@@ -220,6 +220,12 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     ? new Onboarding({
         repo: repository, settings: options.onboarding, now,
         voice: () => (app.voice ? voiceSide(app.voice) : undefined), log: (message) => app.log.warn(message),
+        local: {
+          forget(personId, deviceIds) {
+            for (const deviceId of deviceIds) clips.deleteDevice(deviceId);
+            locations.delete(personId);
+          },
+        },
       })
     : undefined;
   if (onboarding) app.decorate("onboarding", onboarding);

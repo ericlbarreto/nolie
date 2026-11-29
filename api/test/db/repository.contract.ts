@@ -375,6 +375,27 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
         expect((await repo.getPerson("p_plain"))?.demo).toBeUndefined();
       });
 
+      it("setPersonAddress changes only the address, and never brings back a retired demo person's", async () => {
+        await repo.upsertPerson({ person_id: "p_plain", display_name: "Plain" });
+        await repo.upsertPerson(demoPerson("demo_a", "+5581999990001", { access_hashes: ["h1"] }));
+        await repo.upsertPerson(demoPerson("demo_off", "+5581999990002", { active: false, deactivated_at: T0 }));
+        expect(await repo.setPersonAddress("p_plain", "Rua P, 1")).toBe(true);
+        expect(await repo.getPerson("p_plain")).toMatchObject({ person_id: "p_plain", display_name: "Plain", address: "Rua P, 1" });
+        // A hash added meanwhile (enter) stays: only the address is written.
+        expect(await repo.addDemoAccessHash("demo_a", "h2")).toBe(true);
+        expect(await repo.setPersonAddress("demo_a", "Rua A, 2")).toBe(true);
+        const a = await repo.getPerson("demo_a");
+        expect(a?.address).toBe("Rua A, 2");
+        expect(a?.demo).toMatchObject({ access_hashes: ["h1", "h2"], active: true });
+        // A retired demo person stays retired and without an address.
+        expect(await repo.setPersonAddress("demo_off", "Rua X, 9")).toBe(false);
+        const off = await repo.getPerson("demo_off");
+        expect(off?.address).toBeUndefined();
+        expect(off?.demo?.active).toBe(false);
+        expect(await repo.setPersonAddress("nobody", "Rua Y, 1")).toBe(false);
+        expect(await repo.getPerson("nobody")).toBeUndefined();
+      });
+
       it("touch moves last_used_at forward only, and never makes a regular person a demo one", async () => {
         await repo.upsertPerson(demoPerson("demo_a", "+5581999990001"));
         await repo.upsertPerson({ person_id: "p_plain", display_name: "Plain" });

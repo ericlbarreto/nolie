@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import mongoose from "mongoose";
 import { expect, it } from "vitest";
 import { createAgentStore } from "../../src/agent/store.js";
@@ -317,7 +320,7 @@ suite("onboarding: signup confirmed by a WhatsApp message to Nolie", () => {
 
     // Voice and agent side: nothing of this elder is left (the elder doc held the evaluator's phone in the doctors).
     expect(await counts(a.person_id)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    expect(await store.getElder(a.person_id)).toMatchObject({ doctors: undefined, city: null, doctors_seeded: undefined });
+    expect(await store.getElder(a.person_id)).toBeUndefined();
     expect(await store.getGeo(`${FORM.address}|${FORM.city}`.toLowerCase())).toBeNull();
     expect(await store.getGeo(`${FORM.address}|Olinda`.toLowerCase())).not.toBeNull();
     // Incident side: retired (inactive, no memberships, the evaluator's fields erased).
@@ -336,6 +339,46 @@ suite("onboarding: signup confirmed by a WhatsApp message to Nolie", () => {
     // The phone is free again: the same WhatsApp can sign up anew.
     const again = await signUp(b);
     expect(again.person_id).not.toBe(a.person_id);
+  });
+});
+
+suite("onboarding: leave while the phone keeps listening", () => {
+  it("the code stops working before the erase: an ingest in between is refused and nothing is left behind", async () => {
+    const b = await boot({ onboarding: true });
+    const a = await signUp(b);
+    const store = b.voice.store;
+    const say = () => b.app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", headers: bearer(a.access_code), payload: { elder_id: a.person_id, text: "o remédio da pressão tá acabando" } });
+    expect((await say()).statusCode).toBe(200);
+    expect(await store.count("utterances", { elder_id: a.person_id })).toBe(1);
+    // The phone posts a phrase right after the voice data was erased (Sair on the computer, the phone in continuous listening).
+    const erase = b.voice.retireElder.bind(b.voice);
+    const during: number[] = [];
+    b.voice.retireElder = async (personId, caregiverIds) => {
+      await erase(personId, caregiverIds);
+      during.push((await say()).statusCode);
+    };
+    expect((await b.app.inject({ method: "POST", url: "/api/onboarding/leave", headers: bearer(a.access_code) })).statusCode).toBe(200);
+    expect(during).toEqual([401]);
+    for (const k of ["utterances", "events", "actions", "todo_items", "elders"] as const) expect(await store.count(k, k === "elders" ? { _id: a.person_id } : { elder_id: a.person_id })).toBe(0);
+  });
+
+  it("the fall clips on disk are erased too (the other evaluator's stay)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nolie-leave-clips-"));
+    try {
+      const b = await boot({ onboarding: true, clipsDir: dir });
+      const a = await signUp(b);
+      const other = await signUp(b, "558177776666");
+      const clip = (deviceId: string) => ({ type: "audio_start" as const, device_id: deviceId, clip_id: "clp_fall", sample_rate: 16000, bits: 16 as const, channels: 1 as const, pre_ms: 0, post_ms: 30000 });
+      b.app.clips.save(clip(a.device_id), Buffer.alloc(3200, 1));
+      b.app.clips.save(clip(other.device_id), Buffer.alloc(3200, 2));
+      expect(existsSync(join(dir, a.device_id))).toBe(true);
+      expect((await b.app.inject({ method: "POST", url: "/api/onboarding/leave", headers: bearer(a.access_code) })).statusCode).toBe(200);
+      expect(existsSync(join(dir, a.device_id))).toBe(false);
+      expect(b.app.clips.get("clp_fall", a.device_id)).toBeUndefined();
+      expect(b.app.clips.get("clp_fall", other.device_id)?.pcm[0]).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

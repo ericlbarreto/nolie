@@ -72,6 +72,11 @@ export class MongoRepository implements Repository {
     return fromDoc<Person>(await PersonModel.findById(personId).lean(), "person_id");
   }
 
+  async setPersonAddress(personId: string, address: string): Promise<boolean> {
+    // A regular person has no `demo`, which `$ne: false` matches; a retired demo person does not match.
+    return (await PersonModel.updateOne({ _id: personId, "demo.active": { $ne: false } }, { $set: { address } })).matchedCount === 1;
+  }
+
   async listPersonIds(): Promise<string[]> {
     const [people, members, policies] = await Promise.all([
       PersonModel.distinct("_id"),
