@@ -125,7 +125,9 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   if (options.startConductor) conductor.start();
 
   // PUT and DELETE are listed because the web app uses them (the default allows only GET, HEAD and POST).
-  await app.register(cors, { origin: options.webOrigin ?? "http://localhost:3000", methods: ["GET", "HEAD", "POST", "PUT", "DELETE"] });
+  // WEB_ORIGIN may list several origins, comma separated (localhost, 127.0.0.1, the Mac's IP for a phone on the same Wi-Fi).
+  const webOrigins = (options.webOrigin ?? "http://localhost:3000").split(",").map((o) => o.trim().replace(/\/$/, "")).filter(Boolean);
+  await app.register(cors, { origin: webOrigins.length === 1 ? webOrigins[0] : webOrigins, methods: ["GET", "HEAD", "POST", "PUT", "DELETE"] });
   // Reject oversized messages (docs/19-api-design.md, security).
   await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
 
@@ -148,7 +150,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
 
   if (options.voice) {
-    const voice = await registerVoice(app, { ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken: options.demoToken, clock: options.clock, whatsapp: options.whatsappGateway ? { gateway: options.whatsappGateway } : undefined });
+    const voice = await registerVoice(app, { ...options.voice, repository, bus, webOrigin: webOrigins[0], demoToken: options.demoToken, clock: options.clock, whatsapp: options.whatsappGateway ? { gateway: options.whatsappGateway } : undefined });
     app.decorate("voice", voice);
     app.addHook("onClose", async () => voice.stop());
   }
