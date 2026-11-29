@@ -7,7 +7,7 @@ import { getBoot } from "../../lib/session";
 import { qrTarget } from "../onboarding/entry";
 
 /**
- * "Testar no celular": QR code that opens /pulseira on the juror's phone (with the evaluator's code in evaluator
+ * "Simular a pulseira no celular": QR code that opens /pulseira on the juror's phone (with the evaluator's code in evaluator
  * mode). Without a session there the phone could not connect (it has no Seu José yet), so the modal sends to the
  * signup instead.
  */
@@ -70,12 +70,12 @@ export function QrModal({ open, onClose }: { open: boolean; onClose: () => void 
             </button>
             <div className="flex flex-col gap-2 pr-10">
               <h2 id="qr-title" className="text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink">
-                Testar no celular
+                Simular a pulseira no celular
               </h2>
               <p id="qr-desc" className="text-[15px] leading-[22px] text-ink-muted">
                 {signupFirst
-                  ? "Primeiro, um cadastro rápido. Depois, a Nolie mostra o código que transforma o seu celular na pulseira do Seu José."
-                  : "Aponte a câmera do celular para o código. O celular vira a pulseira do Seu José."}
+                  ? "A Nolie foi feita para a pulseira. Para testar sem ela, faça um cadastro rápido: depois a Nolie mostra o código que faz o seu celular simular a pulseira do Seu José."
+                  : "A Nolie foi feita para a pulseira. Sem ela por perto, aponte a câmera do celular para o código e ele simula a pulseira do Seu José."}
               </p>
             </div>
             {signupFirst ? (

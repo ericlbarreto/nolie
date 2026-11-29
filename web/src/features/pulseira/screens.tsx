@@ -335,7 +335,7 @@ export function StartBody({ inAppBrowser }: { inAppBrowser: boolean }) {
   return (
     <div className={body}>
       <p className="m-0 text-[20px] leading-[28px] font-semibold text-ink">
-        Este celular vai funcionar como a pulseira do Seu José. Ele vai ouvir o que você fala e perceber se você cair. É uma demonstração: não fale dados pessoais.
+        Este celular vai simular a pulseira do Seu José: ouvir o que você fala e perceber se você cair, como a pulseira de verdade faz. É uma demonstração: não fale dados pessoais.
       </p>
       {inAppBrowser && <p className="m-0 rounded-md bg-urgent-soft px-3.5 py-2.5 text-sm leading-[20px] font-semibold text-urgent">Abra este link no Safari ou no Chrome.</p>}
     </div>

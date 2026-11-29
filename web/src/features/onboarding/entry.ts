@@ -61,7 +61,7 @@ export function pulseiraLink(origin: string, code: string): string {
   return `${origin.replace(/\/+$/, "")}/pulseira?c=${encodeURIComponent(code)}`;
 }
 
-/** What the "Testar no celular" QR opens: the evaluator's pairing link, or the plain wristband page (mode "0"). */
+/** What the "Simular no celular" QR opens: the evaluator's pairing link, or the plain wristband page (mode "0"). */
 export function qrTarget(origin: string, boot: { required: boolean; session: { accessCode: string } | null }): string {
   if (boot.required && boot.session) return pulseiraLink(origin, boot.session.accessCode);
   return `${origin.replace(/\/+$/, "")}/pulseira`;

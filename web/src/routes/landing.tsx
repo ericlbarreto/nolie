@@ -59,7 +59,7 @@ function Nav() {
 
 /**
  * In evaluator mode the phone becomes the wristband only after the signup (its "Pronto" screen pairs it), so
- * the "Testar no celular" buttons give way to "Entrar na plataforma".
+ * the "Simular no celular" buttons give way to "Entrar na plataforma".
  */
 const signupFirst = () => getBoot().required;
 
@@ -78,10 +78,10 @@ function FinalCta({ onOpenQr }: { onOpenQr: () => void }) {
         transition={{ duration: 0.8, ease: easeOutSoft }}
       >
         <h2 className="text-[48px] leading-[50px] font-bold tracking-[-0.045em] text-ink md:text-[80px] md:leading-[80px]">
-          Teste agora, <span className="font-serif font-normal text-primary-strong italic">no seu celular.</span>
+          Sem a pulseira na mão? <span className="font-serif font-normal text-primary-strong italic">Simule no celular.</span>
         </h2>
         <p className="max-w-[620px] text-[19px] leading-7 text-ink-muted">
-          Aponte a câmera. O celular vira a pulseira do Seu José: jogue no sofá e veja o alerta chegar no painel.
+          Tudo aqui funciona na pulseira de verdade, e é nela que a Nolie deve ser usada. Para testar agora, o celular simula a pulseira: jogue no sofá e veja o alerta chegar no painel.
         </p>
         {signupFirst() ? (
           <Link to={platformEntry()} className={finalButton}>
@@ -89,7 +89,7 @@ function FinalCta({ onOpenQr }: { onOpenQr: () => void }) {
           </Link>
         ) : (
           <button type="button" onClick={onOpenQr} className={finalButton}>
-            Testar no celular
+            Simular no celular
           </button>
         )}
       </motion.div>

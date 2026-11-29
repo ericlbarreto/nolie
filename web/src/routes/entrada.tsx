@@ -85,7 +85,7 @@ function DesktopHero({ onOpenQr, intro }: { onOpenQr: () => void; intro: ReturnT
                 onClick={onOpenQr}
                 className={`rounded-[8px] bg-ink px-6 py-[15px] text-[16px] leading-5 font-medium whitespace-pre text-white hover:-translate-y-px hover:bg-[#2b2338] ${press}`}
               >
-                Testar no celular
+                Simular no celular
               </button>
               <button
                 type="button"
@@ -163,7 +163,7 @@ function MobileHero({ intro }: { intro: ReturnType<typeof useIntro> }) {
             to="/pulseira"
             className={`flex h-14 shrink-0 items-center justify-center rounded-[10px] bg-ink text-[17px] leading-[22px] font-medium text-white ${press}`}
           >
-            Usar este celular como pulseira
+            Simular a pulseira neste celular
           </Link>
           <button
             type="button"

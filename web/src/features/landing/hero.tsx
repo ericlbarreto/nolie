@@ -132,7 +132,7 @@ export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string
               </Link>
             ) : (
               <button type="button" onClick={onOpenQr} className={primaryButton}>
-                Testar no celular
+                Simular no celular
                 <span className="transition-transform duration-200 ease-out-soft group-hover:translate-x-1">→</span>
               </button>
             )}

@@ -11,7 +11,7 @@ import { CopyLink, OnboardingHeader, outlineButton, WHATSAPP_GREEN, WhatsAppIcon
 
 /**
  * `/pronto` (Paper "4 Pronto", computer and phone): after the Seu José summary (modal), the phone becomes the
- * wristband: a QR and a link with the evaluator's code on a computer, "Abrir a pulseira neste celular" on a phone.
+ * wristband: a QR and a link with the evaluator's code on a computer, "Simular a pulseira neste celular" on a phone.
  * Then the 4-step script, the Painel, WhatsApp, and the optional Google Agenda. Reads the session of this load.
  */
 export default function Pronto() {
@@ -65,21 +65,21 @@ function Ready({ session }: { session: Session }) {
         <div className="flex min-w-0 grow basis-0 flex-col gap-6 md:gap-7">
           <header className="flex flex-col gap-[14px]">
             <p className="text-xs leading-4 font-semibold tracking-[0.08em] text-primary-strong uppercase">Tudo pronto</p>
-            <h1 className="text-2xl leading-9 font-bold tracking-[-0.035em] text-ink md:text-[48px] md:leading-[50px]">Agora o seu celular é a pulseira do Seu José.</h1>
+            <h1 className="text-2xl leading-9 font-bold tracking-[-0.035em] text-ink md:text-[48px] md:leading-[50px]">Agora o seu celular simula a pulseira do Seu José.</h1>
             <p className="text-[16px] leading-6 text-ink-muted md:text-base md:leading-[26px]">
-              <span className="md:hidden">Toque em Abrir a pulseira e depois em Começar.</span>
-              <span className="hidden md:inline">Aponte a câmera para o código ao lado e toque em Começar.</span> Deixe a tela ligada enquanto testa.
+              <span className="md:hidden">Toque em Simular a pulseira e depois em Começar.</span>
+              <span className="hidden md:inline">Aponte a câmera para o código ao lado e toque em Começar.</span> Deixe a tela ligada enquanto testa. No dia a dia, é a pulseira que faz isso; o celular só simula para você testar sem ela.
             </p>
           </header>
 
           {/* On a phone: this phone is the wristband. */}
           <div className="flex flex-col gap-[10px] rounded-[16px] bg-paper p-5 md:hidden">
-            <p className="text-sm leading-[22px] text-ink">Você está no celular. Use este mesmo aparelho como pulseira:</p>
+            <p className="text-sm leading-[22px] text-ink">Você está no celular. Use este mesmo aparelho para simular a pulseira:</p>
             <Link
               to="/pulseira"
               className="flex justify-center rounded-full bg-ink px-5 py-[15px] text-[16px] leading-5 font-semibold text-white transition-[transform,background-color] duration-200 ease-out-soft hover:bg-primary-strong active:scale-[0.98]"
             >
-              Abrir a pulseira neste celular
+              Simular a pulseira neste celular
             </Link>
             <div className="flex flex-wrap items-baseline gap-x-1 text-[13px] leading-[18px] text-ink-muted">
               <span>Prefere outro celular?</span>
