@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gateTarget } from "./gate";
+import { demoFallbackAllowed, gateTarget, pulseiraMode } from "./gate";
 
 describe("gateTarget", () => {
   it("lets everything through when signup is not required", () => {
@@ -47,5 +47,26 @@ describe("gateTarget", () => {
   it("does not mistake a lookalike path for a public one", () => {
     expect(gateTarget(true, false, "/pulseira-x")).toBe("/comecar?next=%2Fpulseira-x");
     expect(gateTarget(true, false, "/prontos")).toBe("/comecar?next=%2Fprontos");
+  });
+});
+
+describe("pulseiraMode", () => {
+  const boot = (required: boolean) => ({ required });
+  it("is the local demo without the API", () => {
+    expect(pulseiraMode(undefined, boot(false), undefined)).toBe("demo");
+  });
+  it("is live in mode 0 and with the evaluator's code", () => {
+    expect(pulseiraMode("http://api", boot(false), undefined)).toBe("live");
+    expect(pulseiraMode("http://api", boot(true), "code-a")).toBe("live");
+  });
+  it("opens nothing in evaluator mode without a code", () => {
+    expect(pulseiraMode("http://api", boot(true), undefined)).toBe("no-session");
+  });
+});
+
+describe("demoFallbackAllowed", () => {
+  it("only outside evaluator mode", () => {
+    expect(demoFallbackAllowed({ required: false })).toBe(true);
+    expect(demoFallbackAllowed({ required: true })).toBe(false);
   });
 });

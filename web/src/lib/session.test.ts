@@ -139,6 +139,16 @@ describe("loadBoot", () => {
     expect(await loadBoot("http://api", fakeFetch({}), st)).toEqual({ required: true, session: s, expired: false });
   });
 
+  it("a failing evaluator-mode API (5xx) keeps a saved session and the lock, like a network error", async () => {
+    const st = new MemoryStorage();
+    expect(await loadBoot("http://api", fakeFetch({ "/api/onboarding/config": () => json({}, 502) }), st)).toEqual({ required: false, session: null, expired: false });
+    saveSession(s, st);
+    for (const status of [500, 502, 503]) {
+      expect(await loadBoot("http://api", fakeFetch({ "/api/onboarding/config": () => json({}, status) }), st)).toEqual({ required: true, session: s, expired: false });
+    }
+    expect(readSession(st)).toEqual(s);
+  });
+
   it("an API without the route (404) is not required", async () => {
     const st = new MemoryStorage();
     saveSession(s, st);

@@ -107,19 +107,24 @@ async function timed(fetchImpl: typeof fetch, url: string, init?: RequestInit): 
  * Settles the session before the router mounts. Without the API (fixtures) nothing is asked. Signup not
  * required → any saved session is ignored (kept, not deleted). Required → the saved code is checked: refused
  * (401/403/404) clears it and marks it expired; an unreachable check keeps it (the API refuses it later anyway).
- * An unreachable config keeps a saved session, and with it the lock, so a network blip never opens the
- * platform on the demo ids; with nothing saved it falls back to today's behavior.
+ * An unreachable or failing config (network, 5xx) keeps a saved session, and with it the lock, so a blip never
+ * opens the platform on the demo ids; with nothing saved it falls back to today's behavior. Only a 404 (an API
+ * from before signup) means not required.
  */
 export async function loadBoot(apiUrl: string | undefined, fetchImpl: typeof fetch, storage: Store | undefined = defaultStorage()): Promise<Boot> {
   if (!apiUrl) return { required: false, session: null, expired: false };
   const saved = readSession(storage);
+  // Unknown mode (network error, 5xx): a saved session keeps the lock; nothing saved behaves as today.
+  const unknown: Boot = saved ? { required: true, session: saved, expired: false } : { required: false, session: null, expired: false };
   let required: boolean;
   try {
     const res = await timed(fetchImpl, `${apiUrl}/api/onboarding/config`);
-    if (!res.ok) return { required: false, session: null, expired: false };
+    // Only a 404 says "an API from before signup existed": that is mode "0".
+    if (res.status === 404) return { required: false, session: null, expired: false };
+    if (!res.ok) return unknown;
     required = ((await res.json()) as { required?: unknown }).required === true;
   } catch {
-    return saved ? { required: true, session: saved, expired: false } : { required: false, session: null, expired: false };
+    return unknown;
   }
   if (!required) return { required: false, session: null, expired: false };
   if (!saved) return { required: true, session: null, expired: false };
