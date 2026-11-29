@@ -10,6 +10,7 @@ import { newId } from "../../src/voice/store.js";
 import { draftIncident } from "../helpers/incidents.js";
 import { boot, useApiMongo } from "../voice/boot.js";
 import { suite } from "../voice/harness.js";
+import { SEEDED } from "./seeded.js";
 
 useApiMongo();
 
@@ -99,7 +100,7 @@ suite("onboarding: an idle Seu José expires", () => {
 
     // 13 days without use: untouched.
     expect((await b.repository.getPerson(busy.person_id))?.demo?.active).toBe(true);
-    expect(await lateRows(b, busy.person_id)).toEqual([1, 1, 1, 1]);
+    expect(await lateRows(b, busy.person_id)).toEqual([1 + SEEDED.recados, 1 + SEEDED.recados, 1 + SEEDED.actions, 1]);
     expect(await elderDocs(b, busy.person_id)).toBe(1);
 
     // The same WhatsApp signs up again: a NEW Seu José, not "phone in use".
@@ -191,7 +192,7 @@ suite("onboarding: the sweep erases again what came after the leave", () => {
     expect(res.json()).toEqual({ status: "erasing" });
     expect((await b.repository.getPerson(a.person_id))?.demo?.active).toBe(false);
     expect((await b.app.inject({ method: "POST", url: "/api/onboarding/session", headers: bearer(a.access_code) })).statusCode).toBe(401);
-    expect(await lateRows(b, a.person_id)).toEqual([1, 1, 1, 1]);
+    expect(await lateRows(b, a.person_id)).toEqual([1 + SEEDED.recados, 1 + SEEDED.recados, 1 + SEEDED.actions, 1]);
 
     b.adv(3600);
     expect(await sweep(b)).toEqual({ expired: 0, finished: 1, failed: 0 });

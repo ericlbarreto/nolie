@@ -125,6 +125,8 @@ suite("evaluator mode: the live channels speak only for the evaluator's Seu Jos√
   it("the wristband socket is pinned to the evaluator's own wristband: another device_id closes it (4403)", async () => {
     const { b, A, B, base } = await world();
     const dashB = await authed(base, "/ws/dashboard", B.access_code);
+    // Only yesterday's fall every new Seu Jos√© comes with (seed-history.ts).
+    const before = await b.repository.listIncidentsByPerson(B.person_id);
 
     // A later message that claims B's wristband.
     const devA = await authed(base, "/ws/device", A.access_code);
@@ -143,7 +145,7 @@ suite("evaluator mode: the live channels speak only for the evaluator's Seu Jos√
     expect(await closeOf(devA3)).toBe(4403);
 
     await sleep(200);
-    expect(await b.repository.listIncidentsByPerson(B.person_id)).toEqual([]);
+    expect(await b.repository.listIncidentsByPerson(B.person_id)).toEqual(before);
     expect(dashB.messages).toEqual([]);
   });
 
@@ -176,6 +178,7 @@ suite("evaluator mode: the live channels speak only for the evaluator's Seu Jos√
   it("no auth, a wrong code, or anything before the code closes the socket with 4401 and reads nothing", async () => {
     const { b, A, base } = await world();
     const dashA = await authed(base, "/ws/dashboard", A.access_code);
+    const before = await b.repository.listIncidentsByPerson(A.person_id);
 
     for (const path of ["/ws/dashboard", "/ws/device", "/ws/phone"]) {
       const wrong = await connect(`${base}${path}`);
@@ -199,7 +202,7 @@ suite("evaluator mode: the live channels speak only for the evaluator's Seu Jos√
     phone.send({ type: "location", lat: 1, lng: 1, captured_at: b.now().toISOString() });
     expect(await closeOf(phone)).toBe(4401);
     await sleep(200);
-    expect(await b.repository.listIncidentsByPerson(A.person_id)).toEqual([]);
+    expect(await b.repository.listIncidentsByPerson(A.person_id)).toEqual(before);
     expect(dashA.messages).toEqual([]);
 
     // Any other /ws path stays closed at the upgrade.

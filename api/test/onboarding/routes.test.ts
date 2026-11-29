@@ -8,6 +8,7 @@ import { phoneKey } from "../../src/agent/channels/whatsapp/phone.js";
 import { hashAccessCode } from "../../src/onboarding/codes.js";
 import { newId } from "../../src/voice/store.js";
 import { suite } from "../voice/harness.js";
+import { SEEDED } from "./seeded.js";
 import { boot, BOOT_ACCESS_SECRET, BOOT_AGENT_NUMBER, useApiMongo } from "../voice/boot.js";
 
 useApiMongo();
@@ -311,7 +312,9 @@ suite("onboarding: signup confirmed by a WhatsApp message to Nolie", () => {
       mongoose.connection.db!.collection("agent_consultations").countDocuments({ person_id: id }),
       mongoose.connection.db!.collection("agent_proposals").countDocuments({ person_id: id }),
     ]);
-    expect(await counts(a.person_id)).toEqual([1, 1, 1, 1, 1, 1, 2, 1, 1]);
+    // The test's own rows, next to the week every new Seu José already has (seed-history.ts).
+    const filled = [1, 1 + SEEDED.recados, 1 + SEEDED.recados, 1 + SEEDED.tasks, 1, 1 + SEEDED.appointments, 2, 1, 1];
+    expect(await counts(a.person_id)).toEqual(filled);
 
     expect((await b.app.inject({ method: "POST", url: "/api/onboarding/leave" })).statusCode).toBe(401);
     const res = await b.app.inject({ method: "POST", url: "/api/onboarding/leave", headers: bearer(a.access_code) });
@@ -330,7 +333,7 @@ suite("onboarding: signup confirmed by a WhatsApp message to Nolie", () => {
     expect(await b.repository.listMemberships(a.person_id)).toEqual([]);
     expect((await b.repository.getCaregiver(a.caregiver_id))?.phone).toBe("");
     // The other evaluator is untouched.
-    expect(await counts(other.person_id)).toEqual([1, 1, 1, 1, 1, 1, 2, 1, 1]);
+    expect(await counts(other.person_id)).toEqual(filled);
     expect(await b.repository.listActiveDemoPersonIds()).toEqual([other.person_id]);
 
     expect((await b.app.inject({ method: "POST", url: "/api/onboarding/session", headers: bearer(a.access_code) })).statusCode).toBe(401);
@@ -349,7 +352,7 @@ suite("onboarding: leave while the phone keeps listening", () => {
     const store = b.voice.store;
     const say = () => b.app.inject({ method: "POST", url: "/api/voice/v1/ingest/text", headers: bearer(a.access_code), payload: { elder_id: a.person_id, text: "o remédio da pressão tá acabando" } });
     expect((await say()).statusCode).toBe(200);
-    expect(await store.count("utterances", { elder_id: a.person_id })).toBe(1);
+    expect(await store.count("utterances", { elder_id: a.person_id })).toBe(1 + SEEDED.recados);
     // The phone posts a phrase right after the voice data was erased (Sair on the computer, the phone in continuous listening).
     const erase = b.voice.retireElder.bind(b.voice);
     const during: number[] = [];

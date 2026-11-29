@@ -6,6 +6,7 @@ import { newId } from "../../src/voice/store.js";
 import { draftIncident } from "../helpers/incidents.js";
 import { boot, useApiMongo } from "../voice/boot.js";
 import { suite } from "../voice/harness.js";
+import { SEEDED } from "./seeded.js";
 
 useApiMongo();
 
@@ -68,7 +69,7 @@ suite("admin reset of every demo Seu José", () => {
     }
     expect((await b.repository.getPerson(s.person_id))?.demo?.active).toBe(true);
     expect(await b.repository.getIncident(incident)).toBeTruthy();
-    expect(await voiceRows(b, s.person_id)).toEqual([1, 1, 1]);
+    expect(await voiceRows(b, s.person_id)).toEqual([1 + SEEDED.recados, 1, 1]);
     expect(await slotsLeft(b)).toBe(19);
     await b.whatsapp!.inbound(OTHER_WA, `NOLIE ${pendingStart.code}`);
     expect(b.whatsapp!.texts.at(-1)?.text).toBe("Pronto! Pode voltar para a tela.");

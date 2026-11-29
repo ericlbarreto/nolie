@@ -35,6 +35,7 @@ import { phoneKey } from "./agent/channels/whatsapp/phone.js";
 import type { WhatsAppClient } from "./alerts/escalation/providers/whatsapp-client.js";
 import { registerVoice, type VoiceHandle, type VoiceOptions } from "./voice/index.js";
 import { seedVoiceDemo, seedVoiceHome } from "./voice/seed.js";
+import { seedVoiceHistory } from "./onboarding/seed-history.js";
 import { Onboarding, type OnboardingSettings, type VoiceSide } from "./onboarding/service.js";
 import { registerOnboardingRoutes } from "./onboarding/routes.js";
 import type { GeocodeOptions } from "./onboarding/geocode.js";
@@ -98,12 +99,13 @@ export interface AppOptions {
   geocode?: GeocodeOptions;
 }
 
-/** The voice module as the onboarding sees it: seeding a new demo person, erasing a retired one. */
+/** The voice module as the onboarding sees it: seeding a new demo person (and its week of recados), erasing a retired one. */
 function voiceSide(voice: VoiceHandle): VoiceSide {
   return {
     async seed(personId, o) {
       await seedVoiceHome(voice.store, personId, { address: o.address, city: o.city });
       await seedVoiceDemo(voice.store, personId, { address: false, doctorPhone: o.doctorPhone });
+      if (o.history) await seedVoiceHistory(voice.store, personId, o.history);
     },
     retire: (personId, caregiverIds) => voice.retireElder(personId, caregiverIds),
   };
