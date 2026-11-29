@@ -76,6 +76,19 @@ Avaliadores do produto (por exemplo, em São Paulo) vão testar a Nolie sozinhos
 
 22. **Relatório para o Eric (entrega final).** O Eric configura a Meta e a Twilio e não tem contexto desta feature. Ao fim da implementação, um relatório detalhado e autocontido: o que a feature faz e por quê; cada configuração necessária na Meta (número próprio, templates com nome, categoria, idioma, texto e variáveis exatos — autenticação de 6 dígitos, alerta de queda com botões, mensagens do agente fora da janela —, webhook e campos assinados) e na Twilio (sair do trial, número, o que os webhooks esperam); todas as variáveis de ambiente novas e alteradas com exemplo; um roteiro de teste passo a passo com o resultado esperado em cada passo; e como diagnosticar as falhas mais prováveis (template não aprovado, fora da janela de 24 h, número não verificado, webhook sem assinatura).
 
+## Decisões após a revisão do plano (Robério aprovou as três primeiras)
+
+23. **Entrega em duas partes.** Parte 1 (primeiro): cadastro com verificação, um Seu José por avaliador, isolamento forte, celular como pulseira, WhatsApp funcionando. Parte 2 (depois): expiração automática, reabrir em outro aparelho, limpeza geral, endereço pela localização atual.
+24. **Verificação invertida (substitui o envio do código pela Nolie da decisão 17).** A tela mostra um código de 6 dígitos e o botão "Confirmar pelo WhatsApp", que abre `wa.me/<número da Nolie>?text=NOLIE 482913`. O avaliador só aperta enviar; o webhook acha o código pendente, liga ao número de quem mandou e a tela (que consulta o estado) avança sozinha. Prova o número, não depende de template aprovado e abre a janela de 24 h do WhatsApp. Limites: código vale 10 min; por IP e um limite global de cadastros por hora.
+25. **Palco em ambiente separado.** A apresentação com a pulseira física roda num deploy com `ONBOARDING_REQUIRED=0` (como hoje). O modo avaliador não precisa aceitar o M5Stick.
+26. **Celular como pulseira pela credencial do avaliador:** `/ws/device` aceita o código de acesso e só a pulseira daquele idoso; não existe token de pulseira separado na web.
+27. **WhatsApp recebido só pelo dono verificado:** no modo avaliador, uma mensagem que chega é ligada ao idoso pelo telefone verificado do dono; o telefone do dono não muda sem nova verificação; nenhum membro pode usar o telefone do dono de outro cadastro ativo.
+28. **Bloqueio por padrão:** no modo avaliador, toda rota `/api` e `/ws` exige um código válido, exceto uma lista pública curta (cadastro, `/c/`, `/v1/check/`, callback do Google, `/health`, webhooks); rotas de teste e laboratório não sobem nesse modo; o áudio da queda e o `.ics` usam link assinado temporário.
+29. **Validade de 14 dias** (cobre até a final). Ao sair ou expirar, o nome e o telefone do avaliador são apagados dos registros.
+30. **Tela "Pronto"** ganha um roteiro de 4 passos ("Diga: o remédio da pressão tá acabando", "Mande um oi para a Nolie no WhatsApp", "Simule uma queda", "Pergunte ao agente aqui") e o aviso de que o Google Agenda pode pedir liberação. O Seu José novo começa sem histórico (nada de dado inventado como real).
+31. **Médicos do seed** usam o número verificado do avaliador, marcados "seu número, para teste", para a mensagem ao médico chegar nele. O calendário compartilhado da equipe (`GOOGLE_CALENDAR_ID`) não vale para os idosos de demonstração.
+32. **Eric primeiro:** uma checklist curta para o Eric (número próprio, templates, Twilio, Google, variáveis) sai antes de qualquer código, por causa do tempo de aprovação; o relatório completo continua no fim.
+
 ## Deixado para quem construir
 
 - Formato exato das rotas novas (cadastro, resolver código, sair, limpeza geral) e do código de acesso (curto, difícil de adivinhar).
