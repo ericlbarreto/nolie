@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Navigate, useSearchParams } from "react-router";
 import { API_URL, ApiCodeError, apiPostCoded } from "../lib/api";
 import { getBoot } from "../lib/session";
@@ -7,7 +7,7 @@ import { useOnboardingConfig } from "../features/onboarding/config";
 import { comecarRedirect } from "../features/onboarding/entry";
 import { darkButton, OnboardingHeader, SlotsFullCard, StateCard, WhatsAppIcon } from "../features/onboarding/ui";
 import { emptySignup, startError, toStartBody, validateSignup, waitLabel, WAIT_OPTIONS, type SignupErrors, type SignupForm, type StartAnswer } from "../features/onboarding/form";
-import { answerFailure, canUseLocation, CHECK_NUMBER_HINT, fetchAddress, fillAddress, locationErrorMessage, positionFailure } from "../features/onboarding/geocode";
+import { canUseLocation, CHECK_NUMBER_HINT, fetchAddress, fillAddress, locateAddress, locationErrorMessage, OSM_ATTRIBUTION } from "../features/onboarding/geocode";
 import { formatPhone } from "../features/settings/phone";
 
 /**
@@ -96,21 +96,31 @@ function SignupFormView({ form, setForm, errors, sending, sendError, onSubmit }:
   /** After a fill: "Confira o número da casa."; after a failure: its message (neither blocks typing). */
   const [locationNote, setLocationNote] = useState<{ ok: boolean; text: string } | null>(null);
   const canLocate = API_URL !== undefined && canUseLocation({ geolocation: globalThis.navigator?.geolocation, isSecureContext: globalThis.isSecureContext });
+  // The tap in flight: cancelled when the screen goes away, so a late answer never lands.
+  const cancelLocate = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelLocate.current?.(), []);
   const useLocation = () => {
     setLocating(true);
     setLocationNote(null);
-    const fail = (text: string) => { setLocationNote({ ok: false, text }); setLocating(false); };
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const answer = await fetchAddress(API_URL!, { lat: pos.coords.latitude, lon: pos.coords.longitude }, (url, init) => fetch(url, init));
-        if (answer.kind !== "ok") return fail(locationErrorMessage(answerFailure(answer)));
-        setForm(fillAddress(latest.current, answer));
-        setLocationNote({ ok: true, text: CHECK_NUMBER_HINT });
+    cancelLocate.current?.();
+    cancelLocate.current = locateAddress({
+      getPosition: (ok, fail) => navigator.geolocation.getCurrentPosition(
+        (pos) => ok({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+        (err) => fail(err.code),
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+      ),
+      fetchAddress: (coords) => fetchAddress(API_URL!, coords, (url, init) => fetch(url, init)),
+      onDone: (outcome) => {
+        cancelLocate.current = null;
+        if (outcome.kind === "ok") {
+          setForm(fillAddress(latest.current, outcome));
+          setLocationNote({ ok: true, text: CHECK_NUMBER_HINT });
+        } else {
+          setLocationNote({ ok: false, text: locationErrorMessage(outcome.failure) });
+        }
         setLocating(false);
       },
-      (err) => fail(locationErrorMessage(positionFailure(err.code))),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
-    );
+    });
   };
   const set = (k: "name" | "calleeName" | "address" | "city") => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
   const a11y = (k: keyof SignupErrors) => ({ id: id(k), name: k, "aria-invalid": errors[k] ? true : undefined, "aria-describedby": errors[k] ? `${id(k)}-err` : undefined });
@@ -229,6 +239,11 @@ function SignupFormView({ form, setForm, errors, sending, sendError, onSubmit }:
             </button>
             {locationNote && (
               <p role={locationNote.ok ? "status" : "alert"} className={`text-[13px] leading-5 ${locationNote.ok ? "text-ink-muted" : "text-urgent"}`}>{locationNote.text}</p>
+            )}
+            {locationNote?.ok && (
+              <p className="text-[12px] leading-4 text-ink-muted">
+                <a href={OSM_ATTRIBUTION.href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-ink">{OSM_ATTRIBUTION.label}</a>
+              </p>
             )}
           </div>
         )}
