@@ -11,7 +11,7 @@ Avaliadores do produto vão testar a Nolie sozinhos, cada um na sua casa, possiv
 1. Abre o site, entra em "Entrar na plataforma" e preenche um cadastro curto (nome, quem é avisado numa queda, endereço do Seu José).
 2. A tela mostra um código de 6 dígitos e o botão "Confirmar pelo WhatsApp", que abre o WhatsApp no número da Nolie com a mensagem `NOLIE 482913` já digitada. O avaliador só aperta enviar.
 3. O servidor recebe essa mensagem no webhook do WhatsApp, acha o código pendente e liga o cadastro ao número de quem mandou. Isso prova que o número é dele. A tela dele avança sozinha.
-4. Ele ganha o próprio Seu José (idoso de demonstração, com remédios e médicos de exemplo, válido por 14 dias), isolado dos de todos os outros avaliadores.
+4. Ele ganha o próprio Seu José (idoso de demonstração, com remédios e médicos de exemplo), isolado dos de todos os outros avaliadores. Nesta entrega (Parte 1) o Seu José **não expira sozinho**: fica ativo até o avaliador tocar em "Sair" (seção 10.1).
 5. O celular dele faz o papel da pulseira (QR/link na tela "Pronto"). Ele simula uma queda e recebe de verdade: WhatsApp com o alerta, ligação, recados do agente, e pode conversar com o agente pelo WhatsApp.
 
 Pontos importantes para quem configura:
@@ -110,7 +110,7 @@ Espere o status **Aprovado** dos três no Gerenciador do WhatsApp (de minutos a 
 ## 6. Twilio (ligação de queda)
 
 - [ ] Conta **fora do trial** (upgrade com cartão) e **saldo** carregado. O trial toca um aviso antes da ligação e só liga para números verificados; além disso, o proxy do trial chama o script da ligação sem assinatura (é para isso que existe `TWILIO_ALLOW_UNSIGNED`, que **não pode** ser usado no modo avaliador).
-- [ ] **Geo Permissions** de Voice com **Brasil** habilitado, senão a ligação para celular brasileiro é bloqueada (confirmar no console onde fica).
+- [ ] **Geo Permissions** de Voice: **só Brasil** habilitado, **todos os outros países desligados** (confirmar no console onde fica). Sem Brasil a ligação para celular brasileiro é bloqueada. Os outros países desligados são proteção contra fraude de tarifa: a API liga para qualquer número que o avaliador digitar (a "outra pessoa" do cadastro, os familiares que ele adicionar), e um número internacional caro custaria caro mesmo com o limite de 20 ligações por dia por Seu José.
 - [ ] **Comprar um número** que faça ligações. Número dos EUA é o caminho rápido; número brasileiro exige bundle regulatório (demora). Vira `TWILIO_FROM`, formato internacional (`+1...`).
 - [ ] Anotar `TWILIO_ACCOUNT_SID` e `TWILIO_AUTH_TOKEN`.
 - [ ] `TWILIO_CALLS=on` para ligar de verdade (`off` mantém a etapa "Ligando para..." na tela mas não disca; usado para economizar cota).
@@ -151,7 +151,7 @@ ONBOARDING_REQUIRED=1                     # liga o modo avaliador (padrão 0)
 AGENT_WHATSAPP_NUMBER=5511912345678       # número da Nolie, só dígitos (com ou sem +); obrigatório no modo
 ACCESS_SECRET=<saída de: openssl rand -base64 48>   # mínimo 32 caracteres; obrigatório no modo
 DEMO_MAX_ACTIVE=20                        # Seu José de demonstração ativos ao mesmo tempo (padrão 20)
-DEMO_TTL_DAYS=14                          # dias sem uso até expirar (padrão 14)
+DEMO_TTL_DAYS=14                          # validade dos links .ics enviados por WhatsApp, em dias (padrão 14); NÃO expira cadastro na Parte 1
 SIGNUPS_PER_HOUR=30                       # cadastros CONFIRMADOS por hora, no total (padrão 30)
 STARTS_PER_HOUR=300                       # cadastros INICIADOS (código exibido) por hora, no total (padrão 300)
 SIGNUPS_PER_IP_PER_HOUR=5                 # inícios por hora por endereço IP (padrão 5)
@@ -162,7 +162,8 @@ DEMO_ADMIN_TOKEN=<valor longo e aleatório>  # Parte 2, opcional; mínimo 16 car
 - **`ACCESS_SECRET`**: chave que assina os códigos de acesso e os links temporários (áudio da queda, `.ics`). Gere com `openssl rand -base64 48` (dá 64 caracteres). **Se trocar, todos os códigos de acesso ativos deixam de valer** e os avaliadores precisam refazer o cadastro. Não reaproveite o de outro ambiente.
 - **`TRUST_PROXY_HOPS`**: quantos proxies/balanceadores ficam **na frente da API** e acrescentam o IP ao cabeçalho `X-Forwarded-For`. O IP do cliente é o que está essa quantidade de posições contando da direita. **Tem que ser igual ao número real de proxies.** Se for maior que o real, um avaliador consegue forjar o próprio IP e esgotar o limite global; se for menor, todos aparecem com o IP do proxy e o limite por IP (5/h) trava todo mundo junto. Um proxy só (por exemplo, a plataforma de hospedagem): `1`. CDN mais balanceador: `2`. `0` = a API está exposta direto, sem proxy (o IP é o da conexão). Confirmar a topologia com quem faz o deploy.
 - **`SIGNUPS_PER_HOUR` vs `STARTS_PER_HOUR`**: o primeiro conta só cadastros **confirmados**; o segundo conta cada código exibido, confirmado ou não, e deve ser bem maior. Assim um script que só inicia cadastros não consome a cota dos reais. Acima de qualquer um deles o avaliador vê "Muitos cadastros nesta hora".
-- **`DEMO_ADMIN_TOKEN`** (Parte 2, opcional): protege a limpeza geral dos dados de demonstração. Só define se a Parte 2 for ao ar; sem ele a rota não existe.
+- **`DEMO_TTL_DAYS`**: hoje (Parte 1) só define por quantos dias vale o link de um `.ics` mandado por WhatsApp, e entra na conta do teto geral de envios (seção 10). **Nenhum cadastro expira**: a expiração por falta de uso e a limpeza pelo administrador chegam na Parte 2. Veja a seção 10.1 para liberar vagas.
+- **`DEMO_ADMIN_TOKEN`** (Parte 2, opcional): protege a limpeza geral dos dados de demonstração. **Não precisa na Parte 1**: a rota ainda não existe, com ou sem ele.
 
 ### 8.2 Já existentes, que precisam estar certas no deploy dos avaliadores
 
@@ -189,11 +190,36 @@ APP_SECRET=<16+ caracteres>
 NODE_ENV=production
 DEV_TOOLS=0
 DEV_ENDPOINTS=0
+# Reconhecimento de fala (uma basta; a primeira que existir, nesta ordem, é a usada). Ou STT_PROVIDER=deepgram|elevenlabs|openai.
+DEEPGRAM_API_KEY=<chave>
+ELEVENLABS_API_KEY=<chave>                        # também é a voz da Nolie, junto com ELEVENLABS_VOICE_ID
+ELEVENLABS_VOICE_ID=<id da voz>
+OPENAI_API_KEY=<chave>
+# Linguagem (Claude): entender o que o Seu José disse, decidir as ações, o chat do Agente e a busca de preço de remédio
+ANTHROPIC_API_KEY=<chave>
 ```
 
 - **`DEV_TOOLS=0` / `NODE_ENV=production`**: as ferramentas de laboratório de voz ficam ligadas por padrão fora de produção. No modo avaliador elas **precisam estar desligadas**; `DEV_TOOLS=0` ou `NODE_ENV=production` resolve (o padrão em produção já é desligado).
 - **`DEV_ENDPOINTS` não pode ser `1`** e **`TWILIO_ALLOW_UNSIGNED` não pode ser `1`**: o servidor recusa subir (seção 12.4).
-- **`AGENT_WHATSAPP=1` e as chaves da Meta** são necessárias: sem o canal do agente no WhatsApp ninguém consegue confirmar o cadastro (a API sobe, mas loga o aviso `the agent WhatsApp channel is off`).
+- **`AGENT_WHATSAPP=1` e as quatro chaves da Meta** (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`) são obrigatórias: sem receber WhatsApp ninguém consegue confirmar o cadastro, então **o servidor se recusa a subir** sem elas (seção 12.4).
+- **Fala e linguagem** (`DEEPGRAM_API_KEY` ou `ELEVENLABS_API_KEY` ou `OPENAI_API_KEY`, e `ANTHROPIC_API_KEY`): necessárias para o roteiro funcionar como esperado (seção 11, passos 6 e 9). Sem chave de fala o servidor usa um reconhecedor de mentira (`mock`) e loga na subida `evaluator mode: WARNING speech recognition is the mock (...)`; o celular então tenta o reconhecimento do próprio navegador (bom no Chrome; onde o navegador não tem, a frase falada não vira nada). Sem `ANTHROPIC_API_KEY` o servidor sobe, mas entende as frases por regras simples, o chat do Agente não responde com o modelo e a busca de preço usa valores de exemplo.
+
+### 8.4 Variáveis do build da web (o site estático)
+
+As variáveis `VITE_*` entram no **build** do site (`web/`), não no servidor da API. Para o deploy dos avaliadores:
+
+```
+VITE_API_URL=https://api.exemplo.com.br     # OBRIGATÓRIO: o endereço da API (https, sem barra final)
+VITE_AGENT_WHATSAPP=5511912345678           # número da Nolie, só dígitos (o mesmo de AGENT_WHATSAPP_NUMBER): botões "Abrir no WhatsApp"
+```
+
+- **Sem `VITE_API_URL` o site usa os dados de exemplo embutidos e nunca pede cadastro**, mesmo com a API no modo avaliador. `VITE_API_URL=same-origin` só funciona com o servidor do Vite na frente (ele repassa `/api` e `/ws`); num host estático use o endereço completo da API.
+- **Deixe vazias** `VITE_API_TOKEN` e `VITE_LOCATION_TOKEN` (no modo avaliador o código de acesso de cada avaliador é a credencial; os tokens compartilhados não abrem nada) e `VITE_PERSON_ID`, `VITE_CAREGIVER_ID`, `VITE_DEVICE_ID` (a sessão do avaliador decide quem aparece).
+- `API_PROXY_TARGET` é só do servidor de desenvolvimento do Vite (para onde ele repassa `/api` e `/ws`); não vale para o host estático.
+
+### 8.5 Logs do host do site
+
+O código de acesso do avaliador viaja no endereço de duas páginas: `/pulseira?c=<código>` (o QR que transforma o celular na pulseira) e `/entrar/<código>` (o link para abrir a mesma sessão em outro navegador). Quem tem o código abre o Seu José daquele avaliador. Por isso, no host do site (e em CDN ou proxy na frente dele): **não registre o caminho nem a query string nos logs de acesso**, ou, se não der para desligar, use retenção curta (poucos dias) e acesso restrito aos logs. A API não loga códigos nem telefones completos.
 
 ### 8.3 Listas de números permitidos podem ficar vazias
 
@@ -222,6 +248,13 @@ Por Seu José, por dia de São Paulo (UTC-3), na memória do processo:
 Acima disso, o envio é pulado e registrado, e a linha do tempo do alerta mostra **"Limite diário de mensagens atingido: não enviado"** ou **"Limite diário de ligações atingido: não enviado"**. No log aparece `outbound: daily WhatsApp limit (200) reached for <personId>, skipped` (sem telefone). Há também um teto geral do processo: `DEMO_MAX_ACTIVE x 200 x DEMO_TTL_DAYS` mensagens (com os padrões, 56 000) como segurança contra laço infinito.
 
 Limites de cadastro: `SIGNUPS_PER_HOUR` (confirmados, global), `STARTS_PER_HOUR` (iniciados, global), `SIGNUPS_PER_IP_PER_HOUR` (por IP), e `DEMO_MAX_ACTIVE` (vagas). Quando as vagas acabam: "As vagas de teste acabaram. Fale com a equipe."
+
+### 10.1 Vagas: nada expira nesta entrega
+
+Na Parte 1 **nenhum Seu José expira** e **não há limpeza pelo administrador** (as duas chegam na Parte 2). A única forma de liberar uma vaga é o avaliador tocar em **"Sair"** (na tela "Pronto" ou em Configurações, "Sair e recomeçar"), o que apaga o Seu José dele e tudo o que ele tem. Por isso, **depois de `DEMO_MAX_ACTIVE` cadastros confirmados** (padrão 20) que não saíram, todo avaliador novo vê "As vagas de teste acabaram. Fale com a equipe." Como contornar:
+
+- aumentar `DEMO_MAX_ACTIVE` e reiniciar a API (o reinício só derruba os cadastros ainda não confirmados e zera os contadores do dia; os Seu José ativos continuam); ou
+- pedir aos avaliadores que já terminaram para tocar em "Sair".
 
 ## 11. Roteiro de teste, com resultado esperado
 
@@ -263,7 +296,7 @@ Faça no **stage de avaliadores** (`ONBOARDING_REQUIRED=1`), com dois celulares 
 - **Número não registrado:** se o número da Meta ainda não foi registrado (PIN, nome exibido aprovado) a mensagem do avaliador nem chega, e o botão `wa.me` abre uma conversa sem resposta. Confirmar no console o estado do número.
 - **Webhook sem assinatura ou com app secret errado:** a API responde **403 "invalid signature"** e ignora a chamada. Confira `WHATSAPP_APP_SECRET` (o app secret do mesmo app Meta), e que o proxy não altera o corpo da requisição.
 - **Verify token errado:** ao salvar o webhook a Meta recebe 403 "invalid verify token". Confira `WHATSAPP_VERIFY_TOKEN`.
-- **Webhook não registrado:** `WHATSAPP_APP_SECRET` ou `WHATSAPP_VERIFY_TOKEN` ausentes, ou `AGENT_WHATSAPP=0`. Veja o log de subida.
+- **Webhook não registrado:** no modo avaliador isso não acontece mais calado: sem `AGENT_WHATSAPP=1` ou sem uma das quatro chaves da Meta o servidor nem sobe (seção 12.4).
 - **Campo `messages` não assinado:** a Meta entrega o verify mas nenhuma mensagem. Assine o campo.
 - **Número da Meta compartilhado:** a API ignora mensagens de outro `phone_number_id`.
 - Respostas do `NOLIE <código>`: "Esse código não vale mais. Gere um novo na tela." (código errado, expirado, ou já usado por outro número; vale 10 min); "As vagas de teste acabaram. Fale com a equipe." (20 ativos); "Muitos cadastros nesta hora. Tente de novo em alguns minutos." (limite por hora); "Este número já tem um cadastro..." (número em uso); "Não consegui concluir o cadastro agora. Mande a mensagem de novo em instantes." (erro interno).
@@ -280,6 +313,7 @@ Mensagem completa: `ONBOARDING_REQUIRED=1 refuses to start: <problemas separados
 - `DEV_ENDPOINTS=1 is not allowed`
 - `TWILIO_ALLOW_UNSIGNED=1 is not allowed`
 - `the voice dev tools are on (set DEV_TOOLS=0, or NODE_ENV=production)`
+- `WhatsApp inbound is not set up, so no signup can be confirmed (missing: <lista>)`, onde a lista traz, das cinco, as que faltam: `AGENT_WHATSAPP=1`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`
 
 Além disso, a validação de formato do ambiente recusa (erro do `zod` na subida): `ACCESS_SECRET` com menos de 32 caracteres, `AGENT_WHATSAPP_NUMBER` fora do formato internacional (mensagem `AGENT_WHATSAPP_NUMBER must be international digits, like +5511912345678`), `DEMO_ADMIN_TOKEN` com menos de 16, `WEB_PUBLIC_URL` sem https (`WEB_PUBLIC_URL must be https`).
 
@@ -292,7 +326,7 @@ Além disso, a validação de formato do ambiente recusa (erro do `zod` na subid
 
 ### 12.6 Ligação
 
-- Não toca: conta ainda no trial, saldo zerado, Geo Permissions sem Brasil, `TWILIO_FROM` sem permissão de voz, ou `TWILIO_CALLS=off`.
+- Não toca: conta ainda no trial, saldo zerado, Geo Permissions sem Brasil, `TWILIO_FROM` sem permissão de voz, ou `TWILIO_CALLS=off`. (Número de fora do Brasil não toca de propósito: os outros países ficam desligados nas Geo Permissions, seção 6.)
 - A ligação toca e a pessoa aperta a tecla mas nada acontece: os webhooks chegam com assinatura inválida (403). Confira `PUBLIC_BASE_URL` (https, sem barra final, idêntico ao que a Twilio chama) e `TWILIO_AUTH_TOKEN`.
 
 ### 12.7 Limites de envio
@@ -304,14 +338,14 @@ Além disso, a validação de formato do ambiente recusa (erro do `zod` na subid
 
 O ramo do modo avaliador em `api/src/server.ts` (a subida com todas as peças do modo ligadas) **não tem teste automatizado**. Antes de abrir para os avaliadores:
 
-- [ ] Suba o servidor no stage com `ONBOARDING_REQUIRED=1` e todas as variáveis da seção 8, e confirme no log: `evaluator mode: on (signup by WhatsApp to +55..., at most 20 demo persons)` e `agent whatsapp: on (only each Seu José's verified owner)`, e **nenhum** aviso `the agent WhatsApp channel is off`.
-- [ ] Confirme que ele **recusa** subir se você tirar `ACCESS_SECRET` (seção 12.4).
+- [ ] Suba o servidor no stage com `ONBOARDING_REQUIRED=1` e todas as variáveis da seção 8, e confirme no log: `evaluator mode: on (signup by WhatsApp to +55..., at most 20 demo persons)` e `agent whatsapp: on (only each Seu José's verified owner)`, e **nenhum** `evaluator mode: WARNING speech recognition is the mock`.
+- [ ] Confirme que ele **recusa** subir se você tirar `ACCESS_SECRET` ou `WHATSAPP_VERIFY_TOKEN` (seção 12.4).
 - [ ] Confirme `GET https://<api>/api/onboarding/config` respondendo e a plataforma sem sessão devolvendo 401.
 - [ ] Rode o roteiro da seção 11 uma vez inteiro.
 
 ## 14. O que mandar ao Robério (canal seguro, nunca no repositório)
 
-- Os valores das variáveis das seções 3, 6, 7 e 8.
+- Os valores das variáveis das seções 3, 6, 7 e 8 (inclusive as chaves de fala e linguagem da 8.2 e as do build da web da 8.4).
 - A confirmação de que `queda_detectada`, `agente_novidade` e `agente_pergunta` estão **Aprovados**.
 - A decisão do Google (adicionar e-mails de teste ou publicar o app).
 - O número de proxies na frente da API (`TRUST_PROXY_HOPS`).
