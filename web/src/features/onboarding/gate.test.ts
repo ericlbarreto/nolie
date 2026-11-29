@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { demoFallbackAllowed, gateTarget, pulseiraMode } from "./gate";
+import { demoFallbackAllowed, gateTarget, platformHref, pulseiraMode } from "./gate";
 
 describe("gateTarget", () => {
   it("lets everything through when signup is not required", () => {
@@ -68,5 +68,15 @@ describe("demoFallbackAllowed", () => {
   it("only outside evaluator mode", () => {
     expect(demoFallbackAllowed({ required: false })).toBe(true);
     expect(demoFallbackAllowed({ required: true })).toBe(false);
+  });
+});
+
+describe("platformHref", () => {
+  it("opens the platform directly when signup is off or there is a session", () => {
+    expect(platformHref(false, false)).toBe("/painel");
+    expect(platformHref(true, true)).toBe("/painel");
+  });
+  it("starts the signup in evaluator mode without a session", () => {
+    expect(platformHref(true, false)).toBe("/comecar");
   });
 });

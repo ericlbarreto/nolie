@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router";
 import { Logo } from "../components/brand";
 
-/** Stand-in for /comecar, /pronto and /entrar until their screens land (they come next). */
+/** Stand-in for /pronto and /entrar until their screens land (they come next). */
 export default function OnboardingPlaceholder() {
   const [params] = useSearchParams();
   const expired = params.get("motivo") === "expirou";

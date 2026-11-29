@@ -33,6 +33,18 @@ describe("parseSession", () => {
   });
 });
 
+describe("the number that confirmed", () => {
+  it("is kept with the session when present, and never required", () => {
+    const masked = { ...s, confirmedPhoneMasked: "•••7777" };
+    expect(parseSession(JSON.stringify(masked))).toEqual(masked);
+    expect(parseSession(JSON.stringify({ ...s, confirmedPhoneMasked: 7777 }))).toEqual(s);
+    expect(parseSession(JSON.stringify({ ...s, confirmedPhoneMasked: "" }))).toEqual(s);
+  });
+  it("comes from the signup answer", () => {
+    expect(sessionFromApi({ person_id: "p", caregiver_id: "c", device_id: "d", confirmed_phone_masked: "•••7777" }, "k")).toEqual({ personId: "p", caregiverId: "c", deviceId: "d", accessCode: "k", confirmedPhoneMasked: "•••7777" });
+  });
+});
+
 describe("read, save and clear", () => {
   it("round-trips under nolie-session-v1", () => {
     const st = new MemoryStorage();
@@ -114,6 +126,20 @@ describe("loadBoot", () => {
     expect(init?.method).toBe("POST");
     expect(init?.headers).toMatchObject({ authorization: "Bearer code-a" });
     expect(readSession(st)).toEqual({ ...s, caregiverId: "cg_a2" });
+  });
+
+  it("keeps the number that confirmed when the session check does not repeat it", async () => {
+    const st = new MemoryStorage();
+    const masked = { ...s, confirmedPhoneMasked: "•••7777" };
+    saveSession(masked, st);
+    const f = fakeFetch({
+      "/api/onboarding/config": () => json({ required: true }),
+      "/api/onboarding/session": () => json({ person_id: "person_a", caregiver_id: "cg_a", device_id: "dev_a" }),
+    });
+    const before = st.getItem(SESSION_KEY);
+    expect((await loadBoot("http://api", f, st)).session).toEqual(masked);
+    // Unchanged: not rewritten (a rewrite would reload the other tabs).
+    expect(st.getItem(SESSION_KEY)).toBe(before);
   });
 
   it("required with a dead code clears it and marks it expired", async () => {

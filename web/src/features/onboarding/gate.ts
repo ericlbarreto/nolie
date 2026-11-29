@@ -22,6 +22,14 @@ export function gateTarget(required: boolean, sessionValid: boolean, path: strin
   return `/comecar?${expired ? "motivo=expirou&" : ""}next=${encodeURIComponent(path)}`;
 }
 
+/**
+ * Where "Entrar na plataforma" leads: the Painel when signup is off or this browser already has a session,
+ * the signup otherwise.
+ */
+export function platformHref(required: boolean, hasSession: boolean): "/painel" | "/comecar" {
+  return required && !hasSession ? "/comecar" : "/painel";
+}
+
 type BootLike = Pick<Boot, "required">;
 
 /**

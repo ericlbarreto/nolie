@@ -13,6 +13,11 @@ export interface Session {
   caregiverId: string;
   deviceId: string;
   accessCode: string;
+  /**
+   * The last digits of the WhatsApp that confirmed the signup ("•••7777"), as the signup answer gave them: the
+   * "Pronto" screen shows "Confirmado pelo número •••7777. Não é você? Sair". Absent on a session reopened by link.
+   */
+  confirmedPhoneMasked?: string;
 }
 
 /** What the boot settled: whether signup is required, the checked session, and whether a saved one was refused. */
@@ -45,7 +50,8 @@ export function parseSession(raw: string | null): Session | null {
     return null;
   }
   if (!v || !nonEmpty(v.personId) || !nonEmpty(v.caregiverId) || !nonEmpty(v.deviceId) || !nonEmpty(v.accessCode)) return null;
-  return { personId: v.personId, caregiverId: v.caregiverId, deviceId: v.deviceId, accessCode: v.accessCode };
+  const s: Session = { personId: v.personId, caregiverId: v.caregiverId, deviceId: v.deviceId, accessCode: v.accessCode };
+  return nonEmpty(v.confirmedPhoneMasked) ? { ...s, confirmedPhoneMasked: v.confirmedPhoneMasked } : s;
 }
 
 export function readSession(storage: Store | undefined = defaultStorage()): Session | null {
@@ -73,11 +79,15 @@ export function clearSession(storage: Store | undefined = defaultStorage()): voi
   }
 }
 
-/** The ids the API answers (`POST /api/onboarding/session`, signup) as a session, with the code that got them. */
+/**
+ * The ids the API answers (`POST /api/onboarding/session`, signup) as a session, with the code that got them.
+ * The signup answer also names the number that confirmed (`confirmed_phone_masked`).
+ */
 export function sessionFromApi(body: unknown, accessCode: string): Session | null {
-  const b = body as { person_id?: unknown; caregiver_id?: unknown; device_id?: unknown } | null;
+  const b = body as { person_id?: unknown; caregiver_id?: unknown; device_id?: unknown; confirmed_phone_masked?: unknown } | null;
   if (!b || !nonEmpty(b.person_id) || !nonEmpty(b.caregiver_id) || !nonEmpty(b.device_id) || !nonEmpty(accessCode)) return null;
-  return { personId: b.person_id, caregiverId: b.caregiver_id, deviceId: b.device_id, accessCode };
+  const s: Session = { personId: b.person_id, caregiverId: b.caregiver_id, deviceId: b.device_id, accessCode };
+  return nonEmpty(b.confirmed_phone_masked) ? { ...s, confirmedPhoneMasked: b.confirmed_phone_masked } : s;
 }
 
 let boot: Boot = { required: false, session: null, expired: false };
@@ -139,7 +149,11 @@ export async function loadBoot(apiUrl: string | undefined, fetchImpl: typeof fet
       return { required: true, session: null, expired: true };
     }
     if (!res.ok) return { required: true, session: saved, expired: false };
-    const fresh = sessionFromApi(await res.json(), saved.accessCode) ?? saved;
+    const checked = sessionFromApi(await res.json(), saved.accessCode);
+    // The check does not repeat the number that confirmed: keep the one the signup gave. Same key order as
+    // `parseSession`, so an unchanged session is never rewritten (a rewrite reloads the other tabs).
+    const masked = checked?.confirmedPhoneMasked ?? saved.confirmedPhoneMasked;
+    const fresh: Session = checked ? { ...checked, ...(masked ? { confirmedPhoneMasked: masked } : {}) } : saved;
     if (JSON.stringify(fresh) !== JSON.stringify(saved)) saveSession(fresh, storage);
     return { required: true, session: fresh, expired: false };
   } catch {

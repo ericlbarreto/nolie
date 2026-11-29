@@ -6,6 +6,7 @@ import { PageTransition, Stagger, StaggerItem, easeOutSoft } from "../components
 import { ComoFunciona } from "../features/entrada/como-funciona";
 import { QrModal } from "../features/entrada/qr-modal";
 import { AfterIntro, IntroBackdrop, useIntro } from "../features/entrada/intro";
+import { platformEntry } from "../features/onboarding/session-gate";
 
 /** Final hero photo: the video's last frame, so the video ends without a jump. */
 const HERO_DESKTOP = "/images/entrada/hero-desktop-quadro.jpg";
@@ -66,10 +67,10 @@ function DesktopHero({ onOpenQr, intro }: { onOpenQr: () => void; intro: ReturnT
               <span className="text-[20px] leading-6 font-semibold tracking-[-0.02em] text-ink">nolie</span>
             </Link>
             <Link
-              to="/painel"
+              to={platformEntry()}
               className={`rounded-full bg-white px-[18px] py-3 text-[15px] leading-5 font-medium text-ink hover:-translate-y-px ${press}`}
             >
-              Ver painel do cuidador
+              Entrar na plataforma
             </Link>
           </header>
         </AfterIntro>
@@ -134,8 +135,8 @@ function MobileHero({ intro }: { intro: ReturnType<typeof useIntro> }) {
             <LogoMark size={22} />
             <span className="text-[17px] leading-[22px] font-semibold text-ink">nolie</span>
           </Link>
-          <Link to="/painel" className={`rounded-full bg-white px-3.5 py-[9px] text-[14px] leading-[18px] font-medium text-ink ${press}`}>
-            Painel do cuidador
+          <Link to={platformEntry()} className={`rounded-full bg-white px-3.5 py-[9px] text-[14px] leading-[18px] font-medium text-ink ${press}`}>
+            Entrar na plataforma
           </Link>
           </header>
         </AfterIntro>

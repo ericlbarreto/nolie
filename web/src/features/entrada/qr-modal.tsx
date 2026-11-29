@@ -1,10 +1,17 @@
 import { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { QRCodeSVG } from "qrcode.react";
+import { Link } from "react-router";
 import { easeOutSoft } from "../../components/motion";
+import { getBoot } from "../../lib/session";
 
-/** "Testar no celular": QR code that opens /pulseira on the juror's phone. */
+/**
+ * "Testar no celular": QR code that opens /pulseira on the juror's phone. In evaluator mode without a session
+ * the phone could not connect (it has no Seu José yet), so the modal sends to the signup instead.
+ */
 export function QrModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const boot = getBoot();
+  const signupFirst = boot.required && boot.session === null;
   const closeRef = useRef<HTMLButtonElement>(null);
   const url = typeof window === "undefined" ? "/pulseira" : `${window.location.origin}/pulseira`;
 
@@ -63,15 +70,28 @@ export function QrModal({ open, onClose }: { open: boolean; onClose: () => void 
                 Testar no celular
               </h2>
               <p id="qr-desc" className="text-[15px] leading-[22px] text-ink-muted">
-                Aponte a câmera do celular para o código. O celular vira a pulseira do Seu José.
+                {signupFirst
+                  ? "Primeiro, um cadastro rápido. Depois, a Nolie mostra o código que transforma o seu celular na pulseira do seu Seu José."
+                  : "Aponte a câmera do celular para o código. O celular vira a pulseira do Seu José."}
               </p>
             </div>
-            <div className="flex items-center justify-center rounded-[8px] bg-paper p-6">
-              <div className="rounded-[8px] bg-white p-4">
-                <QRCodeSVG value={url} size={200} fgColor="#1D1729" bgColor="#FFFFFF" level="M" title="Código QR para abrir a pulseira" />
-              </div>
-            </div>
-            <p className="text-center text-[13px] leading-[18px] break-all text-ink-muted">{url}</p>
+            {signupFirst ? (
+              <Link
+                to="/comecar"
+                className="flex items-center justify-center rounded-full bg-ink px-6 py-3.5 text-[16px] leading-5 font-medium text-white transition-[transform,background-color] duration-200 ease-out-soft hover:bg-primary-strong active:scale-[0.98]"
+              >
+                Entrar na plataforma
+              </Link>
+            ) : (
+              <>
+                <div className="flex items-center justify-center rounded-[8px] bg-paper p-6">
+                  <div className="rounded-[8px] bg-white p-4">
+                    <QRCodeSVG value={url} size={200} fgColor="#1D1729" bgColor="#FFFFFF" level="M" title="Código QR para abrir a pulseira" />
+                  </div>
+                </div>
+                <p className="text-center text-[13px] leading-[18px] break-all text-ink-muted">{url}</p>
+              </>
+            )}
           </motion.div>
         </motion.div>
       )}

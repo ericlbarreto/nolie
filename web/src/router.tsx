@@ -14,8 +14,8 @@ export const router = createBrowserRouter([
     // The evaluator-mode lock wraps every page (no-op in mode "0").
     element: <SessionGate />,
     children: [
-      // Signup, the ready screen and reopening by link: their screens come next; the lock already knows them.
-      { path: "/comecar", lazy: page(() => import("./routes/onboarding-placeholder")) },
+      // The evaluator signup. The ready screen and reopening by link come next; the lock already knows them.
+      { path: "/comecar", lazy: page(() => import("./routes/comecar")) },
       { path: "/pronto", lazy: page(() => import("./routes/onboarding-placeholder")) },
       { path: "/entrar/:code?", lazy: page(() => import("./routes/onboarding-placeholder")) },
       { path: "/", lazy: page(() => import("./routes/landing")) },
