@@ -75,7 +75,7 @@ const envSchema = z.object({
   ONBOARDING_REQUIRED: z.enum(["0", "1"]).default("0"),
   /** Nolie's public WhatsApp number (the `wa.me` link). Digits with or without "+"; stored as E.164. Required in evaluator mode. */
   AGENT_WHATSAPP_NUMBER: emptyAsUnset(
-    z.string().trim().regex(/^\+?\d{10,15}$/, "AGENT_WHATSAPP_NUMBER must be international digits, like +5511912345678").transform((n) => `+${n.replace(/^\+/, "")}`).optional(),
+    z.string().trim().regex(/^\+?[1-9]\d{9,14}$/, "AGENT_WHATSAPP_NUMBER must be international digits, like +5511912345678").transform((n) => `+${n.replace(/^\+/, "")}`).optional(),
   ),
   /** At most this many active demo persons at once. */
   DEMO_MAX_ACTIVE: z.coerce.number().int().min(1).default(20),

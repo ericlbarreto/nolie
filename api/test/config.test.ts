@@ -75,6 +75,9 @@ describe("evaluator mode settings", () => {
     expect(loadConfig({ AGENT_WHATSAPP_NUMBER: "" }).AGENT_WHATSAPP_NUMBER).toBeUndefined();
     expect(() => loadConfig({ AGENT_WHATSAPP_NUMBER: "11 91234-5678" })).toThrow();
     expect(() => loadConfig({ AGENT_WHATSAPP_NUMBER: "+123" })).toThrow();
+    expect(() => loadConfig({ AGENT_WHATSAPP_NUMBER: "+05511912345678" })).toThrow(); // E.164 never starts with 0
+    expect(() => loadConfig({ AGENT_WHATSAPP_NUMBER: "011912345678" })).toThrow();
+    expect(loadConfig({ AGENT_WHATSAPP_NUMBER: "1415555012" }).AGENT_WHATSAPP_NUMBER).toBe("+1415555012");
   });
   it("refuses a short ACCESS_SECRET or DEMO_ADMIN_TOKEN; empty counts as unset", () => {
     expect(() => loadConfig({ ACCESS_SECRET: "short" })).toThrow();

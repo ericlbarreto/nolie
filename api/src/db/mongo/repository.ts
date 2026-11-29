@@ -34,6 +34,12 @@ function isDuplicateKey(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: number }).code === 11000;
 }
 
+/** The unique index (dotted field) a duplicate-key error is about, from the driver's `keyPattern`. */
+function duplicateKeyField(error: unknown): string | undefined {
+  if (!isDuplicateKey(error)) return undefined;
+  return Object.keys((error as { keyPattern?: Record<string, unknown> }).keyPattern ?? {})[0];
+}
+
 /** Turns a lean Mongo document into the domain object: `_id` becomes the business id field. */
 function fromDoc<T>(doc: Record<string, any> | null | undefined, idField: string): T | undefined {
   if (!doc) return undefined;
@@ -55,8 +61,9 @@ export class MongoRepository implements Repository {
     try {
       await PersonModel.replaceOne({ _id: person.person_id }, toDoc(withoutField(person, "person_id"), person.person_id), { upsert: true });
     } catch (error) {
-      // The only unique index besides _id is the active demo owner phone.
-      if (isDuplicateKey(error)) throw new DuplicateKeyError(`demo.owner_phone_key:${person.demo?.owner_phone_key ?? ""}`);
+      const field = duplicateKeyField(error);
+      if (field === "demo.owner_phone_key") throw new DuplicateKeyError(`demo.owner_phone_key:${person.demo?.owner_phone_key ?? ""}`);
+      if (field === "demo.access_hashes") throw new DuplicateKeyError("demo.access_hashes");
       throw error;
     }
   }
@@ -89,28 +96,50 @@ export class MongoRepository implements Repository {
   }
 
   async addDemoAccessHash(personId: string, accessHash: string): Promise<boolean> {
-    const result = await PersonModel.updateOne({ _id: personId, "demo.active": true }, { $addToSet: { "demo.access_hashes": accessHash } });
-    return result.matchedCount === 1;
+    try {
+      const result = await PersonModel.updateOne({ _id: personId, "demo.active": true }, { $addToSet: { "demo.access_hashes": accessHash } });
+      return result.matchedCount === 1;
+    } catch (error) {
+      if (duplicateKeyField(error) === "demo.access_hashes") throw new DuplicateKeyError("demo.access_hashes");
+      throw error;
+    }
   }
 
   async touchDemoPerson(personId: string, at: Date): Promise<void> {
-    // The filter keeps a regular person regular: $max on a missing `demo` would create it.
-    await PersonModel.updateOne({ _id: personId, demo: { $exists: true } }, { $max: { "demo.last_used_at": at } });
+    // The filter keeps a regular person regular ($max on a missing `demo` would create it) and leaves retired ones alone.
+    await PersonModel.updateOne({ _id: personId, "demo.active": true }, { $max: { "demo.last_used_at": at } });
+  }
+
+  async retireDemoPerson(personId: string, at: Date): Promise<boolean> {
+    if (!(await PersonModel.exists({ _id: personId, demo: { $exists: true } }))) return false;
+    await this.anonymiseOwnCaregivers(personId);
+    await this.deletePersonData(personId);
+    return this.deactivateDemoPerson(personId, at);
   }
 
   async deactivateDemoPerson(personId: string, at: Date): Promise<boolean> {
-    const result = await PersonModel.updateOne(
+    if (!(await PersonModel.exists({ _id: personId, demo: { $exists: true } }))) return false;
+    await this.anonymiseOwnCaregivers(personId);
+    // Erasing and deactivating in ONE update of the document, so they can never be half done.
+    const erase = { $unset: { phone: 1, address: 1 }, $set: { "demo.owner_phone_key": "" } };
+    const flipped = await PersonModel.updateOne(
       { _id: personId, "demo.active": true },
-      { $set: { "demo.active": false, "demo.deactivated_at": at } },
+      { ...erase, $set: { ...erase.$set, "demo.active": false, "demo.deactivated_at": at } },
     );
-    if (result.matchedCount !== 1) return false;
+    if (flipped.matchedCount === 1) return true;
+    await PersonModel.updateOne({ _id: personId, demo: { $exists: true } }, erase);
+    return false;
+  }
+
+  /** The caregivers linked to this person and to no other one lose their name and phone. */
+  private async anonymiseOwnCaregivers(personId: string): Promise<void> {
     const mine = (await MembershipModel.distinct("caregiver_id", { person_id: personId })).map(String);
+    if (!mine.length) return;
     const elsewhere = new Set(
       (await MembershipModel.distinct("caregiver_id", { caregiver_id: { $in: mine }, person_id: { $ne: personId } })).map(String),
     );
     const only = mine.filter((id) => !elsewhere.has(id));
     if (only.length) await CaregiverModel.updateMany({ _id: { $in: only } }, { $set: { name: REMOVED_EVALUATOR_NAME, phone: "" } });
-    return true;
   }
 
   async listDemoPersonsIdleSince(before: Date): Promise<Person[]> {

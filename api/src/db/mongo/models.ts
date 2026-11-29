@@ -22,7 +22,8 @@ const personSchema = new Schema(
 );
 // One ACTIVE demo person per owner phone; an evaluator who left can sign up again with the same number.
 personSchema.index({ "demo.owner_phone_key": 1 }, { unique: true, partialFilterExpression: { "demo.active": true } });
-personSchema.index({ "demo.access_hashes": 1 }, { sparse: true });
+// An access hash opens one person only. `$type: "string"` leaves out people without hashes (and empty lists).
+personSchema.index({ "demo.access_hashes": 1 }, { unique: true, partialFilterExpression: { "demo.access_hashes": { $type: "string" } } });
 
 const caregiverSchema = new Schema({ _id: String, name: String, phone: String }, options);
 

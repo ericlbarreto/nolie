@@ -35,14 +35,14 @@ export class InMemoryRepository implements Repository {
   private incidents = new Map<string, Incident>();
 
   async upsertPerson(person: Person): Promise<void> {
-    // Mirrors the partial unique index of MongoDB: one active demo person per owner phone.
+    // Mirrors the unique indexes of MongoDB: one active demo person per owner phone, an access hash in one person only.
     const demo = person.demo;
-    if (demo?.active) {
-      for (const other of this.people.values()) {
-        if (other.person_id !== person.person_id && other.demo?.active && other.demo.owner_phone_key === demo.owner_phone_key) {
-          throw new DuplicateKeyError(`demo.owner_phone_key:${demo.owner_phone_key}`);
-        }
+    for (const other of this.people.values()) {
+      if (!demo || other.person_id === person.person_id || !other.demo) continue;
+      if (demo.active && other.demo.active && other.demo.owner_phone_key === demo.owner_phone_key) {
+        throw new DuplicateKeyError(`demo.owner_phone_key:${demo.owner_phone_key}`);
       }
+      if (demo.access_hashes.some((h) => other.demo!.access_hashes.includes(h))) throw new DuplicateKeyError("demo.access_hashes");
     }
     this.people.set(person.person_id, copy(person));
   }
@@ -72,20 +72,43 @@ export class InMemoryRepository implements Repository {
   async addDemoAccessHash(personId: string, accessHash: string): Promise<boolean> {
     const demo = this.people.get(personId)?.demo;
     if (!demo?.active) return false;
+    for (const other of this.people.values()) {
+      if (other.person_id !== personId && other.demo?.access_hashes.includes(accessHash)) throw new DuplicateKeyError("demo.access_hashes");
+    }
     if (!demo.access_hashes.includes(accessHash)) demo.access_hashes.push(accessHash);
     return true;
   }
 
   async touchDemoPerson(personId: string, at: Date): Promise<void> {
     const demo = this.people.get(personId)?.demo;
-    if (demo && demo.last_used_at < at) demo.last_used_at = new Date(at);
+    if (demo?.active && demo.last_used_at < at) demo.last_used_at = new Date(at);
+  }
+
+  async retireDemoPerson(personId: string, at: Date): Promise<boolean> {
+    if (!this.people.get(personId)?.demo) return false;
+    this.anonymiseOwnCaregivers(personId);
+    await this.deletePersonData(personId);
+    return this.deactivateDemoPerson(personId, at);
   }
 
   async deactivateDemoPerson(personId: string, at: Date): Promise<boolean> {
-    const demo = this.people.get(personId)?.demo;
-    if (!demo?.active) return false;
-    demo.active = false;
-    demo.deactivated_at = new Date(at);
+    const person = this.people.get(personId);
+    const demo = person?.demo;
+    if (!person || !demo) return false;
+    this.anonymiseOwnCaregivers(personId);
+    const wasActive = demo.active;
+    delete person.phone;
+    delete person.address;
+    demo.owner_phone_key = "";
+    if (wasActive) {
+      demo.active = false;
+      demo.deactivated_at = new Date(at);
+    }
+    return wasActive;
+  }
+
+  /** The caregivers linked to this person and to no other one lose their name and phone. */
+  private anonymiseOwnCaregivers(personId: string): void {
     const mine = [...this.memberships.values()].filter((m) => m.person_id === personId).map((m) => m.caregiver_id);
     for (const caregiverId of mine) {
       const elsewhere = [...this.memberships.values()].some((m) => m.caregiver_id === caregiverId && m.person_id !== personId);
@@ -95,7 +118,6 @@ export class InMemoryRepository implements Repository {
         caregiver.phone = "";
       }
     }
-    return true;
   }
 
   async listDemoPersonsIdleSince(before: Date): Promise<Person[]> {

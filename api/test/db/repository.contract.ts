@@ -350,6 +350,17 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
         expect((await repo.findActiveDemoPersonByOwnerPhone("+5581999990001"))?.person_id).toBe("demo_b");
       });
 
+      it("refuses an access hash that another person already has", async () => {
+        await repo.upsertPerson(demoPerson("demo_a", "+5581999990001", { access_hashes: ["h1"] }));
+        await repo.upsertPerson(demoPerson("demo_b", "+5581999990002", { access_hashes: ["h2"] }));
+        await repo.upsertPerson(demoPerson("demo_e1", "+5581999990003", { access_hashes: [] })); // empty lists never collide
+        await repo.upsertPerson(demoPerson("demo_e2", "+5581999990004", { access_hashes: [] }));
+        await expect(repo.upsertPerson(demoPerson("demo_c", "+5581999990005", { access_hashes: ["h1"] }))).rejects.toBeInstanceOf(DuplicateKeyError);
+        await expect(repo.addDemoAccessHash("demo_b", "h1")).rejects.toBeInstanceOf(DuplicateKeyError);
+        expect((await repo.getPerson("demo_b"))?.demo?.access_hashes).toEqual(["h2"]);
+        expect((await repo.findDemoPersonByAccessHash("h1"))?.person_id).toBe("demo_a");
+      });
+
       it("adds an access hash once, and only to an active demo person", async () => {
         await repo.upsertPerson(demoPerson("demo_a", "+5581999990001", { access_hashes: ["h1"] }));
         await repo.upsertPerson(demoPerson("demo_off", "+5581999990002", { active: false, deactivated_at: T0 }));
@@ -370,6 +381,9 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
         await repo.touchDemoPerson("demo_a", hoursLater(3));
         await repo.touchDemoPerson("demo_a", hoursLater(1)); // older: ignored
         expect((await repo.getPerson("demo_a"))?.demo?.last_used_at).toEqual(hoursLater(3));
+        await repo.upsertPerson(demoPerson("demo_off", "+5581999990002", { active: false, deactivated_at: T0 }));
+        await repo.touchDemoPerson("demo_off", hoursLater(3)); // inactive: not touched
+        expect((await repo.getPerson("demo_off"))?.demo?.last_used_at).toEqual(T0);
         await repo.touchDemoPerson("p_plain", hoursLater(3));
         await repo.touchDemoPerson("nobody", hoursLater(3));
         expect((await repo.getPerson("p_plain"))?.demo).toBeUndefined();
@@ -377,7 +391,7 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
       });
 
       it("deactivate marks the person inactive and anonymises the caregivers only that person has", async () => {
-        await repo.upsertPerson(demoPerson("demo_a", "+5581999990001", { access_hashes: ["h1"] }));
+        await repo.upsertPerson({ ...demoPerson("demo_a", "+5581999990001", { access_hashes: ["h1"] }), phone: "+5581999990001", address: "Rua A, 1" });
         await repo.upsertPerson({ person_id: "p_other", display_name: "Other" });
         await repo.upsertCaregiver({ caregiver_id: "cg_owner", name: "Robério", phone: "+5581999990001" });
         await repo.upsertCaregiver({ caregiver_id: "cg_shared", name: "Maria", phone: "+5581999990005" });
@@ -389,19 +403,87 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
 
         expect(await repo.deactivateDemoPerson("demo_a", hoursLater(5))).toBe(true);
         const after = await repo.getPerson("demo_a");
-        expect(after?.demo).toMatchObject({ active: false, deactivated_at: hoursLater(5), access_hashes: ["h1"] });
+        expect(after?.demo).toMatchObject({ active: false, deactivated_at: hoursLater(5), access_hashes: ["h1"], owner_phone_key: "" });
+        expect(after?.phone).toBeUndefined();
+        expect(after?.address).toBeUndefined();
         expect(await repo.getCaregiver("cg_owner")).toEqual({ caregiver_id: "cg_owner", name: "Avaliador removido", phone: "" });
         expect(await repo.getCaregiver("cg_shared")).toMatchObject({ name: "Maria", phone: "+5581999990005" });
         expect(await repo.getCaregiver("cg_else")).toMatchObject({ name: "Pedro" });
         expect(await repo.findActiveDemoPersonByOwnerPhone("+5581999990001")).toBeUndefined();
         expect(await repo.listActiveDemoPersonIds()).toEqual([]);
 
-        // A second call changes nothing and says so.
+        // A second call says it was not active and keeps the first time, but still finishes the anonymisation
+        // (as after a crash between the two steps).
+        await repo.upsertCaregiver({ caregiver_id: "cg_owner", name: "Robério", phone: "+5581999990001" });
         expect(await repo.deactivateDemoPerson("demo_a", hoursLater(9))).toBe(false);
         expect((await repo.getPerson("demo_a"))?.demo?.deactivated_at).toEqual(hoursLater(5));
+        expect(await repo.getCaregiver("cg_owner")).toMatchObject({ name: "Avaliador removido", phone: "" });
         expect(await repo.deactivateDemoPerson("p_other", hoursLater(9))).toBe(false);
         expect(await repo.deactivateDemoPerson("nobody", hoursLater(9))).toBe(false);
         expect(await repo.getCaregiver("cg_else")).toMatchObject({ name: "Pedro" });
+      });
+
+      describe("retireDemoPerson (the one teardown entry point)", () => {
+        async function seedDemoWithData(): Promise<{ mine: string; theirs: string }> {
+          await repo.upsertPerson({ ...demoPerson("demo_a", "+5581999990001", { access_hashes: ["h1"] }), phone: "+5581999990001", address: "Rua A, 1" });
+          await repo.upsertPerson({ person_id: "p_other", display_name: "Other" });
+          await repo.upsertCaregiver({ caregiver_id: "cg_owner", name: "Robério", phone: "+5581999990001" });
+          await repo.upsertCaregiver({ caregiver_id: "cg_shared", name: "Maria", phone: "+5581999990005" });
+          await repo.upsertMembership(member("demo_a", "cg_owner"));
+          await repo.upsertMembership(member("demo_a", "cg_shared"));
+          await repo.upsertMembership(member("p_other", "cg_shared"));
+          await repo.upsertDevice({ device_id: "phone-a", person_id: "demo_a", token_hash: "t" });
+          await repo.upsertDevice({ device_id: "phone-b", person_id: "p_other", token_hash: "t" });
+          await repo.upsertPolicy({ ...policy, person_id: "demo_a" });
+          await repo.upsertPolicy({ ...policy, person_id: "p_other" });
+          const mine = await repo.createIncident(draftIncident({ key: "phone-a:1", person_id: "demo_a", device_id: "phone-a" }));
+          const theirs = await repo.createIncident(draftIncident({ key: "phone-b:1", person_id: "p_other", device_id: "phone-b" }));
+          return { mine: mine.id, theirs: theirs.id };
+        }
+
+        async function expectRetired(mine: string): Promise<void> {
+          const after = await repo.getPerson("demo_a");
+          expect(after?.demo).toMatchObject({ active: false, owner_phone_key: "", access_hashes: ["h1"] });
+          expect(after?.phone).toBeUndefined();
+          expect(after?.address).toBeUndefined();
+          expect(await repo.getCaregiver("cg_owner")).toMatchObject({ name: "Avaliador removido", phone: "" });
+          expect(await repo.getIncident(mine)).toBeUndefined();
+          expect(await repo.getDevice("phone-a")).toBeUndefined();
+          expect(await repo.listMemberships("demo_a")).toEqual([]);
+          expect(await repo.getPolicy("demo_a")).toBeUndefined();
+        }
+
+        it("anonymises, deletes the data and deactivates, touching nobody else", async () => {
+          const { mine, theirs } = await seedDemoWithData();
+          expect(await repo.retireDemoPerson("demo_a", hoursLater(5))).toBe(true);
+          await expectRetired(mine);
+          expect((await repo.getPerson("demo_a"))?.demo?.deactivated_at).toEqual(hoursLater(5));
+          expect(await repo.getCaregiver("cg_shared")).toMatchObject({ name: "Maria", phone: "+5581999990005" });
+          expect(await repo.getIncident(theirs)).toBeDefined();
+          expect(await repo.getDevice("phone-b")).toBeDefined();
+          expect(await repo.listMemberships("p_other")).toHaveLength(1);
+          expect(await repo.getPolicy("p_other")).toBeDefined();
+          expect(await repo.retireDemoPerson("demo_a", hoursLater(9))).toBe(false); // again: nothing left, no error
+          expect((await repo.getPerson("demo_a"))?.demo?.deactivated_at).toEqual(hoursLater(5));
+        });
+
+        it("finishes the job on a person that was only deactivated before", async () => {
+          const { mine } = await seedDemoWithData();
+          await repo.deactivateDemoPerson("demo_a", hoursLater(5));
+          await repo.upsertCaregiver({ caregiver_id: "cg_owner", name: "Robério", phone: "+5581999990001" });
+          expect(await repo.retireDemoPerson("demo_a", hoursLater(9))).toBe(false);
+          await expectRetired(mine);
+        });
+
+        it("never touches a regular person or an unknown id", async () => {
+          const { theirs } = await seedDemoWithData();
+          expect(await repo.retireDemoPerson("p_other", hoursLater(5))).toBe(false);
+          expect(await repo.retireDemoPerson("nobody", hoursLater(5))).toBe(false);
+          expect(await repo.getIncident(theirs)).toBeDefined();
+          expect(await repo.getDevice("phone-b")).toBeDefined();
+          expect(await repo.getPolicy("p_other")).toBeDefined();
+          expect(await repo.getCaregiver("cg_shared")).toMatchObject({ name: "Maria" });
+        });
       });
 
       it("lists the active demo persons not used since a time", async () => {

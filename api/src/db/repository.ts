@@ -50,7 +50,7 @@ export const WHATSAPP_INBOUND_TTL_S = 48 * 3600;
 export interface Repository {
   /**
    * Throws DuplicateKeyError when the person is an active demo person and another active demo person has the
-   * same `demo.owner_phone_key`.
+   * same `demo.owner_phone_key`, or when one of its `demo.access_hashes` belongs to another person.
    */
   upsertPerson(person: Person): Promise<void>;
   getPerson(personId: string): Promise<Person | undefined>;
@@ -64,22 +64,34 @@ export interface Repository {
   listActiveDemoPersonIds(): Promise<string[]>;
   /** The active demo person whose owner is this phone, in any spelling (compared by `phoneKey`). */
   findActiveDemoPersonByOwnerPhone(phone: string): Promise<Person | undefined>;
-  /** Adds an access hash (once) to an active demo person. False if the person is not an active demo person. */
+  /**
+   * Adds an access hash (once) to an active demo person. False if the person is not an active demo person.
+   * Throws DuplicateKeyError if another person already has that hash.
+   */
   addDemoAccessHash(personId: string, accessHash: string): Promise<boolean>;
-  /** Moves `demo.last_used_at` forward to `at` (never back). No-op for a person that is not a demo person. */
+  /** Moves `demo.last_used_at` forward to `at` (never back). No-op unless the person is an active demo person. */
   touchDemoPerson(personId: string, at: Date): Promise<void>;
   /**
-   * Marks an active demo person inactive at `at` and anonymises the caregivers linked to it and to no other
-   * person (name "Avaliador removido", empty phone). The access hashes stay, so an old code is recognised as
-   * expired. Returns false (and changes nothing) if the person is not an active demo person.
+   * THE teardown entry point: removing an evaluator's demo person (leaving, expiry, admin clean-up) calls only
+   * this. In a crash-safe order: anonymise the caregivers only this person has, delete its alert data
+   * (`deletePersonData`), then erase the evaluator's fields and deactivate it (`deactivateDemoPerson`). It
+   * also finishes the job on a demo person that is already inactive, so a retry after a crash completes it.
+   * Never touches a person that is not a demo person. Returns true if the person was an active demo person.
+   */
+  retireDemoPerson(personId: string, at: Date): Promise<boolean>;
+  /**
+   * Part of `retireDemoPerson`; call that instead. Anonymises the caregivers linked to this person and to no
+   * other person (name "Avaliador removido", empty phone) FIRST, then in one atomic update erases the
+   * evaluator's fields (`phone`, `address`, `demo.owner_phone_key` → "") and marks it inactive at `at`. The
+   * access hashes stay, so an old code is recognised as expired. On an already inactive demo person it still
+   * anonymises and erases (keeping the first `deactivated_at`). Returns true only if the person was active.
    */
   deactivateDemoPerson(personId: string, at: Date): Promise<boolean>;
   /** Active demo persons whose `demo.last_used_at` is before `before`. Sorted by id. */
   listDemoPersonsIdleSince(before: Date): Promise<Person[]>;
   /**
-   * Deletes the person's alert data: incidents, wristbands (and their recorded events), memberships and the
-   * escalation policy. The person record and the caregiver records stay. Call `deactivateDemoPerson` first:
-   * it needs the memberships to find the caregivers.
+   * Part of `retireDemoPerson`; call that instead. Deletes the person's alert data: incidents, wristbands (and
+   * their recorded events), memberships and the escalation policy. The person and caregiver records stay.
    */
   deletePersonData(personId: string): Promise<void>;
 
