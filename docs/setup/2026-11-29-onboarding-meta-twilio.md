@@ -11,7 +11,7 @@ Avaliadores do produto vão testar a Nolie sozinhos, cada um na sua casa, possiv
 1. Abre o site, entra em "Entrar na plataforma" e preenche um cadastro curto (nome, quem é avisado numa queda, endereço do Seu José).
 2. A tela mostra um código de 6 dígitos e o botão "Confirmar pelo WhatsApp", que abre o WhatsApp no número da Nolie com a mensagem `NOLIE 482913` já digitada. O avaliador só aperta enviar.
 3. O servidor recebe essa mensagem no webhook do WhatsApp, acha o código pendente e liga o cadastro ao número de quem mandou. Isso prova que o número é dele. A tela dele avança sozinha.
-4. Ele ganha o próprio Seu José (idoso de demonstração, com remédios e médicos de exemplo), isolado dos de todos os outros avaliadores. Nesta entrega (Parte 1) o Seu José **não expira sozinho**: fica ativo até o avaliador tocar em "Sair" (seção 10.1).
+4. Ele ganha o próprio Seu José (idoso de demonstração, com remédios e médicos de exemplo), isolado dos de todos os outros avaliadores. O Seu José dura até o avaliador tocar em "Sair", até ficar `DEMO_TTL_DAYS` dias sem uso (expiração) ou até a limpeza do administrador (seção 10.1).
 5. O celular dele faz o papel da pulseira (QR/link na tela "Pronto"). Ele simula uma queda e recebe de verdade: WhatsApp com o alerta, ligação, recados do agente, e pode conversar com o agente pelo WhatsApp.
 
 Pontos importantes para quem configura:
@@ -151,19 +151,19 @@ ONBOARDING_REQUIRED=1                     # liga o modo avaliador (padrão 0)
 AGENT_WHATSAPP_NUMBER=5511912345678       # número da Nolie, só dígitos (com ou sem +); obrigatório no modo
 ACCESS_SECRET=<saída de: openssl rand -base64 48>   # mínimo 32 caracteres; obrigatório no modo
 DEMO_MAX_ACTIVE=20                        # Seu José de demonstração ativos ao mesmo tempo (padrão 20)
-DEMO_TTL_DAYS=14                          # validade dos links .ics enviados por WhatsApp, em dias (padrão 14); NÃO expira cadastro na Parte 1
+DEMO_TTL_DAYS=14                          # dias sem uso até o Seu José expirar E validade dos links .ics por WhatsApp (padrão 14, mínimo 1)
 SIGNUPS_PER_HOUR=30                       # cadastros CONFIRMADOS por hora, no total (padrão 30)
 STARTS_PER_HOUR=300                       # cadastros INICIADOS (código exibido) por hora, no total (padrão 300)
 SIGNUPS_PER_IP_PER_HOUR=5                 # inícios por hora por endereço IP (padrão 5)
 TRUST_PROXY_HOPS=1                        # veja abaixo (padrão 1)
-DEMO_ADMIN_TOKEN=<valor longo e aleatório>  # Parte 2, opcional; mínimo 16 caracteres
+DEMO_ADMIN_TOKEN=<saída de: openssl rand -hex 32>  # opcional, recomendado; mínimo 16 caracteres; só no ambiente da API
 ```
 
 - **`ACCESS_SECRET`**: chave que assina os códigos de acesso e os links temporários (áudio da queda, `.ics`). Gere com `openssl rand -base64 48` (dá 64 caracteres). **Se trocar, todos os códigos de acesso ativos deixam de valer** e os avaliadores precisam refazer o cadastro. Não reaproveite o de outro ambiente.
 - **`TRUST_PROXY_HOPS`**: quantos proxies/balanceadores ficam **na frente da API** e acrescentam o IP ao cabeçalho `X-Forwarded-For`. O IP do cliente é o que está essa quantidade de posições contando da direita. **Tem que ser igual ao número real de proxies.** Se for maior que o real, um avaliador consegue forjar o próprio IP e esgotar o limite global; se for menor, todos aparecem com o IP do proxy e o limite por IP (5/h) trava todo mundo junto. Um proxy só (por exemplo, a plataforma de hospedagem): `1`. CDN mais balanceador: `2`. `0` = a API está exposta direto, sem proxy (o IP é o da conexão). Confirmar a topologia com quem faz o deploy.
 - **`SIGNUPS_PER_HOUR` vs `STARTS_PER_HOUR`**: o primeiro conta só cadastros **confirmados**; o segundo conta cada código exibido, confirmado ou não, e deve ser bem maior. Assim um script que só inicia cadastros não consome a cota dos reais. Acima de qualquer um deles o avaliador vê "Muitos cadastros nesta hora".
-- **`DEMO_TTL_DAYS`**: hoje (Parte 1) só define por quantos dias vale o link de um `.ics` mandado por WhatsApp, e entra na conta do teto geral de envios (seção 10). **Nenhum cadastro expira**: a expiração por falta de uso e a limpeza pelo administrador chegam na Parte 2. Veja a seção 10.1 para liberar vagas.
-- **`DEMO_ADMIN_TOKEN`** (Parte 2, opcional): protege a limpeza geral dos dados de demonstração. **Não precisa na Parte 1**: a rota ainda não existe, com ou sem ele.
+- **`DEMO_TTL_DAYS`**: controla DUAS coisas: (1) por quantos dias sem uso um Seu José de demonstração expira (seção 10.1) e (2) por quantos dias vale o link de um `.ics` mandado por WhatsApp. Também entra na conta do teto geral de envios do processo (`DEMO_MAX_ACTIVE x 200 x DEMO_TTL_DAYS`, seção 10). Mínimo 1.
+- **`DEMO_ADMIN_TOKEN`** (opcional, recomendado): senha da limpeza geral dos dados de demonstração. **É um segredo**: gere com `openssl rand -hex 32`, deixe só no ambiente da API, nunca no repositório. A rota `POST /api/admin/demo/reset` só existe no modo avaliador **e** com a variável definida; no modo `ONBOARDING_REQUIRED=0` com a variável definida, a API loga um aviso de que ela é ignorada. Uso na seção 10.2.
 
 ### 8.2 Já existentes, que precisam estar certas no deploy dos avaliadores
 
@@ -249,12 +249,35 @@ Acima disso, o envio é pulado e registrado, e a linha do tempo do alerta mostra
 
 Limites de cadastro: `SIGNUPS_PER_HOUR` (confirmados, global), `STARTS_PER_HOUR` (iniciados, global), `SIGNUPS_PER_IP_PER_HOUR` (por IP), e `DEMO_MAX_ACTIVE` (vagas). Quando as vagas acabam: "As vagas de teste acabaram. Fale com a equipe."
 
-### 10.1 Vagas: nada expira nesta entrega
+### 10.1 Vagas e expiração
 
-Na Parte 1 **nenhum Seu José expira** e **não há limpeza pelo administrador** (as duas chegam na Parte 2). A única forma de liberar uma vaga é o avaliador tocar em **"Sair"** (na tela "Pronto" ou em Configurações, "Sair e recomeçar"), o que apaga o Seu José dele e tudo o que ele tem. Por isso, **depois de `DEMO_MAX_ACTIVE` cadastros confirmados** (padrão 20) que não saíram, todo avaliador novo vê "As vagas de teste acabaram. Fale com a equipe." Como contornar:
+Cada Seu José ocupa uma vaga (`DEMO_MAX_ACTIVE`, padrão 20). Quando as vagas acabam, todo avaliador novo vê "As vagas de teste acabaram. Fale com a equipe." Elas voltam de quatro formas:
 
-- aumentar `DEMO_MAX_ACTIVE` e reiniciar a API (o reinício só derruba os cadastros ainda não confirmados e zera os contadores do dia; os Seu José ativos continuam); ou
-- pedir aos avaliadores que já terminaram para tocar em "Sair".
+- **"Sair"** (na tela "Pronto" ou em Configurações, "Sair e recomeçar"): o avaliador apaga o próprio Seu José.
+- **Expiração:** um Seu José que **não é usado por `DEMO_TTL_DAYS` dias** (padrão 14) é aposentado: desativado, com os sockets fechados e os dados apagados (incidentes, pulseira, família, dados de voz e do agente, trechos de áudio de queda), o nome e o telefone do avaliador apagados, e a vaga e o número de WhatsApp liberados. "Uso" é abrir a plataforma ou a pulseira (qualquer chamada HTTP autenticada ou autenticação no canal ao vivo) ou o dono escrever para a Nolie no WhatsApp. A varredura roda uma vez quando a API sobe e depois a cada hora, só no modo avaliador. Ela também apaga de novo, durante `DEMO_TTL_DAYS` dias, todo Seu José já removido (pega linhas gravadas tarde por uma análise em andamento e conclui um "Sair" que falhou no meio). Log: `expiry: N idle demo persons expired, M finished, F failed`, só quando algo expirou ou falhou (falhas em nível warn, só com o id e o nome do erro, sem telefone).
+- **Limpeza do administrador** (seção 10.2).
+- Aumentar `DEMO_MAX_ACTIVE` e reiniciar a API (o reinício só derruba os cadastros ainda não confirmados e zera os contadores do dia; os Seu José ativos continuam).
+
+**"Sair" que falha no meio.** Se o Seu José já estava desativado, a API responde 202 e a varredura da hora termina o apagamento; a tela trata como saída concluída. Se falha antes disso, a tela diz "Não deu para sair agora. Tente de novo." e oferece "Sair só deste navegador" (o Seu José então expira sozinho depois do prazo).
+
+### 10.2 Limpeza geral pelo administrador
+
+Existe só no modo avaliador e com `DEMO_ADMIN_TOKEN` definido (seção 8.1). Uso, com o valor do token numa variável do seu terminal (nunca escreva o valor em arquivo do repositório):
+
+```
+curl -X POST https://<api>/api/admin/demo/reset -H "Authorization: Bearer $DEMO_ADMIN_TOKEN"
+```
+
+- Resposta `200 {"retired":N,"finished":M,"failed":F}`: N Seu José ativos aposentados (mesmo apagamento do "Sair"), M já removidos apagados de novo, F que falharam. **Se `failed` for maior que 0, rode de novo.**
+- Token ausente ou errado: `401 {"error":"unauthorized"}`. Rota ausente: `404` (modo avaliador desligado ou variável sem definir).
+- Efeito: os cadastros pendentes são descartados (um código que já está numa tela deixa de funcionar) e todo mundo que estava no meio de um teste é levado para `/comecar`.
+- Log: `admin reset: N demo persons retired, M finished, F failed`.
+- Não há limite de tentativas para token errado: use um valor longo e aleatório.
+- Quando usar: antes da apresentação final e entre rodadas de avaliação.
+
+### 10.3 Localização no cadastro
+
+O botão "Usar minha localização atual" em `/comecar` preenche o endereço do Seu José. Só quando o avaliador toca no botão, a API faz uma consulta de geocodificação reversa ao OpenStreetMap Nominatim (`nominatim.openstreetmap.org`, `User-Agent: nolie-demo`, no máximo 1 requisição por segundo, tempo limite de 5 s). O host da API precisa de saída HTTPS para esse endereço; não precisa de chave. As coordenadas nunca são registradas em log. Se o Nominatim estiver fora do ar, o avaliador digita o endereço.
 
 ## 11. Roteiro de teste, com resultado esperado
 
@@ -277,6 +300,8 @@ Faça no **stage de avaliadores** (`ONBOARDING_REQUIRED=1`), com dois celulares 
     - Abrir no navegador do B um endereço do A (`/api/persons/<id do A>/...`) devolve 403/401.
 11. **Número repetido.** Tente cadastrar de novo com o número do A num terceiro navegador. Esperado: a Nolie responde que o número já tem cadastro ("Este número já tem um cadastro...") e a tela oferece entrar no cadastro existente. Nunca dois Seu José para o mesmo número.
 12. **Sair.** Em Configurações, "Sair e recomeçar" no A. Esperado: o A volta a `/comecar`, o Seu José dele deixa de receber mensagens e a vaga é liberada.
+13. **Limpeza do administrador** (só com `DEMO_ADMIN_TOKEN` definido). Com o B ainda ativo, rode o `curl` da seção 10.2. Esperado: `200` com `retired` pelo menos 1 e `failed` 0; a tela do B volta para `/comecar`; o B não recebe mais mensagens; com um token errado a resposta é `401 {"error":"unauthorized"}`. Rodar de novo devolve `failed` 0.
+14. **Expiração (opcional).** Num ambiente de teste, suba a API com `DEMO_TTL_DAYS=1` (o mínimo), cadastre um avaliador, não use por mais de um dia e espere a varredura horária. Esperado: o log `expiry: 1 idle demo persons expired, ...` e a vaga liberada.
 
 ## 12. Diagnóstico
 
