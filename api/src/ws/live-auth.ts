@@ -72,6 +72,8 @@ export interface LiveAuth {
   /** The person an access code opens (null when unknown or retired): `app.accessFromCode`. */
   accessFromCode: (code: string) => Promise<Access | null>;
   repo: Repository;
+  /** "Used now" for the idle expiry (`app.markDemoUsed`, throttled): every message after the code counts. */
+  markUsed?: (personId: string) => Promise<void>;
   /** Default `AUTH_TIMEOUT_MS`. */
   timeoutMs?: number;
 }
@@ -106,6 +108,12 @@ export function authenticateFirst(
   let state: "waiting" | "checking" | "open" | "refused" = "waiting";
   let pending: Array<[RawData, boolean]> = [];
   let pendingBytes = 0;
+  let personId: string | undefined;
+  /** A message on an open socket is use of the demo (the code itself already counted when it was checked). */
+  const deliver = (data: RawData, isBinary: boolean) => {
+    if (personId) auth.markUsed?.(personId).catch(() => undefined);
+    o.onMessage(data, isBinary);
+  };
 
   const stop = () => {
     state = "refused";
@@ -129,13 +137,14 @@ export function authenticateFirst(
     if (state !== "checking") return;
     clearTimeout(timer);
     state = "open";
+    personId = access.personId;
     const waiting = pending;
     pending = [];
-    for (const [data, isBinary] of waiting) o.onMessage(data, isBinary);
+    for (const [data, isBinary] of waiting) deliver(data, isBinary);
   }
 
   socket.on("message", (data, isBinary) => {
-    if (state === "open") return o.onMessage(data, isBinary);
+    if (state === "open") return deliver(data, isBinary);
     if (state === "refused") return;
     if (state === "checking") {
       pendingBytes += byteLength(data);

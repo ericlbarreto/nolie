@@ -232,6 +232,17 @@ describe("evaluator mode: only the verified owner answers by WhatsApp", () => {
     expect(sent).toEqual([]);
   });
 
+  it("the owner's tap counts as use of the demo; another member's does not", async () => {
+    const used: string[] = [];
+    const markUsed = async (personId: string) => { used.push(personId); };
+    const outbound = { isOwner: async (_p: string, phone: string) => phone.replace(/\D/g, "") === PHONES.maria.slice(1), take: () => true };
+    const h = createFallReplyHandler({ repo, incidents: app.incidents, send, outbound, markUsed });
+    await h.handle([tap(PHONES.ana, "going")]);
+    expect(used).toEqual([]);
+    await h.handle([tap(PHONES.maria, "going")]);
+    expect(used).toEqual([DEMO_PERSON_ID]);
+  });
+
   it("over the day's budget the answer still counts, but no WhatsApp goes out", async () => {
     await gated(0).handle([tap(PHONES.maria, "resolved")]);
     expect((await current()).status).toBe("resolved");

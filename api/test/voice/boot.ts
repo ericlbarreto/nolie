@@ -12,6 +12,7 @@ import { metaSignature } from "../../src/alerts/escalation/providers/signatures.
 import { demoPharmacies, demoPrices, type Notifier } from "../../src/voice/providers.js";
 import type { GeocodeOptions } from "../../src/onboarding/geocode.js";
 import type { AdapterRegistry } from "../../src/alerts/escalation/types.js";
+import type { WhatsAppClient } from "../../src/alerts/escalation/providers/whatsapp-client.js";
 import { RUN } from "./harness.js";
 
 /**
@@ -63,6 +64,10 @@ export async function boot(extra: {
   geocode?: GeocodeOptions;
   /** The escalation's channel adapters (default: the simulated ones). */
   adapters?: AdapterRegistry;
+  /** The escalation's WhatsApp client: with it (and the webhook) the fall alert's reply buttons are answered. */
+  whatsappClient?: WhatsAppClient;
+  /** Turns the server log on and sends its lines here. */
+  log?: { write(line: string): void };
 } = {}) {
   await mongoose.disconnect();
   await mongoose.connect(mongoUri(`t_${Math.random().toString(16).slice(2, 8)}`), { ignoreUndefined: true });
@@ -75,7 +80,8 @@ export async function boot(extra: {
   const ob = extra.onboarding === true ? {} : extra.onboarding;
   const wa = extra.whatsapp || ob ? recordingGateway() : undefined;
   const app = await buildApp({
-    repository, ...(extra.geocode ? { geocode: extra.geocode } : {}), ...(extra.adapters ? { adapters: extra.adapters } : {}), clock: () => clock, demoToken: extra.demoToken, clipsDir: extra.clipsDir, locationToken: extra.locationToken, webOrigin: "http://localhost:5173",
+    repository, ...(extra.geocode ? { geocode: extra.geocode } : {}), ...(extra.adapters ? { adapters: extra.adapters } : {}),
+    ...(extra.whatsappClient ? { whatsappClient: extra.whatsappClient } : {}), ...(extra.log ? { logger: true, logStream: extra.log } : {}), clock: () => clock, demoToken: extra.demoToken, clipsDir: extra.clipsDir, locationToken: extra.locationToken, webOrigin: "http://localhost:5173",
     ...(wa ? { webhooks: { whatsapp: { appSecret: WA_APP_SECRET, verifyToken: "verify-123" } } } : {}),
     ...(ob ? {
       onboarding: {
@@ -101,6 +107,12 @@ export async function boot(extra: {
         deliver: async (from: string, text: string) => {
           const m = message(from, text);
           const raw = JSON.stringify({ entry: [{ changes: [{ value: { messages: [{ id: m.id, from: m.from, timestamp: String(Math.floor(clock.getTime() / 1000)), type: "text", text: { body: text } }] } }] }] });
+          return app.inject({ method: "POST", url: "/api/webhooks/whatsapp", payload: raw, headers: { "content-type": "application/json", "x-hub-signature-256": metaSignature(WA_APP_SECRET, raw) } });
+        },
+        /** A tap on a reply button (`replyId`, e.g. "fall:<incident>:going") through the signed Meta webhook. */
+        tap: async (from: string, replyId: string) => {
+          const id = `wamid.in${++n}_${Math.random().toString(16).slice(2, 8)}`;
+          const raw = JSON.stringify({ entry: [{ changes: [{ value: { messages: [{ id, from: from.replace(/\D/g, ""), timestamp: String(Math.floor(clock.getTime() / 1000)), type: "interactive", interactive: { type: "button_reply", button_reply: { id: replyId, title: "x" } } }] } }] }] });
           return app.inject({ method: "POST", url: "/api/webhooks/whatsapp", payload: raw, headers: { "content-type": "application/json", "x-hub-signature-256": metaSignature(WA_APP_SECRET, raw) } });
         },
       }

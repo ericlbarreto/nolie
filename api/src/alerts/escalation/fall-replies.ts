@@ -29,6 +29,8 @@ export interface FallReplyOptions {
   log?: (message: string) => void;
   /** Evaluator mode: only the verified owner of the incident's demo person answers, and each answer sent counts against its day. */
   outbound?: Pick<OutboundGate, "isOwner" | "take">;
+  /** Evaluator mode: an answer from the owner is use of the demo (`app.markDemoUsed`, throttled), like any other message. */
+  markUsed?: (personId: string) => Promise<void>;
 }
 
 const CONFIRMATION: Record<FallAction, string> = {
@@ -94,6 +96,7 @@ export function createFallReplyHandler(o: FallReplyOptions): { handle(messages: 
     }
     const to = toE164(sender.caregiver.phone);
     const personId = incident.person_id;
+    await o.markUsed?.(personId).catch(() => undefined);
 
     if (FINAL.has(incident.status)) return send(to, await closedText(incident), personId);
     if (answer.action === "going" && incident.status === "acknowledged") {

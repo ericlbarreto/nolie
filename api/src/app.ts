@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { EscalationConductor } from "./alerts/escalation/conductor.js";
@@ -61,6 +61,8 @@ declare module "fastify" {
 export interface AppOptions {
   webOrigin?: string;
   logger?: boolean;
+  /** Where the log lines go when `logger` is on (tests capture them). Default: standard output. */
+  logStream?: { write(line: string): void };
   /** Storage for incidents and the rest. Defaults to an empty in-memory repository. */
   repository?: Repository;
   /** If set, the location routes require `Authorization: Bearer <token>`. Ignored in evaluator mode (the access code is the credential). */
@@ -111,12 +113,32 @@ function voiceSide(voice: VoiceHandle): VoiceSide {
   };
 }
 
+/**
+ * Evaluator mode: Fastify's request log fields, with the path but never the query string. Signed links (the clip
+ * audio, the `.ics`, valid as long as the demo) carry `?p=&exp=&sig=`, and a log line must not be a working link.
+ */
+export function requestLogWithoutQuery(req: FastifyRequest): Record<string, unknown> {
+  return {
+    method: req.method,
+    url: req.url.split("?")[0],
+    version: req.headers?.["accept-version"],
+    host: req.host,
+    remoteAddress: req.ip,
+    remotePort: req.socket?.remotePort,
+  };
+}
+
 /** Builds the server without starting it (tests start it on a free port). */
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
   // Evaluator mode sits behind the host's proxy: the per-IP sign-up limit needs the client address. Only the
   // entries the trusted hops appended are believed; anything a client wrote into X-Forwarded-For is ignored.
   const hops = options.onboarding?.trustProxyHops ?? 1;
-  const app = Fastify({ logger: options.logger ?? false, ...(options.onboarding ? { trustProxy: (_address: string, hop: number) => hop < hops } : {}) });
+  const stream = options.logStream ? { stream: options.logStream } : {};
+  // Mode "0" keeps Fastify's default logger as it was (`true`).
+  const logger = !options.logger ? false
+    : options.onboarding ? { serializers: { req: requestLogWithoutQuery }, ...stream }
+    : options.logStream ? stream : true;
+  const app = Fastify({ logger, ...(options.onboarding ? { trustProxy: (_address: string, hop: number) => hop < hops } : {}) });
   // Evaluator mode: the shared tokens open nothing; each evaluator's access code does (routes/access.ts).
   const demoToken = options.onboarding ? undefined : options.demoToken;
   const locationToken = options.onboarding ? undefined : options.locationToken;
@@ -186,7 +208,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   app.get("/health", async () => ({ status: "ok" }));
 
   // Evaluator mode: each live socket sends the access code first and speaks only for that evaluator's Seu José.
-  const live: LiveAuth | undefined = options.onboarding ? { sockets: new LiveSockets(), accessFromCode: app.accessFromCode!, repo: repository } : undefined;
+  const live: LiveAuth | undefined = options.onboarding ? { sockets: new LiveSockets(), accessFromCode: app.accessFromCode!, repo: repository, markUsed: app.markDemoUsed } : undefined;
   registerDeviceWs(app, bus, clips, incidents, commands, triage, live);
   registerDashboardWs(app, bus, live);
   registerPhoneWs(app, bus, live);
@@ -200,7 +222,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   // and with the escalation's own WhatsApp client (so they work with the agent channel off); the rest goes to the agent.
   const sendText = options.whatsappClient?.sendText?.bind(options.whatsappClient);
   const fallReplies = options.webhooks?.whatsapp && sendText
-    ? createFallReplyHandler({ repo: repository, incidents, send: (to, text) => sendText({ to, text }), log: (message) => app.log.warn(message), ...(outbound ? { outbound } : {}) })
+    ? createFallReplyHandler({ repo: repository, incidents, send: (to, text) => sendText({ to, text }), log: (message) => app.log.warn(message), ...(outbound ? { outbound } : {}), ...(options.onboarding ? { markUsed: app.markDemoUsed } : {}) })
     : undefined;
   // The voice module is built after the routes: the webhook reaches it through the app at request time.
   const webhooks = options.webhooks?.whatsapp

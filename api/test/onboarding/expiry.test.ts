@@ -238,6 +238,29 @@ suite("onboarding: what counts as use", () => {
   });
 });
 
+suite("onboarding: a tap on the fall WhatsApp's buttons counts as use", () => {
+  it("the owner's tap moves last_used_at (throttled like the rest); someone else's does not", async () => {
+    const replies: string[] = [];
+    const whatsappClient = { async sendTemplate() { return { ok: false as const, error: "unused" }; }, async sendText({ text }: { to: string; text: string }) { replies.push(text); return { ok: true as const, id: "wamid.x" }; } };
+    const b = await boot({ onboarding: true, whatsappClient });
+    const a = await signUp(b);
+    const signedUpAt = b.now();
+    const lastUsed = async () => (await b.repository.getPerson(a.person_id))?.demo?.last_used_at;
+    const [seeded] = await b.repository.listIncidentsByPerson(a.person_id);
+
+    b.adv(DAY_S);
+    expect((await b.whatsapp!.tap(OTHER_WA, `fall:${seeded!.id}:going`)).statusCode).toBe(200);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await lastUsed()).toEqual(signedUpAt);
+
+    const at = b.now();
+    expect((await b.whatsapp!.tap(EVAL_WA, `fall:${seeded!.id}:going`)).statusCode).toBe(200);
+    await vi.waitFor(async () => expect(await lastUsed()).toEqual(at));
+    // The answer itself is unchanged: yesterday's fall is already closed.
+    await vi.waitFor(() => expect(replies).toEqual([`Esse alerta já foi encerrado por ${FORM.name}.`]));
+  });
+});
+
 suite("onboarding: mode 0 and the fixed Seu José", () => {
   it("the sweep never touches the fixed Seu José (no demo field), however long it is idle", async () => {
     const b = await boot({ onboarding: true });

@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { suite } from "./voice/harness.js";
 import { boot, useApiMongo } from "./voice/boot.js";
@@ -240,6 +240,33 @@ suite("evaluator mode: the live channels speak only for the evaluator's Seu JosÃ
     const again = await connect(`${base}/ws/dashboard`);
     again.send({ type: "auth", access: A.access_code });
     expect(await closeOf(again)).toBe(4401);
+  });
+
+  it("every message on an authenticated socket is use of the demo (last_used_at, at most every 10 minutes)", async () => {
+    const { b, A, B, base } = await world();
+    const lastUsed = async (s: Session) => (await b.repository.getPerson(s.person_id))?.demo?.last_used_at?.getTime();
+    const signedUp = b.now().getTime();
+    const devA = await authed(base, "/ws/device", A.access_code);
+    const phoneA = await authed(base, "/ws/phone", A.access_code);
+    const dashA = await authed(base, "/ws/dashboard", A.access_code);
+
+    b.adv(86_400);
+    const day = b.now().getTime();
+    devA.send({ type: "heartbeat", device_id: A.device_id, battery: 80 });
+    await vi.waitFor(async () => expect(await lastUsed(A)).toBe(day));
+    b.adv(5 * 60);
+    phoneA.send({ type: "location", lat: -8.05, lng: -34.88, captured_at: b.now().toISOString() });
+    await sleep(100);
+    expect(await lastUsed(A)).toBe(day); // throttled
+    b.adv(6 * 60);
+    const later = b.now().getTime();
+    phoneA.send({ type: "location", lat: -8.05, lng: -34.88, captured_at: b.now().toISOString() });
+    await vi.waitFor(async () => expect(await lastUsed(A)).toBe(later));
+    b.adv(11 * 60);
+    dashA.send({ type: "ping" });
+    await vi.waitFor(async () => expect(await lastUsed(A)).toBe(b.now().getTime()));
+    // Only the socket's own evaluator.
+    expect(await lastUsed(B)).toBe(signedUp);
   });
 
   it('mode "0" is unchanged: no auth message, every dashboard gets every wristband', async () => {

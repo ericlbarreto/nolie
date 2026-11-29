@@ -269,3 +269,43 @@ suite("evaluator mode: an access code opens only its own Seu José", () => {
     expect((await b.app.inject({ method: "GET", url: "/api/clips/clp_0/audio.wav" })).statusCode).toBe(200);
   });
 });
+
+suite("evaluator mode: a signed link never lands in the server log", () => {
+  const capture = () => {
+    const lines: string[] = [];
+    return { lines, log: { write: (line: string) => { lines.push(line); } } };
+  };
+
+  it("the request lines keep the method and the path, never the query string (p, exp, sig)", async () => {
+    const { lines, log } = capture();
+    const b = await boot({ onboarding: true, log });
+    const A = await signUp(b, "558188887777", "203.0.113.7");
+    const store = b.voice.store;
+    const at = b.now().toISOString();
+    await store.insertAppointment({ id: "apt_log", elder_id: A.person_id, title: "Consulta", starts_at: "2026-11-20T10:00:00-03:00", source_event_id: "evt_x", created_at: at });
+    const url = b.app.signedUrl!("/api/voice/v1/appointments/apt_log.ics", A.person_id);
+    const sig = new URL(url, "http://x").searchParams.get("sig")!;
+    expect(sig.length).toBeGreaterThan(20);
+    lines.length = 0;
+
+    expect((await b.app.inject({ method: "GET", url })).statusCode).toBe(200);
+    expect((await b.app.inject({ method: "GET", url: `${url}x` })).statusCode).toBe(401); // a bad signature is logged the same way
+    const requests = lines.map((l) => JSON.parse(l) as { req?: { method: string; url: string; remoteAddress?: string } }).filter((l) => l.req);
+    expect(requests.map((l) => [l.req!.method, l.req!.url])).toEqual([
+      ["GET", "/api/voice/v1/appointments/apt_log.ics"],
+      ["GET", "/api/voice/v1/appointments/apt_log.ics"],
+    ]);
+    expect(requests[0]!.req).toHaveProperty("remoteAddress"); // the other default fields stay
+    const all = lines.join("\n");
+    expect(all).not.toContain(sig);
+    expect(all).not.toMatch(/sig=|exp=|[?&]p=/);
+  });
+
+  it('mode "0" keeps Fastify\'s default request log (with the query string)', async () => {
+    const { lines, log } = capture();
+    const b = await boot({ log });
+    expect((await b.app.inject({ method: "GET", url: "/health?probe=1" })).statusCode).toBe(200);
+    const request = lines.map((l) => JSON.parse(l) as { req?: { url: string } }).find((l) => l.req);
+    expect(request!.req!.url).toBe("/health?probe=1");
+  });
+});
