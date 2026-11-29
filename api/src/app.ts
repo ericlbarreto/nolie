@@ -36,6 +36,7 @@ import { registerVoice, type VoiceHandle, type VoiceOptions } from "./voice/inde
 import { seedVoiceDemo, seedVoiceHome } from "./voice/seed.js";
 import { Onboarding, type OnboardingSettings, type VoiceSide } from "./onboarding/service.js";
 import { registerOnboardingRoutes } from "./onboarding/routes.js";
+import { registerAccessGuard, urlSigner } from "./routes/access.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -43,6 +44,8 @@ declare module "fastify" {
     incidents: IncidentService;
     conductor: EscalationConductor;
     commands: CommandBus;
+    /** The audio clips the wristbands recorded. */
+    clips: ClipStore;
     /** The active-listening module, when it is on. */
     voice?: VoiceHandle;
     /** The evaluator signup, in evaluator mode only. */
@@ -55,9 +58,9 @@ export interface AppOptions {
   logger?: boolean;
   /** Storage for incidents and the rest. Defaults to an empty in-memory repository. */
   repository?: Repository;
-  /** If set, the location routes require `Authorization: Bearer <token>`. */
+  /** If set, the location routes require `Authorization: Bearer <token>`. Ignored in evaluator mode (the access code is the credential). */
   locationToken?: string;
-  /** If set, the incident routes require `Authorization: Bearer <token>`. */
+  /** If set, the incident routes require `Authorization: Bearer <token>`. Ignored in evaluator mode (the access code is the credential). */
   demoToken?: string;
   /** Folder to save audio clips in. Leave out to keep them in memory only. */
   clipsDir?: string;
@@ -84,7 +87,7 @@ export interface AppOptions {
   /** Secret for the internal notification routes. */
   internalToken?: string;
   /** Active listening (`src/voice`): what it needs from the server. Leave out to run without it. */
-  voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock" | "onboarding">;
+  voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock" | "onboarding" | "signLink">;
   /** Evaluator mode (ONBOARDING_REQUIRED=1): the signup routes and the "NOLIE <code>" WhatsApp confirmation. */
   onboarding?: OnboardingSettings;
 }
@@ -106,6 +109,11 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   // entries the trusted hops appended are believed; anything a client wrote into X-Forwarded-For is ignored.
   const hops = options.onboarding?.trustProxyHops ?? 1;
   const app = Fastify({ logger: options.logger ?? false, ...(options.onboarding ? { trustProxy: (_address: string, hop: number) => hop < hops } : {}) });
+  // Evaluator mode: the shared tokens open nothing; each evaluator's access code does (routes/access.ts).
+  const demoToken = options.onboarding ? undefined : options.demoToken;
+  const locationToken = options.onboarding ? undefined : options.locationToken;
+  const now = () => options.clock?.() ?? new Date();
+  const signer = options.onboarding ? urlSigner(options.onboarding.secret, now) : undefined;
   const bus = new EventBus();
   const commands = new CommandBus({ clock: options.clock });
   const repository = options.repository ?? new InMemoryRepository();
@@ -120,6 +128,8 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     clock: options.clock,
     onEffect: (effect, incident) => conductor.handleEffect(effect, incident),
     locate: createLocator({ store: locations, repo: repository }),
+    // The dashboard plays the clip from an <audio src>, which cannot send the access code: a signed link instead.
+    ...(signer ? { clipUrl: (clipId: string, incident: { person_id: string }) => signer.signedUrl(`/api/clips/${clipId}/audio.wav`, incident.person_id) } : {}),
     logger: { warn: (message) => app.log.warn(message) },
   });
   conductor = new EscalationConductor({
@@ -143,6 +153,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   app.decorate("incidents", incidents);
   app.decorate("conductor", conductor);
   app.decorate("commands", commands);
+  app.decorate("clips", clips);
   const stopVisor = new VisorNotifier({ bus, commands, repo: repository }).start();
   app.addHook("onClose", async () => {
     conductor.stop();
@@ -152,6 +163,8 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
 
   // PUT and DELETE are listed because the web app uses them (the default allows only GET, HEAD and POST).
   await app.register(cors, { origin: options.webOrigin ?? "http://localhost:3000", methods: ["GET", "HEAD", "POST", "PUT", "DELETE"] });
+  // Evaluator mode denies everything by default. After CORS (a refusal still carries its headers), before every route.
+  if (options.onboarding) registerAccessGuard(app, { repo: repository, clips, secret: options.onboarding.secret, now });
   // Reject oversized messages (docs/19-api-design.md, security).
   await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
 
@@ -160,11 +173,11 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   registerDeviceWs(app, bus, clips, incidents, commands, triage);
   registerDashboardWs(app, bus);
   registerPhoneWs(app, bus);
-  registerLocationRoutes(app, bus, locations, options.locationToken);
+  registerLocationRoutes(app, bus, locations, locationToken);
   registerClipRoutes(app, clips);
-  registerIncidentRoutes(app, incidents, { demoToken: options.demoToken, clock: options.clock });
-  registerDashboardRoutes(app, repository, incidents, { demoToken: options.demoToken, clock: options.clock });
-  registerPolicyRoutes(app, repository, options.demoToken);
+  registerIncidentRoutes(app, incidents, { demoToken, clock: options.clock });
+  registerDashboardRoutes(app, repository, incidents, { demoToken, clock: options.clock });
+  registerPolicyRoutes(app, repository, demoToken);
   if (options.devEndpoints) registerDevRoutes(app, conductor, incidents, commands);
   // Taps on the fall message's buttons are answered first, through the same incident operations as the Painel,
   // and with the escalation's own WhatsApp client (so they work with the agent channel off); the rest goes to the agent.
@@ -193,7 +206,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
   const onboarding = options.onboarding
     ? new Onboarding({
-        repo: repository, settings: options.onboarding, now: () => options.clock?.() ?? new Date(),
+        repo: repository, settings: options.onboarding, now,
         voice: () => (app.voice ? voiceSide(app.voice) : undefined), log: (message) => app.log.warn(message),
       })
     : undefined;
@@ -202,7 +215,9 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
 
   if (options.voice) {
     const voice = await registerVoice(app, {
-      ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken: options.demoToken, clock: options.clock,
+      ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken, clock: options.clock,
+      // The Painel's `.ics` links are plain downloads: signed for the elder in evaluator mode.
+      ...(signer ? { signLink: (path: string, elderId: string) => signer.signedUrl(path, elderId) } : {}),
       whatsapp: options.whatsappGateway ? { gateway: options.whatsappGateway } : undefined,
       onboarding: onboarding ? { confirm: (waId, code) => onboarding.confirm(waId, code) } : undefined,
     });

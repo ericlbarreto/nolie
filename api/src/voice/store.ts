@@ -42,6 +42,8 @@ export interface PeopleDirectory {
 export const geoCacheKey = (address: string, city: string): string => `${address}|${city}`.toLowerCase();
 
 export const newId = (prefix: string): string => `${prefix}_${randomBytes(5).toString("hex")}`;
+/** An id that is also a credential (the caregiver's one-time `/c/` link): 128 random bits. Older 40-bit ones still work. */
+export const newToken = (prefix: string): string => `${prefix}_${randomBytes(16).toString("hex")}`;
 let counter = 0;
 /** Ordem de insercao monotonica por processo (substitui o rowid). */
 export const seq = (): number => Date.now() * 1000 + (counter++ % 1000);

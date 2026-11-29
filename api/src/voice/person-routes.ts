@@ -98,7 +98,7 @@ export interface MessageItem {
   agenda: { label: string; ics: string } | null;
 }
 
-function describeEvent(ev: EventRow, actions: ActionRow[], taskId: string | null): MessageItem {
+function describeEvent(ev: EventRow, actions: ActionRow[], taskId: string | null, link: (path: string) => string = (path) => path): MessageItem {
   const steps = actions.map((a) => ({ kind: a.kind, status: a.status }));
   let status: MessageStatus = "recorded";
   let action = "Registrado.";
@@ -119,7 +119,7 @@ function describeEvent(ev: EventRow, actions: ActionRow[], taskId: string | null
   return {
     id: ev.id, at: ev.occurred_at, quote: ev.raw_quote, category: CATEGORY[ev.type] ?? "Saúde", type: ev.type, urgent: ev.urgent, status, action, task_id: taskId, steps,
     importance: importance(ev.urgent ? 3 : status === "waiting" || status === "failed" ? 2 : status === "working" ? 1 : 0), needs_caregiver: status === "waiting",
-    prices: priceInfoOf(actions), google_event: g?.link ? { link: g.link } : null, agenda: cal?.ics ? { label: cal.label ?? "", ics: cal.ics } : null,
+    prices: priceInfoOf(actions), google_event: g?.link ? { link: g.link } : null, agenda: cal?.ics ? { label: cal.label ?? "", ics: link(cal.ics) } : null,
   };
 }
 
@@ -175,6 +175,8 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
     guardPersonRoutes(app, authorized);
 
     const known = async (personId: string) => !!(await store.getElder(personId));
+    /** An `.ics` path as the screen gets it: signed for this elder in evaluator mode (a plain download sends no code). */
+    const signed = (path: string, personId: string) => deps.signLink?.(path, personId) ?? path;
     const nameOf = async (personId: string) => new Map((await directory.caregivers(personId)).map((c) => [c.id, c.name]));
 
     /** Start of today (Brasília, UTC-3 all year) as an instant. */
@@ -195,7 +197,7 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       const taskByEvent = new Map(todos.filter((t) => t.source_event_id).map((t) => [t.source_event_id as string, t.id]));
       const byEvent = new Map<string, ActionRow[]>();
       for (const a of actions) (byEvent.get(a.event_id) ?? byEvent.set(a.event_id, []).get(a.event_id)!).push(a);
-      return events.map((e) => describeEvent(e, byEvent.get(e.id) ?? [], taskByEvent.get(e.id) ?? null));
+      return events.map((e) => describeEvent(e, byEvent.get(e.id) ?? [], taskByEvent.get(e.id) ?? null, (path) => signed(path, personId)));
     };
 
     /** `?date=YYYY-MM-DD` (Brasília) lists that whole day instead of `range`; the Painel's calendar uses it. */
@@ -261,11 +263,12 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
       const [actions, utt, todos, earlier] = await Promise.all([
         store.actionsOfEvent(ev.id), store.getUtterance(ev.utterance_id), store.todosOf(personId, 200), store.eventsBetween(personId, since, ev.occurred_at),
       ]);
-      const item = describeEvent(ev, actions, todos.find((t) => t.source_event_id === ev.id)?.id ?? null);
+      const item = describeEvent(ev, actions, todos.find((t) => t.source_event_id === ev.id)?.id ?? null, (path) => signed(path, personId));
       const d = ev.details as Record<string, unknown>;
       const str = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : undefined);
       const plan = (ev.plan ?? {}) as { source?: string; model?: string; notes?: string[] };
-      const link = (a: ActionRow) => (a.kind === "google_calendar" ? ((a.result as { link?: string } | null)?.link ?? null) : a.kind === "calendar" ? ((a.result as { ics?: string } | null)?.ics ?? null) : null);
+      const ics = (a: ActionRow) => (a.result as { ics?: string } | null)?.ics;
+      const link = (a: ActionRow) => (a.kind === "google_calendar" ? ((a.result as { link?: string } | null)?.link ?? null) : a.kind === "calendar" ? (ics(a) ? signed(ics(a)!, personId) : null) : null);
       return {
         ...item,
         confidence: ev.confidence,

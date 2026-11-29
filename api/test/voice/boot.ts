@@ -48,7 +48,7 @@ export function recordingGateway() {
 }
 
 export async function boot(extra: {
-  demoToken?: string; env?: Record<string, string>; google?: GoogleCalendar;
+  demoToken?: string; locationToken?: string; env?: Record<string, string>; google?: GoogleCalendar;
   /** Evaluator mode (`true` = the defaults). Turns the WhatsApp channel on as well. */
   onboarding?: BootOnboarding | true;
   /** The agent's WhatsApp channel with a recording gateway and the signed Meta webhook. */
@@ -67,7 +67,7 @@ export async function boot(extra: {
   const ob = extra.onboarding === true ? {} : extra.onboarding;
   const wa = extra.whatsapp || ob ? recordingGateway() : undefined;
   const app = await buildApp({
-    repository, clock: () => clock, demoToken: extra.demoToken, webOrigin: "http://localhost:5173",
+    repository, clock: () => clock, demoToken: extra.demoToken, locationToken: extra.locationToken, webOrigin: "http://localhost:5173",
     ...(wa ? { webhooks: { whatsapp: { appSecret: WA_APP_SECRET, verifyToken: "verify-123" } } } : {}),
     ...(ob ? {
       onboarding: {

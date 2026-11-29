@@ -30,7 +30,8 @@ export interface IncidentServiceDeps {
    * Must return the latest stored incident. Default: nothing happens.
    */
   onEffect?: (effect: Effect, incident: Incident) => Promise<Incident>;
-  clipUrl?: (clipId: string) => string;
+  /** The clip's URL in the view (evaluator mode signs it for the incident's person). Default: `/api/clips/<id>/audio.wav`. */
+  clipUrl?: (clipId: string, incident: Incident) => string;
   /** Finds where the person is when an incident opens. Default: unknown. */
   locate?: Locator;
   logger?: { warn: (message: string) => void };

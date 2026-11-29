@@ -40,6 +40,8 @@ export interface VoiceRoutesOptions {
   returnOrigins?: string[];
   /** Called when something a caregiver can see changed for a person (the API publishes a live message). */
   notify?: (elderId: string) => void;
+  /** Evaluator mode: signs the `.ics` links this module hands out (see `Deps.signLink`). */
+  signLink?: (path: string, elderId: string) => string;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -47,7 +49,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 export function registerVoiceRoutes(host: FastifyInstance, o: VoiceRoutesOptions): { deps: Deps; pipeline: ReturnType<typeof makeIngest> } {
   const { cfg, store } = o;
   const now = o.now ?? (() => new Date());
-  const { deps, priceProviders, llm } = buildDeps({ cfg, store, now, notifier: o.notifier, prices: o.prices, pharmacies: o.pharmacies, extractFn: o.extractFn, planner: o.planner, google: o.google, googleFactory: o.googleFactory, googleOAuth: o.googleOAuth, notify: o.notify });
+  const { deps, priceProviders, llm } = buildDeps({ cfg, store, now, notifier: o.notifier, prices: o.prices, pharmacies: o.pharmacies, extractFn: o.extractFn, planner: o.planner, google: o.google, googleFactory: o.googleFactory, googleOAuth: o.googleOAuth, notify: o.notify, signLink: o.signLink });
   const shadow: { name: string; t: Transcriber } | undefined =
     cfg.sttProvider === "deepgram" && cfg.elevenKey ? { name: "elevenlabs", t: elevenlabsTranscriber({ apiKey: cfg.elevenKey }) }
     : cfg.sttProvider === "elevenlabs" && cfg.deepgramKey ? { name: "deepgram", t: deepgramTranscriber({ apiKey: cfg.deepgramKey }) }
