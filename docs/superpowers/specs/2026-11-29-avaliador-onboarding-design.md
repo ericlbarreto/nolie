@@ -74,6 +74,8 @@ Avaliadores do produto (por exemplo, em São Paulo) vão testar a Nolie sozinhos
 20. **Validade:** cada Seu José de demonstração fica ativo até 7 dias depois do último uso; ao expirar, sair ou na limpeza geral, é desativado: some das rotas, do agente, do proativo e da pulseira, e libera a vaga e o telefone.
 21. **Código de acesso:** um só para computador e celular, válido enquanto o Seu José estiver ativo, longo e aleatório o bastante para não ser adivinhado; o código curto de 6 dígitos é só para verificar o WhatsApp.
 
+22. **Relatório para o Eric (entrega final).** O Eric configura a Meta e a Twilio e não tem contexto desta feature. Ao fim da implementação, um relatório detalhado e autocontido: o que a feature faz e por quê; cada configuração necessária na Meta (número próprio, templates com nome, categoria, idioma, texto e variáveis exatos — autenticação de 6 dígitos, alerta de queda com botões, mensagens do agente fora da janela —, webhook e campos assinados) e na Twilio (sair do trial, número, o que os webhooks esperam); todas as variáveis de ambiente novas e alteradas com exemplo; um roteiro de teste passo a passo com o resultado esperado em cada passo; e como diagnosticar as falhas mais prováveis (template não aprovado, fora da janela de 24 h, número não verificado, webhook sem assinatura).
+
 ## Deixado para quem construir
 
 - Formato exato das rotas novas (cadastro, resolver código, sair, limpeza geral) e do código de acesso (curto, difícil de adivinhar).
