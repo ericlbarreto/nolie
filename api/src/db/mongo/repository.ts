@@ -152,6 +152,11 @@ export class MongoRepository implements Repository {
     return docs.map((doc: Record<string, any>) => fromDoc<Person>(doc, "person_id")!);
   }
 
+  async listInactiveDemoPersonIdsSince(since: Date): Promise<string[]> {
+    const docs = await PersonModel.find({ "demo.active": false, "demo.deactivated_at": { $gte: since } }, { _id: 1 }).sort({ _id: 1 }).lean();
+    return docs.map((doc: Record<string, any>) => String(doc._id));
+  }
+
   async deletePersonData(personId: string): Promise<void> {
     const deviceIds = (await DeviceModel.distinct("_id", { person_id: personId })).map(String);
     await Promise.all([

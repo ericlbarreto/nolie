@@ -64,8 +64,17 @@ export function registerOnboardingRoutes(app: FastifyInstance, onboarding: Onboa
     const code = bearerAccessCode(request);
     // An inactive person is accepted too: a retry after a crash finishes the erasure.
     const person = code ? await onboarding.personOfAccess(code) : undefined;
-    if (!person) return reply.code(401).send({ error: "unauthorized" });
-    await onboarding.retire(person.person_id);
+    if (!code || !person) return reply.code(401).send({ error: "unauthorized" });
+    try {
+      await onboarding.retire(person.person_id);
+    } catch (error) {
+      // Already inactive: the code opens nothing any more and the expiry sweep finishes the erase within the hour.
+      // Still active (or unreadable): a real failure, the browser keeps the session and can try again.
+      const after = await onboarding.personOfAccess(code).catch(() => undefined);
+      if (after?.demo?.active !== false) throw error;
+      request.log.warn(`onboarding: leave of ${person.person_id} left to the expiry sweep (${error instanceof Error ? error.name : "error"})`);
+      return reply.code(202).send({ status: "erasing" });
+    }
     return { ok: true };
   });
 }

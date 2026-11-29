@@ -31,6 +31,8 @@ export interface RouterOptions {
    * is only someone's "outra pessoa", or any other member's, is an unknown number here.
    */
   ownerOf?: (phone: string) => Promise<string | undefined>;
+  /** Evaluator mode: a message from a resolved owner counts as use of that demo person (the idle expiry reads it). */
+  markUsed?: (personId: string) => Promise<void>;
   /**
    * Answers to the message being handled for a number that is not resolved to a caregiver (the "NOLIE <code>"
    * answers, the unknown-number hint). Evaluator mode passes the ungated gateway: such a number just wrote to Nolie,
@@ -207,6 +209,7 @@ export function createChannelRouter(o: RouterOptions): { handle(messages: Inboun
         if (await o.store.claimUnknownReply(m.from, o.now(), UNKNOWN_WINDOW_MS)) await reply(toE164(m.from), o.unknownReply ?? UNKNOWN_REPLY);
         return;
       }
+      await o.markUsed?.(who.personId);
       if (who.caregiver.consents_whatsapp === false) {
         log(`whatsapp-router: no WhatsApp consent (${maskPhone(toE164(m.from))})`);
         return;

@@ -78,7 +78,7 @@ export interface Repository {
   touchDemoPerson(personId: string, at: Date): Promise<void>;
   /**
    * THE teardown of the incident side: removing an evaluator's demo person (leaving, expiry, admin clean-up) goes
-   * through `Onboarding.retire`, which deactivates first, erases the other modules, then calls this. In a crash-safe order: anonymise the caregivers only this person has, delete its alert data
+   * through `Onboarding.retire`, which deactivates first, erases the other modules, then calls this (`Onboarding.finishRetire` does the last two again for one already inactive). In a crash-safe order: anonymise the caregivers only this person has, delete its alert data
    * (`deletePersonData`), then erase the evaluator's fields and deactivate it (`deactivateDemoPerson`). It
    * also finishes the job on a demo person that is already inactive, so a retry after a crash completes it.
    * Never touches a person that is not a demo person. Returns true if the person was an active demo person.
@@ -95,6 +95,11 @@ export interface Repository {
   deactivateDemoPerson(personId: string, at: Date): Promise<boolean>;
   /** Active demo persons whose `demo.last_used_at` is before `before`. Sorted by id. */
   listDemoPersonsIdleSince(before: Date): Promise<Person[]>;
+  /**
+   * Ids of the inactive demo persons whose `demo.deactivated_at` is at or after `since`. Sorted. The expiry sweep
+   * erases them again (rows an analysis still in flight wrote after the leave, an erase a crash left half done).
+   */
+  listInactiveDemoPersonIdsSince(since: Date): Promise<string[]>;
   /**
    * Part of `retireDemoPerson`; call that instead. Deletes the person's alert data: incidents, wristbands (and
    * their recorded events), memberships and the escalation policy. The person and caregiver records stay.

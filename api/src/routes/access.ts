@@ -35,6 +35,8 @@ declare module "fastify" {
     resolveAccess?: (request: FastifyRequest) => Promise<Access | null>;
     /** Evaluator mode only: the person an access code opens (null when unknown or no longer active). The live channels use it. */
     accessFromCode?: (code: string) => Promise<Access | null>;
+    /** Evaluator mode only: "used now" for this demo person (written at most every 10 minutes; never throws). */
+    markDemoUsed?: (personId: string) => Promise<void>;
     /** Evaluator mode only: a link to `path` that works without a header for `personId`, for `ttlS` seconds (default 30 min). */
     signedUrl?: (path: string, personId: string, ttlS?: number) => string;
   }
@@ -149,15 +151,18 @@ export function registerAccessGuard(app: FastifyInstance, o: AccessGuardOptions)
   const guarded = (route: string | undefined) => !!route && (route.startsWith("/api/") || route.startsWith("/ws/") || route === "/health");
 
   const touched = new Map<string, number>();
+  /** "Used now" (the idle expiry reads it): an access code, a live socket, an inbound WhatsApp from the owner. */
+  const markDemoUsed = async (personId: string): Promise<void> => {
+    const at = o.now();
+    if ((touched.get(personId) ?? -Infinity) + TOUCH_EVERY_MS > at.getTime()) return;
+    touched.set(personId, at.getTime());
+    await o.repo.touchDemoPerson(personId, at).catch(() => undefined);
+  };
   const accessFromCode = async (code: string): Promise<Access | null> => {
     const person = await o.repo.findDemoPersonByAccessHash(hashAccessCode(o.secret, code));
     // The lookup returns retired persons too: a code of someone who left opens nothing.
     if (!person?.demo?.active) return null;
-    const at = o.now();
-    if ((touched.get(person.person_id) ?? -Infinity) + TOUCH_EVERY_MS <= at.getTime()) {
-      touched.set(person.person_id, at.getTime());
-      await o.repo.touchDemoPerson(person.person_id, at).catch(() => undefined);
-    }
+    await markDemoUsed(person.person_id);
     return { personId: person.person_id };
   };
 
@@ -176,6 +181,7 @@ export function registerAccessGuard(app: FastifyInstance, o: AccessGuardOptions)
   app.decorateRequest("access", null);
   app.decorate("resolveAccess", resolveAccess);
   app.decorate("accessFromCode", accessFromCode);
+  app.decorate("markDemoUsed", markDemoUsed);
   app.decorate("signedUrl", (path: string, personId: string, ttlS?: number) => signer.signedUrl(path, personId, ttlS));
 
   app.addHook("onRequest", async (request, reply) => {

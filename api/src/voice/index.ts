@@ -80,7 +80,11 @@ export interface VoiceOptions {
    * verified owner, within its daily budget; the sender of a message is resolved only by that owner phone; the owner's
    * phone is locked; the lab and the server's Google calendar are off.
    */
-  evaluator?: { outbound: OutboundGate };
+  evaluator?: {
+    outbound: OutboundGate;
+    /** "Used now" for a demo person whose owner wrote on WhatsApp (throttled by the access guard). */
+    markUsed?: (personId: string) => Promise<void>;
+  };
   /** The proactive agent: off unless `enabled`. `everyS` is how often the worker runs it. */
   agent?: { proactive?: PolicyConfig & { everyS: number } };
   log?: (message: string) => void;
@@ -178,7 +182,7 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
       agent, gateway, store: agentStore, directory,
       conversations: storeConversations(store),
       personIds,
-      ...(evaluator ? { ownerOf: (phone: string) => evaluator.outbound.ownerOf(phone), replyGateway: rawGateway, unknownReply: SIGNUP_HINT } : {}),
+      ...(evaluator ? { ownerOf: (phone: string) => evaluator.outbound.ownerOf(phone), markUsed: evaluator.markUsed, replyGateway: rawGateway, unknownReply: SIGNUP_HINT } : {}),
       transcribe,
       clarify,
       proposals: { execute: (id, caregiverId, decision) => executeProposal(agentStore, port, id, caregiverId, deps.now(), decision) },

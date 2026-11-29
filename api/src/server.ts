@@ -9,6 +9,7 @@ import { Notifier } from "./notifications/notifier.js";
 import { metaWhatsAppNotifier } from "./voice/whatsapp-notifier.js";
 import { DEMO_PERSON_ID } from "./db/seed.js";
 import { WHATSAPP_PER_ELDER_PER_DAY } from "./onboarding/outbound.js";
+import { startDemoExpiry } from "./onboarding/expiry.js";
 
 const config = loadConfig();
 // Before anything connects or listens: evaluator mode never starts half safe.
@@ -117,6 +118,13 @@ if (providers.real.length && !config.DEMO_PHONE_MARIA && !config.DEMO_PHONE_PEDR
   app.log.warn("real channels are on but the demo caregivers still have fake phone numbers (DEMO_PHONE_*)");
 }
 if (!config.DEMO_TOKEN) app.log.warn("DEMO_TOKEN is not set: incident routes are open");
+
+// Evaluator mode: every hour (and once now) a Seu José unused for DEMO_TTL_DAYS is retired, and the recently retired
+// ones are erased again (late rows of an analysis in flight, an erase a crash left half done).
+if (app.onboarding) {
+  const expiry = startDemoExpiry({ onboarding: app.onboarding, repo, ttlDays: config.DEMO_TTL_DAYS, now: () => new Date(), log: (m) => app.log.info(m) });
+  app.addHook("onClose", async () => expiry.stop());
+}
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {

@@ -131,6 +131,13 @@ export class InMemoryRepository implements Repository {
     return this.activeDemoPeople().filter((p) => p.demo!.last_used_at < before).map(copy);
   }
 
+  async listInactiveDemoPersonIdsSince(since: Date): Promise<string[]> {
+    return [...this.people.values()]
+      .filter((p) => p.demo?.active === false && !!p.demo.deactivated_at && p.demo.deactivated_at >= since)
+      .map((p) => p.person_id)
+      .sort();
+  }
+
   async deletePersonData(personId: string): Promise<void> {
     for (const [id, incident] of this.incidents) if (incident.person_id === personId) this.incidents.delete(id);
     for (const [id, device] of this.devices) {

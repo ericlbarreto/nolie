@@ -238,7 +238,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
       ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken, clock: options.clock,
       // The Painel's `.ics` links are plain downloads: signed for the elder in evaluator mode.
       ...(signer ? { signLink: (path: string, elderId: string, via?: "whatsapp") => signer.signedUrl(path, elderId, via === "whatsapp" ? whatsappLinkTtlS : undefined), minimalHealth: true } : {}),
-      ...(outbound ? { evaluator: { outbound } } : {}),
+      ...(outbound ? { evaluator: { outbound, markUsed: app.markDemoUsed } } : {}),
       whatsapp: options.whatsappGateway ? { gateway: options.whatsappGateway } : undefined,
       onboarding: onboarding ? { confirm: (waId, code) => onboarding.confirm(waId, code) } : undefined,
     });

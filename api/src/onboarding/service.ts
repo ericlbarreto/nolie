@@ -273,21 +273,31 @@ export class Onboarding {
   /**
    * Removes an evaluator's Seu José everywhere. Inactive FIRST: from then on the access code opens nothing (no
    * route, no live socket), so the phone still listening cannot write while the rest is erased. Then the live
-   * sockets close, then the erase: the voice and agent data (it needs the caregiver ids, which the incident side
-   * deletes), the fall clips and the last location (they need the wristband ids, deleted with the incident data),
-   * and last `retireDemoPerson`. Safe to run again after a crash: `leave` accepts an inactive code, and what the
-   * erase needs is deleted last.
+   * sockets close, then the erase (`finishRetire`). Safe to run again after a crash: `leave` accepts an inactive
+   * code, and the expiry sweep runs `finishRetire` again on every recently deactivated person.
    */
   async retire(personId: string): Promise<void> {
-    const [memberships, devices] = await Promise.all([this.o.repo.listMemberships(personId), this.o.repo.listDevicesByPerson(personId)]);
-    const at = this.o.now();
-    await this.o.repo.deactivateDemoPerson(personId, at);
+    await this.o.repo.deactivateDemoPerson(personId, this.o.now());
     for (const listener of this.retireListeners) {
       try { listener(personId); } catch { /* a listener never stops the retirement */ }
     }
+    await this.finishRetire(personId);
+  }
+
+  /**
+   * The erase of an already inactive demo person (no deactivation, no listeners): the voice and agent data (it
+   * needs the caregiver ids, which the incident side deletes), the fall clips and the last location (they need the
+   * wristband ids, deleted with the incident data), and last `retireDemoPerson`. What the erase needs is deleted
+   * last, so a run after a crash still finds it. Idempotent; the expiry sweep runs it again to remove rows an
+   * analysis still in flight wrote after the leave. Does nothing to an active demo person or a regular person.
+   */
+  async finishRetire(personId: string): Promise<void> {
+    const demo = (await this.o.repo.getPerson(personId))?.demo;
+    if (!demo || demo.active) return;
+    const [memberships, devices] = await Promise.all([this.o.repo.listMemberships(personId), this.o.repo.listDevicesByPerson(personId)]);
     await this.o.voice()?.retire(personId, memberships.map((m) => m.caregiver_id));
     this.o.local?.forget(personId, devices.map((d) => d.device_id));
-    await this.o.repo.retireDemoPerson(personId, at);
+    await this.o.repo.retireDemoPerson(personId, this.o.now());
   }
 
   /** Called once a demo person is inactive, before its data is erased (the live channels close that elder's sockets). */

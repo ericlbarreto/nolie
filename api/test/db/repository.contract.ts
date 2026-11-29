@@ -518,6 +518,20 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
         expect(idle[0]?.demo?.last_used_at).toEqual(hoursLater(1));
       });
 
+      it("lists the ids of the demo persons deactivated since a time, sorted", async () => {
+        await repo.upsertPerson(demoPerson("demo_b", "+5581999990001", { active: false, deactivated_at: hoursLater(12) }));
+        await repo.upsertPerson(demoPerson("demo_a", "+5581999990002", { active: false, deactivated_at: hoursLater(10) })); // the edge counts
+        await repo.upsertPerson(demoPerson("demo_old", "+5581999990003", { active: false, deactivated_at: hoursLater(9) }));
+        await repo.upsertPerson(demoPerson("demo_live", "+5581999990004", { last_used_at: hoursLater(1) }));
+        await repo.upsertPerson({ person_id: "p_plain", display_name: "Plain" });
+        expect(await repo.listInactiveDemoPersonIdsSince(hoursLater(10))).toEqual(["demo_a", "demo_b"]);
+        // Deactivating moves a person into the list; the time is the first deactivation, never a later one.
+        await repo.deactivateDemoPerson("demo_live", hoursLater(11));
+        await repo.deactivateDemoPerson("demo_old", hoursLater(11));
+        expect(await repo.listInactiveDemoPersonIdsSince(hoursLater(10))).toEqual(["demo_a", "demo_b", "demo_live"]);
+        expect(await repo.listInactiveDemoPersonIdsSince(hoursLater(13))).toEqual([]);
+      });
+
       it("deletePersonData removes the person's incidents, wristbands, their events, links and policy", async () => {
         await repo.upsertPerson(demoPerson("demo_a", "+5581999990001"));
         await repo.upsertCaregiver({ caregiver_id: "cg1", name: "Maria", phone: "+5581999990005" });
