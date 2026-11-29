@@ -3,6 +3,7 @@ import { phoneFieldSchema } from "@nolie/shared";
 import { z } from "zod";
 import { samePhone } from "../agent/channels/whatsapp/phone.js";
 import { withPersonLock } from "../db/person-lock.js";
+import type { DemoPhoneRules } from "../onboarding/phones.js";
 import { bearerAuthorizer } from "../routes/authorize.js";
 import { autoAlias, norm } from "./text.js";
 import { weekdayHour } from "./datetime.js";
@@ -164,6 +165,8 @@ export interface PersonRoutesOptions {
   deps: Deps;
   directory: PeopleDirectory;
   demoToken?: string;
+  /** Evaluator mode: the owner's phone is locked and no member takes another signup's owner phone. */
+  phoneRules?: DemoPhoneRules;
 }
 
 export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptions): void {
@@ -557,10 +560,12 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
         if (patch.phone !== undefined) {
           const others = (await directory.caregivers(personId)).filter((c) => c.id !== caregiverId);
           if (others.some((c) => samePhone(c.phone, patch.phone!))) return "phone_in_use" as const;
+          const refused = await o.phoneRules?.check(personId, caregiverId, patch.phone);
+          if (refused) return refused;
         }
         return (await directory.updateProfile(personId, caregiverId, { name: patch.name, phone: patch.phone, label: patch.label })) ? "ok" as const : "caregiver_not_found" as const;
       });
-      if (outcome === "phone_in_use") return reply.code(409).send({ error: "phone_in_use" });
+      if (outcome === "phone_in_use" || outcome === "owner_phone_locked") return reply.code(409).send({ error: outcome });
       if (outcome === "caregiver_not_found") return reply.code(404).send({ error: "caregiver_not_found" });
       if (patch.email !== undefined) await store.saveProfileExtra(caregiverId, { email: patch.email === "" ? null : patch.email });
       changed(deps, personId);

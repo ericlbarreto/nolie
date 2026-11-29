@@ -9,7 +9,8 @@ export const CLARIFY_TEMPLATE = "agente_pergunta";
 const WINDOW_MS = 24 * 3600_000;
 
 export interface ClarifyDeps {
-  personIds: () => string[];
+  /** Every Seu José this deployment serves (mode "0": the fixed one; evaluator mode: the active demo persons). */
+  personIds: () => Promise<string[]>;
   directory: PeopleDirectory;
   clarify: ClarifyPort;
   store: AgentStore;
@@ -28,7 +29,14 @@ export async function runClarifications(d: ClarifyDeps): Promise<{ asked: number
   let asked = 0;
   if (!d.gateway) return { asked };
   const now = d.now();
-  for (const personId of d.personIds()) {
+  let personIds: string[];
+  try {
+    personIds = await d.personIds();
+  } catch (error) {
+    log(`clarify: the people to serve could not be listed (${error instanceof Error ? error.name : "error"})`);
+    return { asked };
+  }
+  for (const personId of personIds) {
     try {
       const held = await d.clarify.held(personId);
       const caregivers = await d.directory.caregivers(personId);

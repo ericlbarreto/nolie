@@ -4,6 +4,7 @@ import { familyCreateSchema, familyPatchSchema, type FamilyMember } from "@nolie
 import { samePhone } from "../agent/channels/whatsapp/phone.js";
 import { withPersonLock } from "../db/person-lock.js";
 import type { Repository } from "../db/repository.js";
+import type { DemoPhoneRules } from "../onboarding/phones.js";
 import { DEMO_CAREGIVERS } from "../db/seed.js";
 import type { Caregiver, Channel, EscalationPolicy, Membership } from "../db/types.js";
 import { bearerAuthorizer } from "../routes/authorize.js";
@@ -17,12 +18,15 @@ import { guardPersonRoutes } from "./person-routes.js";
  * Every write runs inside the person lock (shared with `PUT /escalation-policy`) and is refused (409) before
  * anything is stored when it would leave nobody on WhatsApp (`last_whatsapp`), an alert order with no steps
  * (`last_step`), or two people with the same phone (`phone_in_use`). Steps that depend on a switched-off
- * channel or on someone who left are dropped from the policy.
+ * channel or on someone who left are dropped from the policy. Evaluator mode adds `phoneRules`: the owner's verified
+ * phone does not change (`owner_phone_locked`) and no member takes another signup's owner phone (`phone_in_use`).
  */
 export interface FamilyRoutesOptions {
   deps: Deps;
   repository: Repository;
   demoToken?: string;
+  /** Evaluator mode: the owner's phone is locked (`owner_phone_locked`) and no member takes another signup's owner phone (`phone_in_use`). */
+  phoneRules?: DemoPhoneRules;
 }
 
 /** There is no login yet: every consent switched on in the app is recorded as given by "app". */
@@ -132,6 +136,8 @@ export function registerFamilyRoutes(host: FastifyInstance, o: FamilyRoutesOptio
       const body = familyCreateSchema.parse(req.body);
       return write(personId, reply, async () => {
         if (phoneTaken(await rows(personId), body.phone)) throw new Refusal(409, "phone_in_use");
+        const refused = await o.phoneRules?.check(personId, undefined, body.phone);
+        if (refused) throw new Refusal(409, refused);
         const now = deps.now();
         const caregiver: Caregiver = { caregiver_id: `cg_${randomBytes(4).toString("hex")}`, name: body.name, phone: body.phone };
         const channels = channelsOf(body.receive_whatsapp, body.receive_call);
@@ -155,6 +161,8 @@ export function registerFamilyRoutes(host: FastifyInstance, o: FamilyRoutesOptio
         const row = family.find((r) => r.caregiver.caregiver_id === caregiverId);
         if (!row) throw new Refusal(404, "caregiver_not_found");
         if (patch.phone !== undefined && phoneTaken(family, patch.phone, caregiverId)) throw new Refusal(409, "phone_in_use");
+        const refused = patch.phone !== undefined ? await o.phoneRules?.check(personId, caregiverId, patch.phone) : undefined;
+        if (refused) throw new Refusal(409, refused);
 
         const old = row.membership;
         const whatsapp = patch.receive_whatsapp ?? receivesWhatsapp(old);

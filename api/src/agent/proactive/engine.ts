@@ -12,7 +12,8 @@ export const TEMPLATE = "agente_novidade";
 const WINDOW_MS = 24 * 3600_000;
 
 export interface EngineDeps {
-  personIds: () => string[];
+  /** Every Seu José this deployment serves (mode "0": the fixed one; evaluator mode: the active demo persons). */
+  personIds: () => Promise<string[]>;
   data: (personId: string) => AgentData;
   directory: PeopleDirectory;
   store: AgentStore;
@@ -34,7 +35,14 @@ export async function runProactive(d: EngineDeps): Promise<{ delivered: number; 
   const now = d.now();
   if (!d.policy.enabled) return { delivered, skipped };
   const { ymd } = spParts(now);
-  for (const personId of d.personIds()) {
+  let personIds: string[];
+  try {
+    personIds = await d.personIds();
+  } catch (error) {
+    log(`proactive: the people to serve could not be listed (${error instanceof Error ? error.name : "error"})`);
+    return { delivered, skipped };
+  }
+  for (const personId of personIds) {
     try {
       const data = d.data(personId);
       const [person, caregivers, candidates] = await Promise.all([data.personName(), d.directory.caregivers(personId), detect(data, now)]);

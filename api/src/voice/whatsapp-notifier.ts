@@ -21,6 +21,8 @@ export interface MetaNotifierOptions {
   phoneNumberId: string;
   apiVersion?: string;
   allowTo: string[];
+  /** Evaluator mode only: no allow-list here, because `ownersOnlyNotifier` (onboarding/outbound.ts) already let only each elder's verified owner through. */
+  allowAny?: boolean;
   maxSends?: number;
   prefix?: string;
   fetch?: typeof fetch;
@@ -38,7 +40,7 @@ export function metaWhatsAppNotifier(o: MetaNotifierOptions): Notifier & { sent:
     async send(to, text) {
       const phone = normalizePhone(to.phone);
       if (!phone) return { ok: false, error: "phone_not_international" };
-      if (!allowed.has(phone)) { log(`whatsapp: refused, ${maskPhone(phone)} is not in the allowed list`); return { ok: false, error: "recipient_not_allowed" }; }
+      if (!o.allowAny && !allowed.has(phone)) { log(`whatsapp: refused, ${maskPhone(phone)} is not in the allowed list`); return { ok: false, error: "recipient_not_allowed" }; }
       if (count >= max) { log(`whatsapp: refused, limit of ${max} messages reached`); return { ok: false, error: "send_limit_reached" }; }
       const body = `${o.prefix ? `${o.prefix} ` : ""}${text}`.slice(0, MAX_TEXT);
       try {

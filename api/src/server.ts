@@ -8,6 +8,7 @@ import { metaGateway } from "./agent/channels/whatsapp/gateway.js";
 import { Notifier } from "./notifications/notifier.js";
 import { metaWhatsAppNotifier } from "./voice/whatsapp-notifier.js";
 import { DEMO_PERSON_ID } from "./db/seed.js";
+import { WHATSAPP_PER_ELDER_PER_DAY } from "./onboarding/outbound.js";
 
 const config = loadConfig();
 // Before anything connects or listens: evaluator mode never starts half safe.
@@ -27,16 +28,25 @@ const notifier = providers.whatsapp
     })
   : undefined;
 
-// Real WhatsApp (Meta) for the active listening messages only when the Meta keys are set AND the allowed numbers are listed.
-const voiceAllow = config.VOICE_WHATSAPP_ALLOW?.split(",").map((x) => x.trim()).filter(Boolean);
+// Evaluator mode: no fixed allow-lists. Every recipient is checked by the evaluator gate (onboarding/outbound.ts):
+// only each Seu José's verified owner, at most 200 WhatsApp messages a day per Seu José. The per-process cap is then
+// only a backstop for a bug: the most those daily budgets could allow over one demo period.
+const evaluatorMode = config.ONBOARDING_REQUIRED === "1";
+const evaluatorMaxSends = config.DEMO_MAX_ACTIVE * WHATSAPP_PER_ELDER_PER_DAY * config.DEMO_TTL_DAYS;
+
+// Real WhatsApp (Meta) for the active listening messages only when the Meta keys are set AND the allowed numbers are listed (evaluator mode: the keys only).
+const voiceAllow = config.VOICE_WHATSAPP_ALLOW?.split(",").map((x) => x.trim()).filter(Boolean) ?? [];
 const voiceNotifier =
-  voiceAllow?.length && config.WHATSAPP_ACCESS_TOKEN && config.WHATSAPP_PHONE_NUMBER_ID
+  (voiceAllow.length || evaluatorMode) && config.WHATSAPP_ACCESS_TOKEN && config.WHATSAPP_PHONE_NUMBER_ID
     ? metaWhatsAppNotifier({
         accessToken: config.WHATSAPP_ACCESS_TOKEN, phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID, apiVersion: config.WHATSAPP_API_VERSION,
-        allowTo: voiceAllow, prefix: config.VOICE_WHATSAPP_PREFIX, maxSends: 20, log: (m) => console.log(m),
+        allowTo: voiceAllow, prefix: config.VOICE_WHATSAPP_PREFIX, log: (m) => console.log(m),
+        ...(evaluatorMode ? { allowAny: true, maxSends: evaluatorMaxSends } : { maxSends: 20 }),
       })
     : undefined;
-console.log(voiceNotifier ? `active listening WhatsApp: REAL (Meta), ${voiceAllow!.length} allowed number(s), max 20 messages` : "active listening WhatsApp: simulated");
+console.log(!voiceNotifier ? "active listening WhatsApp: simulated"
+  : evaluatorMode ? "active listening WhatsApp: REAL (Meta), only to each Seu José's verified owner"
+  : `active listening WhatsApp: REAL (Meta), ${voiceAllow.length} allowed number(s), max 20 messages`);
 
 const voiceDb = config.voiceEnabled && kind === "mongodb" ? mongoose.connection.db : undefined;
 
@@ -47,12 +57,13 @@ const whatsappNotes: string[] = [];
 let whatsappAllowed = 0;
 if (config.AGENT_WHATSAPP === "1") {
   const allowTo = config.AGENT_WHATSAPP_ALLOW_TO.split(",").map((n) => n.trim()).filter(Boolean);
-  const missing = !config.WHATSAPP_ACCESS_TOKEN ? "WHATSAPP_ACCESS_TOKEN" : !config.WHATSAPP_PHONE_NUMBER_ID ? "WHATSAPP_PHONE_NUMBER_ID" : !allowTo.length ? "AGENT_WHATSAPP_ALLOW_TO" : undefined;
+  const missing = !config.WHATSAPP_ACCESS_TOKEN ? "WHATSAPP_ACCESS_TOKEN" : !config.WHATSAPP_PHONE_NUMBER_ID ? "WHATSAPP_PHONE_NUMBER_ID" : !allowTo.length && !evaluatorMode ? "AGENT_WHATSAPP_ALLOW_TO" : undefined;
   if (missing) whatsappWarning = `agent whatsapp: off (AGENT_WHATSAPP=1 but ${missing} is missing)`;
   else {
     whatsappGateway = metaGateway({
       accessToken: config.WHATSAPP_ACCESS_TOKEN!, phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID!,
       apiVersion: config.WHATSAPP_API_VERSION, allowTo, log: (m) => console.log(m),
+      ...(evaluatorMode ? { allowAny: true, maxSends: evaluatorMaxSends } : {}),
     });
     whatsappAllowed = allowTo.length;
     const noInbound = !config.WHATSAPP_APP_SECRET ? "WHATSAPP_APP_SECRET" : !config.WHATSAPP_VERIFY_TOKEN ? "WHATSAPP_VERIFY_TOKEN" : undefined;
@@ -82,7 +93,7 @@ const app = await buildApp({
     ? {
         secret: config.ACCESS_SECRET!, whatsappNumber: config.AGENT_WHATSAPP_NUMBER!, maxActive: config.DEMO_MAX_ACTIVE,
         signupsPerHour: config.SIGNUPS_PER_HOUR, signupsPerIpPerHour: config.SIGNUPS_PER_IP_PER_HOUR,
-        startsPerHour: config.STARTS_PER_HOUR, trustProxyHops: config.TRUST_PROXY_HOPS,
+        startsPerHour: config.STARTS_PER_HOUR, trustProxyHops: config.TRUST_PROXY_HOPS, demoTtlDays: config.DEMO_TTL_DAYS,
       }
     : undefined,
   voice: voiceDb
@@ -96,7 +107,7 @@ if (config.ONBOARDING_REQUIRED === "1") {
 }
 app.log.info(voiceDb ? "active listening: on (needs the keys of the speech and language providers; see docs/27)" : "active listening: off (set MONGODB_URI to turn it on)");
 app.log.info(voiceDb && config.AGENT_PROACTIVE === "1" ? "agent proactive: on" : "agent proactive: off");
-if (whatsappGateway) app.log.info(`agent whatsapp: on (${whatsappAllowed} allowed numbers)`);
+if (whatsappGateway) app.log.info(evaluatorMode ? "agent whatsapp: on (only each Seu José's verified owner)" : `agent whatsapp: on (${whatsappAllowed} allowed numbers)`);
 else if (whatsappWarning) app.log.warn(whatsappWarning);
 for (const note of whatsappNotes) app.log.warn(note);
 app.log.info(`real channels: ${providers.real.length ? providers.real.join(", ") : "none (all simulated)"}`);

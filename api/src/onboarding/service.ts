@@ -24,6 +24,8 @@ export interface OnboardingSettings {
   startsPerHour: number;
   /** TRUST_PROXY_HOPS: proxies trusted for X-Forwarded-For (read by `buildApp`). Default 1. */
   trustProxyHops?: number;
+  /** DEMO_TTL_DAYS: how long a demo lasts; an `.ics` link inside a WhatsApp message is valid this long. Default 14. */
+  demoTtlDays?: number;
 }
 
 /** What the evaluator typed on `/comecar`. There is no WhatsApp field: the number that confirms is the owner's. */

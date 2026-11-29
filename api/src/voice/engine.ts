@@ -34,8 +34,13 @@ export interface Deps {
   googleOAuth: GoogleOAuthApi | null;
   /** Called after something a caregiver can see changed for this person (a phrase analysed, an action finished, an event confirmed). The API turns it into a live message. */
   notify?: (elderId: string) => void;
-  /** Evaluator mode: a link to a download of this elder (an `.ics`) that opens without the access code, for a while. */
-  signLink?: (path: string, elderId: string) => string;
+  /**
+   * Evaluator mode: a link to a download of this elder (an `.ics`) that opens without the access code, for a while.
+   * `via: "whatsapp"`: the link goes inside a WhatsApp message, which the family may open days later (longer validity).
+   */
+  signLink?: (path: string, elderId: string, via?: "whatsapp") => string;
+  /** Evaluator mode: every elder is an evaluator's demo Seu José, so the server's own Google calendar (.env) is never used and the Google sign-in creates the app's own calendar only. */
+  evaluatorMode?: boolean;
 }
 
 /** Never lets a failing listener break the pipeline. */
@@ -231,7 +236,7 @@ export async function sendToContacts(deps: Deps, elder: ElderRow, actionId: stri
     await deps.store.insertOutbox({ id: oid, elder_id: elder.id, action_id: actionId, to_name: c.name, to_phone: c.phone, text, status: "queued", created_at: iso(deps.now()) });
     let r: { ok: boolean; id?: string; error?: string };
     try {
-      r = await deps.notifier.send({ name: c.name, phone: c.phone }, text);
+      r = await deps.notifier.send({ name: c.name, phone: c.phone }, text, { elderId: elder.id });
     } catch (e) {
       r = { ok: false, error: String((e as Error).message ?? e) };
     }
@@ -311,7 +316,7 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
       };
     }
     case "whatsapp": {
-      const text = buildFamilyMessage(elder, ev, details, await store.actionsOfEvent(a.event_id), deps.cfg.baseUrl, (path) => deps.signLink?.(path, elder.id) ?? path);
+      const text = buildFamilyMessage(elder, ev, details, await store.actionsOfEvent(a.event_id), deps.cfg.baseUrl, (path) => deps.signLink?.(path, elder.id, "whatsapp") ?? path);
       const sent = await sendToContacts(deps, elder, a.id, await store.contactsOf(elder.id), text);
       if (sent.length === 0) throw new Error("no_contacts");
       if (sent.every((s) => s.status === "failed")) throw new Error("all_sends_failed");

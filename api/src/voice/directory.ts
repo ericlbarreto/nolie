@@ -1,3 +1,4 @@
+import { phoneKey } from "../agent/channels/whatsapp/phone.js";
 import type { Repository } from "../db/repository.js";
 import type { ContactRow, PeopleDirectory } from "./store.js";
 
@@ -5,8 +6,10 @@ import type { ContactRow, PeopleDirectory } from "./store.js";
  * People and caregivers come from the API's own `Repository` (the incident side owns them), so there is one
  * source of truth. A caregiver gets messages from this module only if they accepted WhatsApp (`consents_whatsapp`), and is
  * "asked first" (a checker) when they also are not a viewer. The order follows the escalation policy, then the order they were registered.
+ * `whatsappOwnerOnly` (evaluator mode): only the verified owner of an active demo person counts as accepting
+ * WhatsApp; every other member (the signup's "outra pessoa" too) is "Sem consentimento" here and gets calls only.
  */
-export function repositoryDirectory(repo: Repository): PeopleDirectory {
+export function repositoryDirectory(repo: Repository, o: { whatsappOwnerOnly?: boolean } = {}): PeopleDirectory {
   return {
     async profile(personId, caregiverId) {
       const m = (await repo.listMemberships(personId)).find((x) => x.caregiver_id === caregiverId);
@@ -32,7 +35,8 @@ export function repositoryDirectory(repo: Repository): PeopleDirectory {
       return p ? { id: p.person_id, name: p.display_name, age: p.age ?? null, address: p.address ?? null } : undefined;
     },
     async caregivers(personId): Promise<ContactRow[]> {
-      const [memberships, policy] = await Promise.all([repo.listMemberships(personId), repo.getPolicy(personId)]);
+      const [memberships, policy, person] = await Promise.all([repo.listMemberships(personId), repo.getPolicy(personId), o.whatsappOwnerOnly ? repo.getPerson(personId) : undefined]);
+      const ownerKey = person?.demo?.active ? person.demo.owner_phone_key : "";
       const policyOrder = new Map<string, number>();
       for (const step of [...(policy?.steps ?? [])].sort((a, b) => a.order - b.order)) {
         if (!policyOrder.has(step.caregiver_id)) policyOrder.set(step.caregiver_id, policyOrder.size);
@@ -42,7 +46,7 @@ export function repositoryDirectory(repo: Repository): PeopleDirectory {
       for (const [index, m] of memberships.entries()) {
         const c = await repo.getCaregiver(m.caregiver_id);
         if (!c) continue;
-        const consents = m.channels.includes("whatsapp_message");
+        const consents = m.channels.includes("whatsapp_message") && (!o.whatsappOwnerOnly || (!!ownerKey && phoneKey(c.phone) === ownerKey));
         const checker = m.role !== "viewer" && consents;
         rows.push({
           id: c.caregiver_id, elder_id: personId, name: c.name, phone: c.phone,

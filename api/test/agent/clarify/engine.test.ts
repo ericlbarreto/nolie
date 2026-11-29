@@ -29,7 +29,7 @@ function setup(o: { gateway?: boolean; gatewayFails?: boolean; threw?: boolean; 
     ],
   } as unknown as PeopleDirectory;
   const logs: string[] = [];
-  const deps: ClarifyDeps = { personIds: () => ["p1"], directory, clarify, store, gateway: o.gateway === false ? undefined : gateway, now: () => NOW, log: (m) => logs.push(m) };
+  const deps: ClarifyDeps = { personIds: async () => ["p1"], directory, clarify, store, gateway: o.gateway === false ? undefined : gateway, now: () => NOW, log: (m) => logs.push(m) };
   return { deps, store, calls, logs };
 }
 
@@ -46,6 +46,14 @@ describe("runClarifications", () => {
     const open = await s.store.openClarificationFor("cg_maria", NOW);
     expect(open).toMatchObject({ eventId: "e1", personId: "p1", status: "open", awaitingName: false, quote: "Faltou o\nremédio" });
     expect(await s.store.openClarificationFor("cg_pedro", NOW)).toBeUndefined();
+  });
+  it("a list of people that fails asks nobody and throws nothing", async () => {
+    const s = setup();
+    await s.store.setPrefs("cg_maria", { whatsapp: true });
+    s.deps.personIds = async () => { throw new Error("mongo down"); };
+    expect(await runClarifications(s.deps)).toEqual({ asked: 0 });
+    expect(s.calls).toEqual([]);
+    expect(s.logs.some((l) => l.includes("could not be listed"))).toBe(true);
   });
   it("uses free text when the 24 h window is open", async () => {
     const s = setup();

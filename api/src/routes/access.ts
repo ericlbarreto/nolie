@@ -118,7 +118,7 @@ export function registerAccessGuard(app: FastifyInstance, o: AccessGuardOptions)
     [/^\/api\/onboarding\//, PUBLIC],
     // Provider callbacks: each one checks the provider's signature.
     [/^\/api\/webhooks\//, PUBLIC],
-    // Server to server, behind INTERNAL_TOKEN.
+    // Server to server, behind INTERNAL_TOKEN. (The notification routes are not registered in evaluator mode: app.ts.)
     [/^\/api\/internal\//, PUBLIC],
     // The caregiver link pages and decisions (their own one-time token), the Google redirect (`state`), the module's health.
     [/^\/api\/voice\/(health$|c\/:token$|v1\/check\/:token\/|oauth\/google\/callback$)/, PUBLIC],

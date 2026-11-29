@@ -38,6 +38,7 @@ import { seedVoiceDemo, seedVoiceHome } from "./voice/seed.js";
 import { Onboarding, type OnboardingSettings, type VoiceSide } from "./onboarding/service.js";
 import { registerOnboardingRoutes } from "./onboarding/routes.js";
 import { registerAccessGuard, urlSigner } from "./routes/access.js";
+import { createOutboundGate } from "./onboarding/outbound.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -88,7 +89,7 @@ export interface AppOptions {
   /** Secret for the internal notification routes. */
   internalToken?: string;
   /** Active listening (`src/voice`): what it needs from the server. Leave out to run without it. */
-  voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock" | "onboarding" | "signLink" | "minimalHealth">;
+  voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock" | "onboarding" | "signLink" | "minimalHealth" | "evaluator">;
   /** Evaluator mode (ONBOARDING_REQUIRED=1): the signup routes and the "NOLIE <code>" WhatsApp confirmation. */
   onboarding?: OnboardingSettings;
 }
@@ -115,9 +116,13 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   const locationToken = options.onboarding ? undefined : options.locationToken;
   const now = () => options.clock?.() ?? new Date();
   const signer = options.onboarding ? urlSigner(options.onboarding.secret, now) : undefined;
+  /** `.ics` links inside a WhatsApp message are opened later than the Painel's: valid as long as the demo itself. */
+  const whatsappLinkTtlS = (options.onboarding?.demoTtlDays ?? 14) * 86_400;
   const bus = new EventBus();
   const commands = new CommandBus({ clock: options.clock });
   const repository = options.repository ?? new InMemoryRepository();
+  // Evaluator mode: WhatsApp only to each Seu José's verified owner, and a daily budget of messages and calls per Seu José.
+  const outbound = options.onboarding ? createOutboundGate({ repo: repository, now, log: (message) => app.log.warn(message) }) : undefined;
   const clips = new ClipStore(options.clipsDir || undefined);
   const locations = new LocationStore();
   // The service asks the conductor to start escalations, and the conductor asks the service to
@@ -140,6 +145,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     clock: options.clock,
     timeScale: options.escalationTimeScale,
     logger: { warn: (message) => app.log.warn(message), error: (message) => app.log.error(message) },
+    ...(outbound ? { outbound } : {}),
   });
   const triage = options.classifier
     ? new TriageService({
@@ -188,7 +194,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   // and with the escalation's own WhatsApp client (so they work with the agent channel off); the rest goes to the agent.
   const sendText = options.whatsappClient?.sendText?.bind(options.whatsappClient);
   const fallReplies = options.webhooks?.whatsapp && sendText
-    ? createFallReplyHandler({ repo: repository, incidents, send: (to, text) => sendText({ to, text }), log: (message) => app.log.warn(message) })
+    ? createFallReplyHandler({ repo: repository, incidents, send: (to, text) => sendText({ to, text }), log: (message) => app.log.warn(message), ...(outbound ? { outbound } : {}) })
     : undefined;
   // The voice module is built after the routes: the webhook reaches it through the app at request time.
   const webhooks = options.webhooks?.whatsapp
@@ -208,7 +214,8 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
       }
     : options.webhooks;
   if (webhooks) registerWebhookRoutes(app, conductor, incidents, webhooks);
-  if (options.notifier && options.internalToken) registerNotificationRoutes(app, options.notifier, options.internalToken);
+  // Not in evaluator mode: one shared token would send templates to every WhatsApp member of any Seu José.
+  if (options.notifier && options.internalToken && !options.onboarding) registerNotificationRoutes(app, options.notifier, options.internalToken);
   const onboarding = options.onboarding
     ? new Onboarding({
         repo: repository, settings: options.onboarding, now,
@@ -224,7 +231,8 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     const voice = await registerVoice(app, {
       ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken, clock: options.clock,
       // The Painel's `.ics` links are plain downloads: signed for the elder in evaluator mode.
-      ...(signer ? { signLink: (path: string, elderId: string) => signer.signedUrl(path, elderId), minimalHealth: true } : {}),
+      ...(signer ? { signLink: (path: string, elderId: string, via?: "whatsapp") => signer.signedUrl(path, elderId, via === "whatsapp" ? whatsappLinkTtlS : undefined), minimalHealth: true } : {}),
+      ...(outbound ? { evaluator: { outbound } } : {}),
       whatsapp: options.whatsappGateway ? { gateway: options.whatsappGateway } : undefined,
       onboarding: onboarding ? { confirm: (waId, code) => onboarding.confirm(waId, code) } : undefined,
     });

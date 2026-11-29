@@ -17,6 +17,12 @@ export interface MetaGatewayOptions {
   apiVersion?: string;
   /** E.164 numbers that may receive anything. Mandatory while the Meta test number is used. */
   allowTo: string[];
+  /**
+   * Evaluator mode only: no allow-list here, because every recipient was already checked by the evaluator gate
+   * (`ownersOnlyGateway` in onboarding/outbound.ts: verified owners of active demo persons, within their daily budget)
+   * or is the sender of the very message being answered.
+   */
+  allowAny?: boolean;
   maxSends?: number;
   prefix?: string;
   maxMediaBytes?: number;
@@ -49,7 +55,7 @@ export function metaGateway(o: MetaGatewayOptions): WhatsAppGateway {
 
   async function post(to: string, body: Record<string, unknown>): Promise<SendResult> {
     const key = phoneKey(to);
-    if (key.length === 0 || !allowed.has(key)) {
+    if (key.length === 0 || (!o.allowAny && !allowed.has(key))) {
       log(`whatsapp: refused, ${maskPhone(to)} is not in the allowed list`);
       return { ok: false, error: "recipient_not_allowed" };
     }

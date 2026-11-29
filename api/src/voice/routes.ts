@@ -41,9 +41,11 @@ export interface VoiceRoutesOptions {
   /** Called when something a caregiver can see changed for a person (the API publishes a live message). */
   notify?: (elderId: string) => void;
   /** Evaluator mode: signs the `.ics` links this module hands out (see `Deps.signLink`). */
-  signLink?: (path: string, elderId: string) => string;
+  signLink?: (path: string, elderId: string, via?: "whatsapp") => string;
   /** Evaluator mode: the public `/health` answers only `{ ok: true }` (the queue counts span every evaluator). */
   minimalHealth?: boolean;
+  /** Evaluator mode: no server Google calendar for any elder, and the Google sign-in only in `app_calendar` mode (see `Deps.evaluatorMode`). */
+  evaluatorMode?: boolean;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -51,7 +53,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 export function registerVoiceRoutes(host: FastifyInstance, o: VoiceRoutesOptions): { deps: Deps; pipeline: ReturnType<typeof makeIngest> } {
   const { cfg, store } = o;
   const now = o.now ?? (() => new Date());
-  const { deps, priceProviders, llm } = buildDeps({ cfg, store, now, notifier: o.notifier, prices: o.prices, pharmacies: o.pharmacies, extractFn: o.extractFn, planner: o.planner, google: o.google, googleFactory: o.googleFactory, googleOAuth: o.googleOAuth, notify: o.notify, signLink: o.signLink });
+  const { deps, priceProviders, llm } = buildDeps({ cfg, store, now, notifier: o.notifier, prices: o.prices, pharmacies: o.pharmacies, extractFn: o.extractFn, planner: o.planner, google: o.google, googleFactory: o.googleFactory, googleOAuth: o.googleOAuth, notify: o.notify, signLink: o.signLink, evaluatorMode: o.evaluatorMode });
   const shadow: { name: string; t: Transcriber } | undefined =
     cfg.sttProvider === "deepgram" && cfg.elevenKey ? { name: "elevenlabs", t: elevenlabsTranscriber({ apiKey: cfg.elevenKey }) }
     : cfg.sttProvider === "elevenlabs" && cfg.deepgramKey ? { name: "deepgram", t: deepgramTranscriber({ apiKey: cfg.deepgramKey }) }
@@ -424,6 +426,8 @@ ${steps.length ? `<p><b>Se você confirmar, eu vou:</b></p><ul>${steps.map((x) =
     if (!deps.googleOAuth) return reply.code(400).send({ ok: false, code: "oauth_not_configured", redirect_uri: `${cfg.baseUrl}${VOICE_PREFIX}/oauth/google/callback`, hint: "O app ainda não foi cadastrado no Google (uma vez, pelo desenvolvedor). Defina GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET no .env." });
     if (!cfg.appSecret) return reply.code(400).send({ ok: false, code: "app_secret_missing", hint: "Defina APP_SECRET no .env (npm run gen:secret) para guardar a autorização com segurança, e reinicie." });
     const b = z.object({ mode: z.enum(["app_calendar", "primary"]).default("app_calendar"), return_to: z.string().max(300).optional() }).parse(req.body ?? {});
+    // Evaluator mode: a forwarded consent link must never give one evaluator write access to someone's main calendar.
+    if (deps.evaluatorMode && b.mode !== "app_calendar") return reply.code(400).send({ ok: false, code: "mode_not_allowed", hint: "Neste modo de teste, a Nolie só cria uma agenda própria na sua conta Google." });
     const state = randomBytes(24).toString("base64url");
     const verifier = newVerifier();
     await store.saveOAuthState({ id: state, elder_id: req.params.id, verifier, mode: b.mode as OAuthMode, return_to: safeBack(b.return_to), created_at: now().toISOString() });

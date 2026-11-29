@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { DeviceEvent, LiveMessage } from "@nolie/shared";
 import { createSimulatedAdapter, createSimulatedAdapters } from "../../src/alerts/escalation/adapters/simulated.js";
-import { EscalationConductor, SENDING_TIMEOUT_MS } from "../../src/alerts/escalation/conductor.js";
+import { EscalationConductor, SENDING_TIMEOUT_MS, type ConductorDeps } from "../../src/alerts/escalation/conductor.js";
 import type { AdapterRegistry, IncidentContext } from "../../src/alerts/escalation/types.js";
 import { IncidentService } from "../../src/alerts/incident/service.js";
 import { InMemoryRepository } from "../../src/db/memory.js";
@@ -25,7 +25,7 @@ const setTime = (seconds: number) => {
   nowMs = t0.getTime() + seconds * 1000;
 };
 
-function build(options: { adapters?: AdapterRegistry; timeScale?: number } = {}): void {
+function build(options: { adapters?: AdapterRegistry; timeScale?: number; outbound?: ConductorDeps["outbound"] } = {}): void {
   const clock = () => new Date(nowMs);
   service = new IncidentService({ repo, bus, clock, onEffect: (effect, incident) => conductor.handleEffect(effect, incident) });
   conductor = new EscalationConductor({
@@ -39,6 +39,7 @@ function build(options: { adapters?: AdapterRegistry; timeScale?: number } = {})
     publish: (incident, now) => service.publishIncident(incident, now),
     clock,
     timeScale: options.timeScale,
+    ...(options.outbound ? { outbound: options.outbound } : {}),
   });
 }
 
@@ -346,5 +347,62 @@ describe("when a caregiver acts", () => {
     const replied = await conductor.recordReply(incident.id, DEMO_CAREGIVERS.maria);
     expect(replied?.escalation?.steps[0]?.status).toBe("answered");
     expect(replied?.timeline.at(-1)).toMatchObject({ kind: "step_answered", caregiver_id: DEMO_CAREGIVERS.maria });
+  });
+});
+
+describe("evaluator mode (outbound gate)", () => {
+  /** A gate where only `owner` (a phone) is the verified owner, and the day's budget is `budget`. */
+  function gate(owner: string | undefined, budget: { whatsapp: number; call: number } = { whatsapp: 9, call: 9 }) {
+    const taken: string[] = [];
+    return {
+      taken,
+      outbound: {
+        isOwner: async (personId: string, phone: string) => personId === DEMO_PERSON_ID && phone === owner,
+        take: (personId: string, kind: "whatsapp" | "call") => {
+          if (budget[kind] <= 0) return false;
+          budget[kind] -= 1;
+          taken.push(`${kind}|${personId}`);
+          return true;
+        },
+      },
+    };
+  }
+
+  it("a WhatsApp step for someone who is not the verified owner is skipped as no consent; the call still goes out", async () => {
+    const g = gate(undefined);
+    build({ outbound: g.outbound });
+    await confirmFall();
+    await conductor.tick();
+    let incident = await current();
+    expect(stepStatuses(incident)).toEqual(["skipped", "pending"]);
+    expect(incident.escalation!.steps[0]!.detail).toBe("Sem consentimento de Maria para este canal");
+    await conductor.tick();
+    incident = await current();
+    expect(stepStatuses(incident)).toEqual(["skipped", "sent"]);
+    expect(calls.map((c) => [c.channel, c.caregiver])).toEqual([["phone_call", "Pedro"]]);
+    expect(g.taken).toEqual([`call|${DEMO_PERSON_ID}`]);
+  });
+
+  it("the verified owner gets the WhatsApp, counted against the Seu José's day", async () => {
+    const g = gate("+55 00 00000-0001");
+    build({ outbound: g.outbound });
+    await confirmFall();
+    await conductor.tick();
+    expect(stepStatuses(await current())).toEqual(["sent", "pending"]);
+    expect(g.taken).toEqual([`whatsapp|${DEMO_PERSON_ID}`]);
+  });
+
+  it("over the day's budget a step is skipped (not failed) and the next one goes on time", async () => {
+    const g = gate("+55 00 00000-0001", { whatsapp: 0, call: 0 });
+    build({ outbound: g.outbound });
+    await confirmFall();
+    await conductor.tick();
+    let incident = await current();
+    expect(incident.escalation!.steps[0]).toMatchObject({ status: "skipped", detail: "Limite diário de mensagens atingido: não enviado" });
+    expect(incident.escalation!.next_due_at).toEqual(t0);
+    await conductor.tick();
+    incident = await current();
+    expect(incident.escalation!.steps[1]).toMatchObject({ status: "skipped", detail: "Limite diário de ligações atingido: não enviado" });
+    expect(calls).toEqual([]);
   });
 });

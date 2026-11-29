@@ -36,7 +36,7 @@ function setup(o: { events?: typeof pains; todos?: unknown[]; policy?: Partial<E
   const logs: string[] = [];
   let now = NOW;
   const deps: EngineDeps = {
-    personIds: () => ["p1"],
+    personIds: async () => ["p1"],
     data: () => fakeData({ events: async () => o.events ?? pains, todos: async () => (o.todos ?? []) as never }),
     directory, store, feed, gateway,
     policy: { enabled: true, quietStartHour: 22, quietEndHour: 8, maxPerDay: 5, ...o.policy },
@@ -151,12 +151,19 @@ describe("runProactive", () => {
 
   it("a failing person does not stop the next one and nothing throws", async () => {
     const s = setup();
-    s.deps.personIds = () => ["bad", "p1"];
+    s.deps.personIds = async () => ["bad", "p1"];
     const good = s.deps.data;
     s.deps.data = (id) => (id === "bad" ? fakeData({ events: async () => { throw new Error("mongo down"); } }) : good(id));
     const out = await runProactive(s.deps);
     expect(out.delivered).toBe(2);
     expect(s.logs.some((l) => l.includes("person bad failed"))).toBe(true);
+  });
+
+  it("serves every Seu José the list gives (evaluator mode: the active demo persons); a list that fails sends nothing and throws nothing", async () => {
+    const s = setup();
+    s.deps.personIds = async () => { throw new Error("mongo down"); };
+    expect(await runProactive(s.deps)).toEqual({ delivered: 0, skipped: 0 });
+    expect(s.logs.some((l) => l.includes("could not be listed"))).toBe(true);
   });
 
   it("a gateway that throws still records the outcome and counts the feed delivery", async () => {
