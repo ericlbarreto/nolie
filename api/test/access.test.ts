@@ -217,11 +217,14 @@ suite("evaluator mode: an access code opens only its own Seu José", () => {
     expect([401, 403]).not.toContain((await b.app.inject({ method: "GET", url: "/ws/dashboard" })).statusCode);
   });
 
-  it("the public /api/voice/health says only that it is up (no queue counts across evaluators, no dev tools)", async () => {
+  it("the public /api/voice/health says only that it is up and which recogniser runs (no queue counts across evaluators, no dev tools)", async () => {
     const b = await boot({ onboarding: true });
     const res = await b.app.inject({ method: "GET", url: "/api/voice/health" });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ ok: true });
+    // `stt` stays: with the mock recogniser the phone listens with the browser's own (web/src/features/pulseira/voice.ts).
+    expect(res.json()).toEqual({ ok: true, stt: "mock" });
+    const deepgram = await boot({ onboarding: true, env: { DEEPGRAM_API_KEY: "dg-test" } });
+    expect((await deepgram.app.inject({ method: "GET", url: "/api/voice/health" })).json()).toEqual({ ok: true, stt: "deepgram" });
     // Mode "0" keeps the details.
     const zero = await boot({});
     const details = (await zero.app.inject({ method: "GET", url: "/api/voice/health" })).json();

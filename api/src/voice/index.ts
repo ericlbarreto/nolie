@@ -62,7 +62,7 @@ export interface VoiceOptions {
   demoToken?: string;
   /** Evaluator mode: signs the `.ics` links for one elder (the access guard opens a signed link without the code). */
   signLink?: (path: string, elderId: string, via?: "whatsapp") => string;
-  /** Evaluator mode: the public `/api/voice/health` says only `{ ok: true }`. */
+  /** Evaluator mode: the public `/api/voice/health` says only `{ ok: true, stt }` (the recogniser's name). */
   minimalHealth?: boolean;
   /** The person of the demo data (the incident seed creates it). */
   demoPersonId?: string;

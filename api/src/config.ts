@@ -124,7 +124,27 @@ export function evaluatorModeProblems(config: Config): string[] {
   if (config.DEV_ENDPOINTS === "1") problems.push("DEV_ENDPOINTS=1 is not allowed");
   if (config.TWILIO_ALLOW_UNSIGNED === "1") problems.push("TWILIO_ALLOW_UNSIGNED=1 is not allowed");
   if (config.voice.devTools) problems.push("the voice dev tools are on (set DEV_TOOLS=0, or NODE_ENV=production)");
+  // The signup is confirmed by a WhatsApp message TO Nolie: the Meta webhook (secret + verify token) must be registered
+  // and the agent channel (token + number id) must read it and answer.
+  const inbound = [
+    config.AGENT_WHATSAPP !== "1" && "AGENT_WHATSAPP=1",
+    !config.WHATSAPP_ACCESS_TOKEN && "WHATSAPP_ACCESS_TOKEN",
+    !config.WHATSAPP_PHONE_NUMBER_ID && "WHATSAPP_PHONE_NUMBER_ID",
+    !config.WHATSAPP_APP_SECRET && "WHATSAPP_APP_SECRET",
+    !config.WHATSAPP_VERIFY_TOKEN && "WHATSAPP_VERIFY_TOKEN",
+  ].filter((x): x is string => !!x);
+  if (inbound.length) problems.push(`WhatsApp inbound is not set up, so no signup can be confirmed (missing: ${inbound.join(", ")})`);
   return problems;
+}
+
+/** What evaluator mode starts with but should be told about. Empty in mode "0". */
+export function evaluatorModeWarnings(config: Config): string[] {
+  if (config.ONBOARDING_REQUIRED !== "1") return [];
+  const warnings: string[] = [];
+  if (config.voice.sttProvider === "mock") {
+    warnings.push("speech recognition is the mock (no DEEPGRAM_API_KEY, ELEVENLABS_API_KEY or OPENAI_API_KEY, or STT_PROVIDER=mock): the phone falls back to the browser's own recognition where it has one, and says nothing where it has none");
+  }
+  return warnings;
 }
 
 /** Throws one error listing every problem of `evaluatorModeProblems`. */

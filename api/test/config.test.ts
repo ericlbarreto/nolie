@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertEvaluatorModeReady, evaluatorModeProblems, loadConfig } from "../src/config.js";
+import { assertEvaluatorModeReady, evaluatorModeProblems, evaluatorModeWarnings, loadConfig } from "../src/config.js";
 
 describe("DEMO_TOKEN", () => {
   it("treats an empty value as unset (open routes)", () => {
@@ -101,6 +101,11 @@ describe("evaluator mode startup checks", () => {
     ACCESS_SECRET: "s".repeat(32),
     AGENT_WHATSAPP_NUMBER: "+5511912345678",
     DEV_TOOLS: "0",
+    AGENT_WHATSAPP: "1",
+    WHATSAPP_ACCESS_TOKEN: "token",
+    WHATSAPP_PHONE_NUMBER_ID: "1234567890",
+    WHATSAPP_APP_SECRET: "app-secret",
+    WHATSAPP_VERIFY_TOKEN: "verify-123",
   };
 
   it("finds nothing wrong in mode 0, whatever else is set", () => {
@@ -120,6 +125,11 @@ describe("evaluator mode startup checks", () => {
     ["TWILIO_ALLOW_UNSIGNED=1", { TWILIO_ALLOW_UNSIGNED: "1" }, /TWILIO_ALLOW_UNSIGNED/],
     ["DEV_TOOLS on", { DEV_TOOLS: "1" }, /DEV_TOOLS/],
     ["dev tools on by default outside production", { DEV_TOOLS: undefined, NODE_ENV: "development" }, /DEV_TOOLS/],
+    ["the agent WhatsApp channel off", { AGENT_WHATSAPP: "0" }, /WhatsApp inbound is not set up, so no signup can be confirmed \(missing: AGENT_WHATSAPP=1\)$/],
+    ["no WHATSAPP_ACCESS_TOKEN", { WHATSAPP_ACCESS_TOKEN: undefined }, /missing: WHATSAPP_ACCESS_TOKEN\)/],
+    ["no WHATSAPP_PHONE_NUMBER_ID", { WHATSAPP_PHONE_NUMBER_ID: "" }, /missing: WHATSAPP_PHONE_NUMBER_ID\)/],
+    ["no WHATSAPP_APP_SECRET", { WHATSAPP_APP_SECRET: undefined }, /missing: WHATSAPP_APP_SECRET\)/],
+    ["no WHATSAPP_VERIFY_TOKEN", { WHATSAPP_VERIFY_TOKEN: undefined }, /missing: WHATSAPP_VERIFY_TOKEN\)/],
   ])("refuses mode 1 with %s", (_name, change, message) => {
     const config = loadConfig({ ...ready, ...change });
     const problems = evaluatorModeProblems(config);
@@ -128,6 +138,19 @@ describe("evaluator mode startup checks", () => {
     expect(() => assertEvaluatorModeReady(config)).toThrow(message);
   });
   it("lists every problem at once", () => {
-    expect(evaluatorModeProblems(loadConfig({ ONBOARDING_REQUIRED: "1", DEV_ENDPOINTS: "1" }))).toHaveLength(5);
+    const problems = evaluatorModeProblems(loadConfig({ ONBOARDING_REQUIRED: "1", DEV_ENDPOINTS: "1" }));
+    expect(problems).toHaveLength(6);
+    expect(problems).toContain("WhatsApp inbound is not set up, so no signup can be confirmed (missing: AGENT_WHATSAPP=1, WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN)");
+  });
+});
+
+describe("evaluator mode startup warnings", () => {
+  const ready: NodeJS.ProcessEnv = { ONBOARDING_REQUIRED: "1" };
+  it("warns when speech recognition is the mock (the phone falls back to the browser's), and only in mode 1", () => {
+    expect(evaluatorModeWarnings(loadConfig(ready))).toEqual([
+      "speech recognition is the mock (no DEEPGRAM_API_KEY, ELEVENLABS_API_KEY or OPENAI_API_KEY, or STT_PROVIDER=mock): the phone falls back to the browser's own recognition where it has one, and says nothing where it has none",
+    ]);
+    expect(evaluatorModeWarnings(loadConfig({ ...ready, DEEPGRAM_API_KEY: "dg" }))).toEqual([]);
+    expect(evaluatorModeWarnings(loadConfig({}))).toEqual([]);
   });
 });

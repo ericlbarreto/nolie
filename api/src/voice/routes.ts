@@ -42,7 +42,7 @@ export interface VoiceRoutesOptions {
   notify?: (elderId: string) => void;
   /** Evaluator mode: signs the `.ics` links this module hands out (see `Deps.signLink`). */
   signLink?: (path: string, elderId: string, via?: "whatsapp") => string;
-  /** Evaluator mode: the public `/health` answers only `{ ok: true }` (the queue counts span every evaluator). */
+  /** Evaluator mode: the public `/health` answers only `{ ok: true, stt }` (the queue counts span every evaluator). */
   minimalHealth?: boolean;
   /** Evaluator mode: no server Google calendar for any elder, and the Google sign-in only in `app_calendar` mode (see `Deps.evaluatorMode`). */
   evaluatorMode?: boolean;
@@ -88,7 +88,8 @@ export function registerVoiceRoutes(host: FastifyInstance, o: VoiceRoutesOptions
     reply.code(code).send({ error: code === 500 ? "internal_error" : err.message });
   });
 
-  app.get("/health", async () => o.minimalHealth ? { ok: true } : ({
+  // `stt` is only the provider's name, the same for everyone: the phone needs it to listen with the browser when it is "mock".
+  app.get("/health", async () => o.minimalHealth ? { ok: true, stt: cfg.sttProvider } : ({
     ok: true,
     database: (await store.ping()) ? `mongodb (${cfg.mongoUri ? "URI configurada" : "local efêmero"})` : "mongodb INDISPONÍVEL",
     stt: cfg.sttProvider,

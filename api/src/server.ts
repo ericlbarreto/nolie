@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { buildApp } from "./app.js";
-import { assertEvaluatorModeReady, loadConfig } from "./config.js";
+import { assertEvaluatorModeReady, evaluatorModeWarnings, loadConfig } from "./config.js";
 import { createRepository } from "./db/factory.js";
 import { seedDemoData } from "./db/seed.js";
 import { buildProviders } from "./alerts/escalation/providers/registry.js";
@@ -103,7 +103,8 @@ const app = await buildApp({
 app.log.info(`storage: ${kind}`);
 if (config.ONBOARDING_REQUIRED === "1") {
   app.log.info(`evaluator mode: on (signup by WhatsApp to ${config.AGENT_WHATSAPP_NUMBER}, at most ${config.DEMO_MAX_ACTIVE} demo persons)`);
-  if (!whatsappGateway) app.log.warn("evaluator mode: the agent WhatsApp channel is off (AGENT_WHATSAPP=1 and its keys), so no signup can be confirmed");
+  // assertEvaluatorModeReady already refused a start without inbound WhatsApp.
+  for (const warning of evaluatorModeWarnings(config)) app.log.warn(`evaluator mode: WARNING ${warning}`);
 }
 app.log.info(voiceDb ? "active listening: on (needs the keys of the speech and language providers; see docs/27)" : "active listening: off (set MONGODB_URI to turn it on)");
 app.log.info(voiceDb && config.AGENT_PROACTIVE === "1" ? "agent proactive: on" : "agent proactive: off");
