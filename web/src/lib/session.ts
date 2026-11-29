@@ -170,14 +170,32 @@ export function expiredTarget(pathname: string, search = ""): string {
 }
 
 let expiring = false;
+let leaving = false;
+
+/**
+ * "Sair" is on its way (true) or failed (false). The API closes this Seu José's sockets (4401) before it answers
+ * the leave, and that refusal must not send the page to "Seu teste terminou ou expirou".
+ */
+export function setLeaving(on: boolean): void {
+  leaving = on;
+}
 
 /** The API refused the access code (HTTP 401 or socket close 4401): forget it and leave, once. */
 export function expireSession(): void {
-  if (expiring) return;
+  if (expiring || leaving) return;
   expiring = true;
   clearSession();
   const loc = (globalThis as { location?: Location }).location;
   loc?.replace(expiredTarget(loc.pathname, loc.search));
+}
+
+/**
+ * After "Sair" (or "Sair só deste navegador", when the API cannot be reached): forget the session in this browser and
+ * open the signup with a full load (every module rereads the session).
+ */
+export function forgetHere(loc: Pick<Location, "replace"> | undefined = (globalThis as { location?: Location }).location, storage: Store | undefined = defaultStorage()): void {
+  clearSession(storage);
+  loc?.replace("/comecar");
 }
 
 /** Reloads this tab when another tab saves or clears the session, so both always show the same Seu José. */

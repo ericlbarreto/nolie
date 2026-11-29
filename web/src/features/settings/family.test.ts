@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FamilyMember } from "@nolie/shared";
-import { allowedChannels, CHANNEL_LABEL, familyError, isDirty, moveStep, nextOrderState, orderFrom, sameOrder, stepLine, validatePolicy, waitLabel } from "./family";
+import { allowedChannels, CHANNEL_LABEL, EVALUATOR_WHATSAPP_NOTE, familyError, isDirty, moveStep, nextOrderState, orderFrom, sameOrder, stepLine, validatePolicy, waitLabel, whatsappLocked } from "./family";
 
 const member = (over: Partial<FamilyMember>): FamilyMember => ({
   caregiver_id: "cg_maria", name: "Maria", phone: "+5581999990001", label: "filha", is_owner: true, receive_whatsapp: true, receive_call: true, ...over,
@@ -113,5 +113,16 @@ describe("nextOrderState", () => {
     const next = nextOrderState({ base: start, local: edited }, saved);
     expect(isDirty(next)).toBe(false);
     expect(next.local).toBe(edited);
+  });
+});
+
+describe("whatsappLocked (evaluator mode: only the evaluator's own number gets WhatsApp)", () => {
+  it("locks every member but the owner, and a new person, only in evaluator mode", () => {
+    expect(whatsappLocked(member({ is_owner: true }), true)).toBe(false);
+    expect(whatsappLocked(member({ is_owner: false }), true)).toBe(true);
+    expect(whatsappLocked(null, true)).toBe(true);
+    expect(whatsappLocked(member({ is_owner: false }), false)).toBe(false);
+    expect(whatsappLocked(null, false)).toBe(false);
+    expect(EVALUATOR_WHATSAPP_NOTE).toBe("No teste, só o seu número recebe WhatsApp. As outras pessoas recebem só a ligação.");
   });
 });

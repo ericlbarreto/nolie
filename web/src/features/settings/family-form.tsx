@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Avatar } from "../../components/brand";
 import { ApiCodeError, ApiError, apiDeleteCoded, apiGet, apiPostCoded, apiPutCoded, API_URL } from "../../lib/api";
 import { EscalationOrder } from "./escalation-order";
-import { familyError, familyKey, familyPath, invalidateFamily, policyKey, policyPath, type FamilyMember, type PolicyView } from "./family";
+import { getBoot } from "../../lib/session";
+import { EVALUATOR_WHATSAPP_NOTE, familyError, familyKey, familyPath, invalidateFamily, policyKey, policyPath, whatsappLocked, type FamilyMember, type PolicyView } from "./family";
 import { formatPhone, isSendablePhone, phoneDigits } from "./phone";
 import { Field, input, Note, primaryButton, secondaryButton, Switch, type NoteValue } from "./ui";
 
@@ -107,7 +108,8 @@ function MemberCard({ member: m, onRemoved }: { member: FamilyMember; onRemoved:
     setBusy(false);
   }
 
-  const whatsapp = pending.receive_whatsapp ?? m.receive_whatsapp;
+  const locked = whatsappLocked(m, getBoot().required);
+  const whatsapp = !locked && (pending.receive_whatsapp ?? m.receive_whatsapp);
   const call = pending.receive_call ?? m.receive_call;
 
   return (
@@ -128,7 +130,7 @@ function MemberCard({ member: m, onRemoved }: { member: FamilyMember; onRemoved:
       ) : (
         <>
           <div className="flex flex-col gap-3">
-            <Switch label="Receber WhatsApp" ariaLabel={`Receber WhatsApp — ${m.name}`} checked={whatsapp} disabled={pending.receive_whatsapp !== undefined} onChange={(v) => void toggle("receive_whatsapp", v)} />
+            <Switch label="Receber WhatsApp" ariaLabel={`Receber WhatsApp — ${m.name}`} hint={locked ? EVALUATOR_WHATSAPP_NOTE : undefined} checked={whatsapp} disabled={locked || pending.receive_whatsapp !== undefined} onChange={(v) => void toggle("receive_whatsapp", v)} />
             <Switch label="Receber ligação automática" ariaLabel={`Receber ligação automática — ${m.name}`} hint={CALL_HINT} checked={call} disabled={pending.receive_call !== undefined} onChange={(v) => void toggle("receive_call", v)} />
           </div>
           <Note note={note} />
@@ -216,7 +218,8 @@ function AddMember({ onDone }: { onDone: (text?: string) => void }) {
   const qc = useQueryClient();
   const uid = useId();
   const [form, setForm] = useState({ name: "", label: "", phone: "" });
-  const [whatsapp, setWhatsapp] = useState(true);
+  const locked = whatsappLocked(null, getBoot().required);
+  const [whatsapp, setWhatsapp] = useState(!locked);
   const [call, setCall] = useState(false);
   const [note, setNote] = useState<NoteValue>(null);
   const [saving, setSaving] = useState(false);
@@ -243,7 +246,7 @@ function AddMember({ onDone }: { onDone: (text?: string) => void }) {
       <h4 className="text-[15px] leading-5 font-semibold text-ink">Adicionar pessoa</h4>
       <PersonFields uid={uid} form={form} set={set} setPhone={(v) => { setNote(null); setForm((f) => ({ ...f, phone: formatPhone(v) })); }} />
       <div className="flex flex-col gap-3">
-        <Switch label="Receber WhatsApp" ariaLabel="Receber WhatsApp — nova pessoa" checked={whatsapp} onChange={setWhatsapp} />
+        <Switch label="Receber WhatsApp" ariaLabel="Receber WhatsApp — nova pessoa" hint={locked ? EVALUATOR_WHATSAPP_NOTE : undefined} checked={whatsapp} disabled={locked} onChange={setWhatsapp} />
         <Switch label="Receber ligação automática" ariaLabel="Receber ligação automática — nova pessoa" hint={CALL_HINT} checked={call} onChange={setCall} />
       </div>
       <Note note={note} />

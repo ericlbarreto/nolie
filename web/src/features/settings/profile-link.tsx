@@ -1,7 +1,8 @@
 import { NavLink } from "react-router";
 import { Avatar } from "../../components/brand";
 import { API_URL, CAREGIVER_ID } from "../../lib/api";
-import { useProfile } from "./profile";
+import { getBoot } from "../../lib/session";
+import { topBarIdentity, useProfile } from "./profile";
 
 /**
  * The caregiver in the top bar. With the API on, it is a link to the settings page (`/config/:userId`);
@@ -9,14 +10,10 @@ import { useProfile } from "./profile";
  */
 export function ProfileLink({ compact = false }: { compact?: boolean }) {
   const profile = useProfile();
-  // The fixture caregiver only without the API; with it, nothing until the saved profile arrives (an evaluator
-  // must never see "Maria" as themselves).
-  const fixture = API_URL === undefined;
-  const name = profile.data?.name ?? (fixture ? "Maria" : "");
-  const relation = profile.data?.relation ?? (fixture ? "Filha do Seu José" : "");
+  const { name, relation, initial } = topBarIdentity(profile.data, getBoot().required);
   const who = (
     <>
-      <Avatar initial={(name.trim()[0] ?? "").toUpperCase()} />
+      <Avatar initial={initial} />
       {!compact && (
         <div className="flex flex-col text-left">
           <span className="text-[14px] leading-[18px] font-medium text-ink">{name}</span>

@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SESSION_KEY,
   clearSession,
+  expireSession,
   expiredTarget,
+  forgetHere,
   loadBoot,
   parseSession,
   readSession,
   saveSession,
   sessionFromApi,
+  setLeaving,
   watchSession,
   type Session,
 } from "./session";
@@ -201,5 +204,28 @@ describe("watchSession", () => {
     expect(reload).toHaveBeenCalledTimes(1);
     fire(null, null, null); // localStorage.clear() elsewhere
     expect(reload).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("leaving on purpose", () => {
+  it("a refusal while Sair is on its way does not show 'expirou'; after a failed Sair it does again", () => {
+    const replace = vi.fn();
+    vi.stubGlobal("location", { pathname: "/painel", search: "", replace });
+    setLeaving(true);
+    // The API closes this Seu José's sockets (4401) before it answers the leave.
+    expireSession();
+    expect(replace).not.toHaveBeenCalled();
+    setLeaving(false);
+    expireSession();
+    expect(replace).toHaveBeenCalledWith("/comecar?motivo=expirou");
+  });
+
+  it("'Sair só deste navegador' forgets the session here and opens the signup", () => {
+    const st = new MemoryStorage();
+    saveSession(s, st);
+    const replace = vi.fn();
+    forgetHere({ replace }, st);
+    expect(readSession(st)).toBeNull();
+    expect(replace).toHaveBeenCalledWith("/comecar");
   });
 });

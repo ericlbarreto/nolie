@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { API_URL } from "../../lib/api";
-import { clearSession, getBoot } from "../../lib/session";
+import { forgetHere, getBoot, setLeaving } from "../../lib/session";
 import { leaveSession } from "./access";
 import { darkButton, linkButton } from "./ui";
 
@@ -14,11 +14,13 @@ export function useLeave() {
     const code = getBoot().session?.accessCode;
     if (!code) return;
     setState("leaving");
+    // The API closes this Seu José's sockets (4401) before it answers: that is not "expirou".
+    setLeaving(true);
     if ((await leaveSession(API_URL, code, (url, init) => fetch(url, init))) === "left") {
-      clearSession();
-      window.location.replace("/comecar");
+      forgetHere();
       return;
     }
+    setLeaving(false);
     setState("error");
   };
   return { state, leave };
@@ -46,7 +48,18 @@ export function LeaveConfirm({ onCancel }: { onCancel: () => void }) {
           Cancelar
         </button>
       </div>
-      {state === "error" && <p role="alert" className="text-[13px] leading-5 text-urgent">Não deu para sair agora. Tente de novo.</p>}
+      {state === "error" && (
+        <div className="flex flex-col gap-2">
+          <p role="alert" className="text-[13px] leading-5 text-urgent">Não deu para sair agora. Tente de novo.</p>
+          <p className="text-[13px] leading-5 text-ink-muted">
+            Se continuar sem dar, você pode sair só deste navegador. Os dados deste teste continuam no servidor até você
+            conseguir sair: para isso, faça o cadastro de novo com o mesmo WhatsApp, toque em Entrar no meu cadastro e saia.
+          </p>
+          <button type="button" onClick={() => forgetHere()} className={linkButton}>
+            Sair só deste navegador
+          </button>
+        </div>
+      )}
     </div>
   );
 }
