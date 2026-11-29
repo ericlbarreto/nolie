@@ -392,8 +392,8 @@ export class Onboarding {
     const callee = form.callee && !samePhone(form.callee.phone, phone) ? { caregiverId: randomId("cg"), ...form.callee } : null;
     try {
       await seedDemoPersonFamily(this.o.repo, { personId, owner: { caregiverId, name: form.name, phone }, callee, waitS: form.wait_s, address: form.address, deviceId, now, demo });
-      // A week already lived (seed-history.ts): yesterday's fall, already resolved by the evaluator, and the recados.
-      await seedFallHistory(this.o.repo, { personId, deviceId, owner: { caregiverId, name: form.name }, now });
+      // A week already lived (seed-history.ts): yesterday's fall, resolved by the evaluator before anyone was told, and the recados.
+      await seedFallHistory(this.o.repo, { personId, deviceId, owner: { caregiverId }, now });
       await this.o.voice()?.seed(personId, { doctorPhone: phone, address: form.address, city: form.city, history: { ownerId: caregiverId, now } });
     } catch (error) {
       // No half signup: whatever was written is removed (a no-op when the person was never written).

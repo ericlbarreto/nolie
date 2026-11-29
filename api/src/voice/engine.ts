@@ -115,7 +115,8 @@ const TYPE_LABEL: Record<string, string> = {
   appointment_to_schedule: "consulta para marcar",
 };
 
-function medLabel(d: Record<string, unknown>): string {
+/** "remédio da pressão (Losartana 50 mg)": how a medicine is named in a task or a message, from an event's details. */
+export function medLabel(d: Record<string, unknown>): string {
   const alias = d.alias ? friendlyAlias(String(d.alias)) : null;
   const name = d.medication_name ? String(d.medication_name) : null;
   const dose = d.medication_dose ? ` ${d.medication_dose}` : "";

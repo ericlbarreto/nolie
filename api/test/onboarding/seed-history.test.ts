@@ -6,12 +6,12 @@ import { storeAgentData } from "../../src/agent/data.js";
 import { runProactive } from "../../src/agent/proactive/engine.js";
 import { RECURRENCE_MIN } from "../../src/agent/proactive/triggers.js";
 import { storeFeed } from "../../src/agent/proactive/feed.js";
-import { spParts } from "../../src/agent/time.js";
+import { spParts, spYmd as spDateOf } from "../../src/agent/time.js";
 import { InMemoryRepository } from "../../src/db/memory.js";
 import { MongoRepository } from "../../src/db/mongo/repository.js";
 import type { Repository } from "../../src/db/repository.js";
 import { DEMO_PERSON_ID, seedDemoPersonFamily } from "../../src/db/seed.js";
-import { SEED_FALL, SEED_RECADOS, seedFallHistory, spAt, spDateOf } from "../../src/onboarding/seed-history.js";
+import { SEED_FALL, SEED_RECADOS, seedFallHistory, spAt } from "../../src/onboarding/seed-history.js";
 import { runDueActions, runDueReminders } from "../../src/voice/engine.js";
 import { extractWithRules } from "../../src/voice/extract/rules.js";
 import { repositoryDirectory } from "../../src/voice/directory.js";
@@ -138,18 +138,18 @@ suite("seed history: a new evaluator finds a week of Seu José's recados and ins
     const task = await get(b, A, `/api/persons/${A.person_id}/tasks/${consulta.task_id}`);
     expect(task.source.quote).toBe("O doutor Carlos pediu um exame de sangue.");
 
-    // The fall: resolved yesterday by the evaluator, with the whole past timeline.
+    // The fall: resolved yesterday by the evaluator as the countdown ended, before any alert step went out.
     const [fall, ...others] = await incidents(b, A);
     expect(others).toEqual([]);
-    expect(fall).toMatchObject({ type: "fall", status: "resolved", resolution: "ok_confirmed", resolved_by: A.caregiver_id, note: SEED_FALL.note });
+    expect(fall).toMatchObject({ type: "fall", status: "resolved", resolution: "ok_confirmed", resolved_by: A.caregiver_id, note: "Seu José escorregou na sala e já está bem, sem machucado." });
     expect(spDateOf(new Date(fall!.opened_at))).toBe(yesterday);
     const full = await get(b, A, `/api/incidents/${fall!.id}`);
-    expect(full.timeline.map((t: { kind: string }) => t.kind)).toEqual(["detected", "checked", "alarm_started", "confirmed", "escalation_started", "step_sent", "acknowledged", "step_skipped", "resolved"]);
-    expect(full.escalation.steps.map((s: { status: string; detail?: string }) => [s.status, s.detail])).toEqual([
-      ["sent", `WhatsApp enviado para ${FORM.name}`],
-      ["skipped", "Interrompido: um cuidador agiu"],
-    ]);
-    expect(full.escalation.next_due_at).toBeUndefined();
+    expect(full.timeline.map((t: { kind: string }) => t.kind)).toEqual(["detected", "checked", "alarm_started", "confirmed", "resolved"]);
+    // Who closed it, in the detail.
+    expect(full.timeline.at(-1)).toMatchObject({ kind: "resolved", actor: "caregiver", caregiver_id: A.caregiver_id, data: { resolution: "ok_confirmed" } });
+    // No step was sent to anyone: no escalation at all, and no "WhatsApp enviado" anywhere.
+    expect(full.escalation).toBeUndefined();
+    expect(JSON.stringify(full)).not.toMatch(/WhatsApp|enviad|Ajudei/);
     expect(full.location).toMatchObject({ source: "registered", address: FORM.address });
     for (let i = 1; i < full.timeline.length; i++) expect(full.timeline[i].at >= full.timeline[i - 1].at).toBe(true);
     expect(Date.parse(full.closed_at)).toBeLessThan(b.now().getTime());
@@ -198,7 +198,7 @@ suite("seed history: a new evaluator finds a week of Seu José's recados and ins
     const A = await signUp(b);
     b.whatsapp!.texts.length = 0;
     const [fall] = await b.repository.listIncidentsByPerson(A.person_id);
-    expect(fall!.escalation!.next_due_at).toBeUndefined();
+    expect(fall!.escalation).toBeUndefined();
 
     const agentStore = await createAgentStore(mongoose.connection.db!);
     await agentStore.setPrefs(A.caregiver_id, { whatsapp: true, feed: true });
@@ -263,17 +263,19 @@ suite("seed history: a new evaluator finds a week of Seu José's recados and ins
     expect(aFall.id).not.toBe(bFall.id);
     expect(bFall.resolved_by).toBe(B.caregiver_id);
 
-    // A's code opens nothing of B's: the diary routes, a recado, a task, the fall.
+    // A's code opens nothing of B's: the access guard answers 403 for another person's ids (access.ts: the person
+    // routes by `:personId`, the incident by its owner), before any route looks the id up.
     const bTask = bItems.find((m) => m.task_id)!;
     for (const url of [
       `/api/persons/${B.person_id}/messages?date=${yesterday}`, `/api/persons/${B.person_id}/messages/${bItems[0]!.id}`, `/api/persons/${B.person_id}/tasks?status=all`,
       `/api/persons/${B.person_id}/tasks/${bTask.task_id}`, `/api/persons/${B.person_id}/incidents`, `/api/persons/${B.person_id}/insights`, `/api/incidents/${bFall.id}`,
     ]) {
       const res = await b.app.inject({ method: "GET", url, headers: bearer(A) });
-      expect([401, 403, 404], url).toContain(res.statusCode);
+      expect(res.statusCode, url).toBe(403);
     }
-    // And B's own recado is not reachable under A's person either.
+    // Under A's own person the guard lets it through, and the routes do not find B's ids there: 404.
     expect((await b.app.inject({ method: "GET", url: `/api/persons/${A.person_id}/messages/${bItems[0]!.id}`, headers: bearer(A) })).statusCode).toBe(404);
+    expect((await b.app.inject({ method: "GET", url: `/api/persons/${A.person_id}/tasks/${bTask.task_id}`, headers: bearer(A) })).statusCode).toBe(404);
   });
 
   it("'Entrar no meu cadastro' opens the same Seu José without a second week", async () => {
@@ -294,7 +296,7 @@ suite("seed history: a new evaluator finds a week of Seu José's recados and ins
     const now = new Date("2026-11-29T15:00:00Z");
     const write = async (repo: Repository) => {
       await seedDemoPersonFamily(repo, { personId: "person_x", owner: { caregiverId: "cg_x", name: "Avaliador Teste", phone: "+5581988887777" }, callee: null, waitS: 30, address: FORM.address, deviceId: "wristband-x", now });
-      const { id: _id, version: _version, ...rest } = await seedFallHistory(repo, { personId: "person_x", deviceId: "wristband-x", owner: { caregiverId: "cg_x", name: "Avaliador Teste" }, now });
+      const { id: _id, version: _version, ...rest } = await seedFallHistory(repo, { personId: "person_x", deviceId: "wristband-x", owner: { caregiverId: "cg_x" }, now });
       const [stored] = await repo.listIncidentsByPerson("person_x");
       expect(stored).toMatchObject(rest);
       return rest;
@@ -302,7 +304,8 @@ suite("seed history: a new evaluator finds a week of Seu José's recados and ins
     const mongo = await write(new MongoRepository());
     expect(mongo).toEqual(await write(new InMemoryRepository()));
     expect(mongo.status).toBe("resolved");
-    expect(mongo.escalation?.steps.map((s) => s.status)).toEqual(["sent", "skipped"]);
+    expect(mongo.resolved_by).toBe("cg_x");
+    expect(mongo.escalation).toBeUndefined();
   });
 
   it("mode \"0\": the fixed Seu José gets no history", async () => {

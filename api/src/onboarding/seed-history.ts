@@ -1,12 +1,15 @@
 import type { DeviceEvent } from "@nolie/shared";
+import { spYmd } from "../agent/time.js";
 import { applyCaregiverAction, applyDeviceEvent } from "../alerts/incident/state-machine.js";
 import type { Repository } from "../db/repository.js";
 import type { Incident, NewIncident, Resolution } from "../db/types.js";
 import type { ActionKind, EventType } from "../voice/contract.js";
 import { shortWhen } from "../voice/datetime.js";
+import { medLabel } from "../voice/engine.js";
 import { VOICE_PREFIX } from "../voice/paths.js";
 import { newId, type MedRow, type Store } from "../voice/store.js";
 import { friendlyAlias } from "../voice/text.js";
+import { ACTIONABLE } from "../voice/tools.js";
 
 /**
  * Evaluator mode: the week a new evaluator's Seu José already lived before the signup, so the Painel diary, its week
@@ -22,7 +25,7 @@ import { friendlyAlias } from "../voice/text.js";
  * - the appointment is marked as already announced (`eve_sent`), so the eve reminder never goes out;
  * - the medicine-out task is done (the proactive "medicine pending" nudge reads open tasks only);
  * - each symptom or pain label appears at most twice (the proactive "recurring" nudge needs three);
- * - the fall is resolved, with no escalation timer left.
+ * - the fall is resolved before any escalation step went out, so it has no escalation at all.
  * The family WhatsApp step a real medicine message would have is left out on purpose: it would claim a message the
  * evaluator never got. Without it the server says "Registrado." or "Agente criou uma tarefa.", which is true here.
  *
@@ -134,9 +137,10 @@ export const SEED_RECADOS: SeedRecado[] = [
 ];
 
 /**
- * Yesterday's fall: the wristband felt it in the afternoon, Seu José did not answer the countdown, the WhatsApp went
- * to the evaluator, who tapped "Estou indo" (the call never went out) and then closed it with a note. Seconds count
- * from the impact; the countdown and the waits come from the person's own alert order.
+ * Yesterday's fall: the wristband felt it in the afternoon and Seu José did not answer the countdown; the evaluator,
+ * following it on the Painel, closed it as "resolvido" as the countdown ended, before the first alert step went out.
+ * So no WhatsApp or call to anyone's real number is ever claimed. Seconds count from the impact; the countdown is the
+ * person's own (`triage_wait_s`).
  */
 export const SEED_FALL = {
   daysAgo: 1,
@@ -145,18 +149,15 @@ export const SEED_FALL = {
   free_fall_ms: 320,
   /** The stillness check ends about 3 s after the impact. */
   checkedAfterS: 4,
-  /** "Estou indo", this long after the WhatsApp went out (always before the call is due: the shortest wait is 30 s). */
-  ackAfterSentS: 18,
-  resolvedAfterS: 14 * 60,
+  /** The evaluator's "resolvido", this long after the countdown ended (the server sends the first step at once). */
+  resolvedAfterConfirmS: 0,
   resolution: "ok_confirmed" as Resolution,
-  note: "Escorregou no tapete da sala. Ajudei a levantar e ele está bem.",
+  /** Neutral, third person: the evaluator never wrote it. */
+  note: "Seu José escorregou na sala e já está bem, sem machucado.",
 };
 
 /* ------------------------------------------------------------------ time */
 
-const SP_OFFSET_MS = 3 * 3_600_000; // Brasília, UTC-3 all year
-/** The São Paulo date (YYYY-MM-DD) of an instant. */
-export const spDateOf = (at: Date): string => new Date(at.getTime() - SP_OFFSET_MS).toISOString().slice(0, 10);
 const shiftYmd = (ymd: string, days: number): string => {
   const d = new Date(`${ymd}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -164,19 +165,15 @@ const shiftYmd = (ymd: string, days: number): string => {
 };
 /** The instant `days` after (negative: before) the São Paulo date of `signup`, at the São Paulo time `hhmm`. */
 export function spAt(signup: Date, days: number, hhmm: string): Date {
-  return new Date(`${shiftYmd(spDateOf(signup), days)}T${hhmm}:00-03:00`);
+  return new Date(`${shiftYmd(spYmd(signup), days)}T${hhmm}:00-03:00`);
 }
 /** The same, as the ISO with the -03:00 offset that the agenda keeps ("2026-12-03T14:00:00-03:00"). */
-const spLocalIso = (signup: Date, days: number, hhmm: string): string => `${shiftYmd(spDateOf(signup), days)}T${hhmm}:00-03:00`;
+const spLocalIso = (signup: Date, days: number, hhmm: string): string => `${shiftYmd(spYmd(signup), days)}T${hhmm}:00-03:00`;
 const plusS = (at: Date, seconds: number): Date => new Date(at.getTime() + seconds * 1000);
 
 /* ------------------------------------------------------------- recados */
 
-const ACTIONABLE: EventType[] = ["medication_out", "medication_missed", "exam_to_schedule", "appointment", "appointment_to_schedule"];
 const RULE_REASON = "Regra padrão para este tipo de relato.";
-
-/** "remédio da pressão (Losartana 50 mg)": how the engine names a medicine in a task. */
-const medLabel = (m: MedRow) => `${friendlyAlias(m.alias)} (${m.name}${m.dose ? ` ${m.dose}` : ""})`;
 
 function medicationDetails(med: MedRow, by: "name" | "purpose"): Record<string, unknown> {
   const base = { medication_text: med.alias, medication_id: med.id, alias: med.alias, medication_name: med.name, medication_dose: med.dose };
@@ -192,7 +189,7 @@ export async function seedVoiceHistory(store: Store, personId: string, o: { owne
   for (const r of SEED_RECADOS) {
     const at = spAt(o.now, -r.daysAgo, r.time);
     const atIso = at.toISOString();
-    const dia = r.appointment ? String(Number(shiftYmd(spDateOf(o.now), r.appointment.inDays).slice(8, 10))) : "";
+    const dia = r.appointment ? String(Number(shiftYmd(spYmd(o.now), r.appointment.inDays).slice(8, 10))) : "";
     const fill = (s: string) => s.replaceAll("{dia}", dia);
     const details: Record<string, unknown> = Object.fromEntries(Object.entries(r.details ?? {}).map(([k, v]) => [k, fill(v)]));
     const med = r.medication ? meds.find((m) => m.name === r.medication!.name) : undefined;
@@ -215,7 +212,8 @@ export async function seedVoiceHistory(store: Store, personId: string, o: { owne
     const steps: Array<{ kind: ActionKind; result: Record<string, unknown> }> = [];
     if (r.task) {
       const todoId = newId("todo");
-      const text = r.task.kind === "buy_medication" && med ? `Comprar ${medLabel(med)}` : r.task.kind === "buy_medication" ? "Comprar remédio" : `Marcar ${String(details.exam_text ?? "exame")}`;
+      // The engine's own wording (engine.ts, the "todo" step).
+      const text = r.task.kind === "buy_medication" ? `Comprar ${medLabel(details)}` : `Marcar ${String(details.exam_text ?? "exame")}`;
       await store.insertTodo({ id: todoId, elder_id: personId, text, kind: r.task.kind, source_event_id: eventId, created_at: plusS(at, 10).toISOString() });
       if (r.task.doneAt) {
         const doneAt = spAt(o.now, -r.daysAgo, r.task.doneAt).toISOString();
@@ -249,14 +247,17 @@ export async function seedVoiceHistory(store: Store, personId: string, o: { owne
 
 /**
  * Writes yesterday's fall of a new demo person, already resolved by the evaluator (`owner`), through the same state
- * machine the wristband events and the Painel go through. The escalation part is what the conductor would have
- * recorded: started, the first step sent, the rest skipped by the "Estou indo". Nothing is scheduled: the stored
- * incident is final, so the conductor never picks it up, and nothing is published (no screen is open yet).
+ * machine the wristband events and the Painel go through: detected, still, the countdown with nobody answering, then
+ * the evaluator's "resolvido" as it ended. The state machine accepts a caregiver's resolve only once the countdown is
+ * over (status "escalating"), so it lands at that instant, before the conductor ever ran: no escalation is recorded,
+ * no step was sent, nobody was told. The stored incident is final, so the conductor never picks it up, and nothing is
+ * published (no screen is open yet).
  */
-export async function seedFallHistory(repo: Repository, o: { personId: string; deviceId: string; owner: { caregiverId: string; name: string }; now: Date }): Promise<Incident> {
+export async function seedFallHistory(repo: Repository, o: { personId: string; deviceId: string; owner: { caregiverId: string }; now: Date }): Promise<Incident> {
   const f = SEED_FALL;
   const t0 = spAt(o.now, -f.daysAgo, f.time);
   const policy = await repo.getPolicy(o.personId);
+  if (!policy) throw new Error("seed fall: no alert order");
   const address = (await repo.getPerson(o.personId))?.address;
   const ctx = (now: Date) => ({ now, person_id: o.personId });
   const eventId = "historico-queda";
@@ -273,33 +274,13 @@ export async function seedFallHistory(repo: Repository, o: { personId: string; d
   const checkedAt = plusS(t0, f.checkedAfterS);
   device({ type: "fall_checked", device_id: o.deviceId, incident_ref: eventId, mad_g: 0.02, gyro_median_dps: 3.1, calm: true }, checkedAt);
   // Nobody pressed "Estou bem" during the countdown.
-  const confirmedAt = plusS(checkedAt, policy?.triage_wait_s ?? 20);
+  const confirmedAt = plusS(checkedAt, policy.triage_wait_s);
   device({ type: "fall_confirmed", device_id: o.deviceId, incident_ref: eventId, impact_g: f.impact_g }, confirmedAt);
 
-  // What the conductor records: the escalation starts, the first step (the evaluator's WhatsApp) goes out.
-  const steps = [...(policy?.steps ?? [{ order: 1, caregiver_id: o.owner.caregiverId, channel: "whatsapp_message" as const, wait_s: 60 }])].sort((a, b) => a.order - b.order);
-  const sentAt = plusS(confirmedAt, 1);
-  incident.escalation = {
-    started_at: confirmedAt, failure_retry_s: policy?.failure_retry_s, samu_guidance_after_s: policy?.samu_guidance_after_s,
-    next_due_at: plusS(sentAt, steps[0]!.wait_s),
-    steps: steps.map((s, i) => (i === 0
-      ? { ...s, status: "sent" as const, claimed_at: sentAt, sent_at: sentAt, detail: `WhatsApp enviado para ${o.owner.name}` }
-      : { ...s, status: "pending" as const })),
-  };
-  incident.timeline.push(
-    { at: confirmedAt, kind: "escalation_started", actor: "system", text: "Avisando a família" },
-    { at: sentAt, kind: "step_sent", actor: "system", text: `WhatsApp enviado para ${o.owner.name}`, data: { order: steps[0]!.order, channel: steps[0]!.channel }, caregiver_id: steps[0]!.caregiver_id },
-  );
-  incident.updated_at = sentAt;
-
-  // "Estou indo" on the Painel (the remaining steps are skipped), then closed with a note.
-  const caregiver = (action: Parameters<typeof applyCaregiverAction>[1], at: Date) => {
-    const r = applyCaregiverAction(incident, action, { now: at });
-    if (!r.ok) throw new Error(`seed fall: ${action.type} not applied`);
-    incident = r.incident;
-  };
-  caregiver({ type: "ack", caregiver_id: o.owner.caregiverId }, plusS(sentAt, f.ackAfterSentS));
-  caregiver({ type: "resolve", caregiver_id: o.owner.caregiverId, resolution: f.resolution, note: f.note }, plusS(t0, f.resolvedAfterS));
+  // The evaluator's "resolvido" on the Painel; its `start_escalation` effect is never run, so no step exists.
+  const resolved = applyCaregiverAction(incident, { type: "resolve", caregiver_id: o.owner.caregiverId, resolution: f.resolution, note: f.note }, { now: plusS(confirmedAt, f.resolvedAfterConfirmS) });
+  if (!resolved.ok) throw new Error("seed fall: resolve not applied");
+  incident = resolved.incident;
 
   const { id: _id, version: _version, ...draft } = incident;
   return repo.createIncident(draft satisfies NewIncident);
