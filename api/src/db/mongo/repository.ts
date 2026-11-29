@@ -15,6 +15,8 @@ import type {
   NewIncident,
   Person,
 } from "../types.js";
+import { REMOVED_EVALUATOR_NAME } from "../types.js";
+import { phoneKey } from "../../agent/channels/whatsapp/phone.js";
 import {
   CaregiverModel,
   DeviceEventModel,
@@ -50,7 +52,13 @@ function incidentFromDoc(doc: Record<string, any> | null | undefined): Incident 
 /** MongoDB implementation. Connect with mongoose.connect(uri, { ignoreUndefined: true }) first. */
 export class MongoRepository implements Repository {
   async upsertPerson(person: Person): Promise<void> {
-    await PersonModel.replaceOne({ _id: person.person_id }, toDoc(withoutField(person, "person_id"), person.person_id), { upsert: true });
+    try {
+      await PersonModel.replaceOne({ _id: person.person_id }, toDoc(withoutField(person, "person_id"), person.person_id), { upsert: true });
+    } catch (error) {
+      // The only unique index besides _id is the active demo owner phone.
+      if (isDuplicateKey(error)) throw new DuplicateKeyError(`demo.owner_phone_key:${person.demo?.owner_phone_key ?? ""}`);
+      throw error;
+    }
   }
 
   async getPerson(personId: string): Promise<Person | undefined> {
@@ -64,6 +72,61 @@ export class MongoRepository implements Repository {
       PolicyModel.distinct("_id"),
     ]);
     return [...new Set([...people, ...members, ...policies].map(String))].sort();
+  }
+
+  async findDemoPersonByAccessHash(accessHash: string): Promise<Person | undefined> {
+    return fromDoc<Person>(await PersonModel.findOne({ "demo.access_hashes": accessHash }).lean(), "person_id");
+  }
+
+  async listActiveDemoPersonIds(): Promise<string[]> {
+    const docs = await PersonModel.find({ "demo.active": true }, { _id: 1 }).sort({ _id: 1 }).lean();
+    return docs.map((doc: Record<string, any>) => String(doc._id));
+  }
+
+  async findActiveDemoPersonByOwnerPhone(phone: string): Promise<Person | undefined> {
+    const doc = await PersonModel.findOne({ "demo.owner_phone_key": phoneKey(phone), "demo.active": true }).lean();
+    return fromDoc<Person>(doc, "person_id");
+  }
+
+  async addDemoAccessHash(personId: string, accessHash: string): Promise<boolean> {
+    const result = await PersonModel.updateOne({ _id: personId, "demo.active": true }, { $addToSet: { "demo.access_hashes": accessHash } });
+    return result.matchedCount === 1;
+  }
+
+  async touchDemoPerson(personId: string, at: Date): Promise<void> {
+    // The filter keeps a regular person regular: $max on a missing `demo` would create it.
+    await PersonModel.updateOne({ _id: personId, demo: { $exists: true } }, { $max: { "demo.last_used_at": at } });
+  }
+
+  async deactivateDemoPerson(personId: string, at: Date): Promise<boolean> {
+    const result = await PersonModel.updateOne(
+      { _id: personId, "demo.active": true },
+      { $set: { "demo.active": false, "demo.deactivated_at": at } },
+    );
+    if (result.matchedCount !== 1) return false;
+    const mine = (await MembershipModel.distinct("caregiver_id", { person_id: personId })).map(String);
+    const elsewhere = new Set(
+      (await MembershipModel.distinct("caregiver_id", { caregiver_id: { $in: mine }, person_id: { $ne: personId } })).map(String),
+    );
+    const only = mine.filter((id) => !elsewhere.has(id));
+    if (only.length) await CaregiverModel.updateMany({ _id: { $in: only } }, { $set: { name: REMOVED_EVALUATOR_NAME, phone: "" } });
+    return true;
+  }
+
+  async listDemoPersonsIdleSince(before: Date): Promise<Person[]> {
+    const docs = await PersonModel.find({ "demo.active": true, "demo.last_used_at": { $lt: before } }).sort({ _id: 1 }).lean();
+    return docs.map((doc: Record<string, any>) => fromDoc<Person>(doc, "person_id")!);
+  }
+
+  async deletePersonData(personId: string): Promise<void> {
+    const deviceIds = (await DeviceModel.distinct("_id", { person_id: personId })).map(String);
+    await Promise.all([
+      IncidentModel.deleteMany({ person_id: personId }),
+      DeviceModel.deleteMany({ person_id: personId }),
+      deviceIds.length ? DeviceEventModel.deleteMany({ device_id: { $in: deviceIds } }) : Promise.resolve(),
+      MembershipModel.deleteMany({ person_id: personId }),
+      PolicyModel.deleteOne({ _id: personId }),
+    ]);
   }
 
   async upsertCaregiver(caregiver: Caregiver): Promise<void> {

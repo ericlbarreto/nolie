@@ -7,8 +7,10 @@ import {
   type Repository,
   WHATSAPP_INBOUND_TTL_S,
 } from "./repository.js";
+import { phoneKey } from "../agent/channels/whatsapp/phone.js";
 import {
   isFinal,
+  REMOVED_EVALUATOR_NAME,
   type Caregiver,
   type Device,
   type EscalationPolicy,
@@ -33,6 +35,15 @@ export class InMemoryRepository implements Repository {
   private incidents = new Map<string, Incident>();
 
   async upsertPerson(person: Person): Promise<void> {
+    // Mirrors the partial unique index of MongoDB: one active demo person per owner phone.
+    const demo = person.demo;
+    if (demo?.active) {
+      for (const other of this.people.values()) {
+        if (other.person_id !== person.person_id && other.demo?.active && other.demo.owner_phone_key === demo.owner_phone_key) {
+          throw new DuplicateKeyError(`demo.owner_phone_key:${demo.owner_phone_key}`);
+        }
+      }
+    }
     this.people.set(person.person_id, copy(person));
   }
 
@@ -43,6 +54,68 @@ export class InMemoryRepository implements Repository {
   async listPersonIds(): Promise<string[]> {
     const ids = new Set([...this.people.keys(), ...[...this.memberships.values()].map((m) => m.person_id), ...this.policies.keys()]);
     return [...ids].sort();
+  }
+
+  async findDemoPersonByAccessHash(accessHash: string): Promise<Person | undefined> {
+    return copyOrUndefined([...this.people.values()].find((p) => p.demo?.access_hashes.includes(accessHash)));
+  }
+
+  async listActiveDemoPersonIds(): Promise<string[]> {
+    return this.activeDemoPeople().map((p) => p.person_id);
+  }
+
+  async findActiveDemoPersonByOwnerPhone(phone: string): Promise<Person | undefined> {
+    const key = phoneKey(phone);
+    return copyOrUndefined(this.activeDemoPeople().find((p) => p.demo!.owner_phone_key === key));
+  }
+
+  async addDemoAccessHash(personId: string, accessHash: string): Promise<boolean> {
+    const demo = this.people.get(personId)?.demo;
+    if (!demo?.active) return false;
+    if (!demo.access_hashes.includes(accessHash)) demo.access_hashes.push(accessHash);
+    return true;
+  }
+
+  async touchDemoPerson(personId: string, at: Date): Promise<void> {
+    const demo = this.people.get(personId)?.demo;
+    if (demo && demo.last_used_at < at) demo.last_used_at = new Date(at);
+  }
+
+  async deactivateDemoPerson(personId: string, at: Date): Promise<boolean> {
+    const demo = this.people.get(personId)?.demo;
+    if (!demo?.active) return false;
+    demo.active = false;
+    demo.deactivated_at = new Date(at);
+    const mine = [...this.memberships.values()].filter((m) => m.person_id === personId).map((m) => m.caregiver_id);
+    for (const caregiverId of mine) {
+      const elsewhere = [...this.memberships.values()].some((m) => m.caregiver_id === caregiverId && m.person_id !== personId);
+      const caregiver = this.caregivers.get(caregiverId);
+      if (!elsewhere && caregiver) {
+        caregiver.name = REMOVED_EVALUATOR_NAME;
+        caregiver.phone = "";
+      }
+    }
+    return true;
+  }
+
+  async listDemoPersonsIdleSince(before: Date): Promise<Person[]> {
+    return this.activeDemoPeople().filter((p) => p.demo!.last_used_at < before).map(copy);
+  }
+
+  async deletePersonData(personId: string): Promise<void> {
+    for (const [id, incident] of this.incidents) if (incident.person_id === personId) this.incidents.delete(id);
+    for (const [id, device] of this.devices) {
+      if (device.person_id !== personId) continue;
+      this.devices.delete(id);
+      for (const event of this.events) if (event.startsWith(`${id}:`)) this.events.delete(event);
+    }
+    for (const [id, membership] of this.memberships) if (membership.person_id === personId) this.memberships.delete(id);
+    this.policies.delete(personId);
+  }
+
+  /** Not copied: internal use only. Sorted by id. */
+  private activeDemoPeople(): Person[] {
+    return [...this.people.values()].filter((p) => p.demo?.active).sort((a, b) => (a.person_id < b.person_id ? -1 : a.person_id > b.person_id ? 1 : 0));
   }
 
   async upsertCaregiver(caregiver: Caregiver): Promise<void> {

@@ -48,10 +48,40 @@ export class DuplicateKeyError extends Error {
 export const WHATSAPP_INBOUND_TTL_S = 48 * 3600;
 
 export interface Repository {
+  /**
+   * Throws DuplicateKeyError when the person is an active demo person and another active demo person has the
+   * same `demo.owner_phone_key`.
+   */
   upsertPerson(person: Person): Promise<void>;
   getPerson(personId: string): Promise<Person | undefined>;
   /** Every person id known to the database: people, plus anyone a membership or a policy points to. Sorted. */
   listPersonIds(): Promise<string[]>;
+
+  // Demonstration persons (evaluator mode, `Person.demo`).
+  /** The demo person one of whose access hashes is `accessHash`, active or not (the caller checks `demo.active`). */
+  findDemoPersonByAccessHash(accessHash: string): Promise<Person | undefined>;
+  /** Ids of the active demo persons. Sorted. */
+  listActiveDemoPersonIds(): Promise<string[]>;
+  /** The active demo person whose owner is this phone, in any spelling (compared by `phoneKey`). */
+  findActiveDemoPersonByOwnerPhone(phone: string): Promise<Person | undefined>;
+  /** Adds an access hash (once) to an active demo person. False if the person is not an active demo person. */
+  addDemoAccessHash(personId: string, accessHash: string): Promise<boolean>;
+  /** Moves `demo.last_used_at` forward to `at` (never back). No-op for a person that is not a demo person. */
+  touchDemoPerson(personId: string, at: Date): Promise<void>;
+  /**
+   * Marks an active demo person inactive at `at` and anonymises the caregivers linked to it and to no other
+   * person (name "Avaliador removido", empty phone). The access hashes stay, so an old code is recognised as
+   * expired. Returns false (and changes nothing) if the person is not an active demo person.
+   */
+  deactivateDemoPerson(personId: string, at: Date): Promise<boolean>;
+  /** Active demo persons whose `demo.last_used_at` is before `before`. Sorted by id. */
+  listDemoPersonsIdleSince(before: Date): Promise<Person[]>;
+  /**
+   * Deletes the person's alert data: incidents, wristbands (and their recorded events), memberships and the
+   * escalation policy. The person record and the caregiver records stay. Call `deactivateDemoPerson` first:
+   * it needs the memberships to find the caregivers.
+   */
+  deletePersonData(personId: string): Promise<void>;
 
   upsertCaregiver(caregiver: Caregiver): Promise<void>;
   getCaregiver(caregiverId: string): Promise<Caregiver | undefined>;

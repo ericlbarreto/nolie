@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { buildApp } from "./app.js";
-import { loadConfig } from "./config.js";
+import { assertEvaluatorModeReady, loadConfig } from "./config.js";
 import { createRepository } from "./db/factory.js";
 import { seedDemoData } from "./db/seed.js";
 import { buildProviders } from "./alerts/escalation/providers/registry.js";
@@ -10,6 +10,8 @@ import { metaWhatsAppNotifier } from "./voice/whatsapp-notifier.js";
 import { DEMO_PERSON_ID } from "./db/seed.js";
 
 const config = loadConfig();
+// Before anything connects or listens: evaluator mode never starts half safe.
+assertEvaluatorModeReady(config);
 const { repo, kind, close: closeRepository } = await createRepository(config.MONGODB_URI);
 await seedDemoData(repo, {
   maria: config.DEMO_PHONE_MARIA,

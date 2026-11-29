@@ -10,7 +10,19 @@ const { model, models, Schema } = mongoose;
 // Nested objects that the app owns are stored as Mixed: the TypeScript types in ../types.ts are the schema.
 const options = { versionKey: false, minimize: false } as const;
 
-const personSchema = new Schema({ _id: String, display_name: String, age: Number, phone: String, address: String, rooms: [String] }, options);
+/** `Person.demo` (evaluator mode). A typed sub-schema, so the dates are cast like everywhere else. */
+const demoSchema = new Schema(
+  { access_hashes: [String], owner_phone_key: String, created_at: Date, last_used_at: Date, active: Boolean, deactivated_at: Date },
+  { _id: false, versionKey: false },
+);
+
+const personSchema = new Schema(
+  { _id: String, display_name: String, age: Number, phone: String, address: String, rooms: [String], demo: { type: demoSchema, default: undefined } },
+  options,
+);
+// One ACTIVE demo person per owner phone; an evaluator who left can sign up again with the same number.
+personSchema.index({ "demo.owner_phone_key": 1 }, { unique: true, partialFilterExpression: { "demo.active": true } });
+personSchema.index({ "demo.access_hashes": 1 }, { sparse: true });
 
 const caregiverSchema = new Schema({ _id: String, name: String, phone: String }, options);
 

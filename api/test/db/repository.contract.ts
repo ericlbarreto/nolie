@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DuplicateKeyError, type Repository } from "../../src/db/repository.js";
-import type { Device, EscalationPolicy, Membership } from "../../src/db/types.js";
+import type { DemoInfo, Device, EscalationPolicy, Membership, Person } from "../../src/db/types.js";
+import { phoneKey } from "../../src/agent/channels/whatsapp/phone.js";
 import { draftIncident } from "../helpers/incidents.js";
 
 export interface RepositoryHandle {
@@ -21,6 +22,28 @@ const policy: EscalationPolicy = {
   samu_guidance_after_s: 120,
   steps: [{ order: 1, caregiver_id: "cg_maria", channel: "whatsapp_message", wait_s: 120 }],
 };
+
+const T0 = new Date("2026-11-29T12:00:00.000Z");
+const hoursLater = (h: number): Date => new Date(T0.getTime() + h * 3_600_000);
+
+/** A demonstration person (an evaluator's own Seu José). Override only what the test cares about. */
+function demoPerson(id: string, ownerPhone: string, demo: Partial<DemoInfo> = {}): Person {
+  return {
+    person_id: id,
+    display_name: "Seu José",
+    demo: { access_hashes: [`hash-${id}`], owner_phone_key: phoneKey(ownerPhone), created_at: T0, last_used_at: T0, active: true, ...demo },
+  };
+}
+
+const member = (personId: string, caregiverId: string): Membership => ({
+  person_id: personId,
+  caregiver_id: caregiverId,
+  label: "filha",
+  kind: "family",
+  role: "owner",
+  channels: ["whatsapp_message"],
+  accepts_ai_calls: false,
+});
 
 /** The behaviour every Repository implementation must have. */
 export function repositoryContract(name: string, make: () => Promise<RepositoryHandle>): void {
@@ -280,6 +303,151 @@ export function repositoryContract(name: string, make: () => Promise<RepositoryH
       const read = await repo.getIncident(created.id);
       read!.timeline.push({ at: new Date(), kind: "note", actor: "system" });
       expect((await repo.getIncident(created.id))?.timeline).toHaveLength(0);
+    });
+
+    describe("demo persons", () => {
+      it("keeps the demo data through a round trip; a regular person has none", async () => {
+        const person = demoPerson("demo_a", "+5581999990001", { access_hashes: ["h1", "h2"] });
+        await repo.upsertPerson(person);
+        await repo.upsertPerson({ person_id: "p_plain", display_name: "Plain" });
+        const read = await repo.getPerson("demo_a");
+        expect(read).toMatchObject({ person_id: "demo_a", display_name: "Seu José" });
+        expect(read?.demo).toEqual(person.demo);
+        expect((await repo.getPerson("p_plain"))?.demo).toBeUndefined();
+      });
+
+      it("finds a demo person by any of its access hashes, active or not", async () => {
+        await repo.upsertPerson(demoPerson("demo_a", "+5581999990001", { access_hashes: ["h1", "h2"] }));
+        await repo.upsertPerson(demoPerson("demo_b", "+5581999990002", { access_hashes: ["h3"], active: false, deactivated_at: T0 }));
+        expect((await repo.findDemoPersonByAccessHash("h2"))?.person_id).toBe("demo_a");
+        expect((await repo.findDemoPersonByAccessHash("h3"))?.person_id).toBe("demo_b");
+        expect(await repo.findDemoPersonByAccessHash("nope")).toBeUndefined();
+      });
+
+      it("lists only the active demo person ids, sorted", async () => {
+        await repo.upsertPerson(demoPerson("demo_b", "+5581999990002"));
+        await repo.upsertPerson(demoPerson("demo_a", "+5581999990001"));
+        await repo.upsertPerson(demoPerson("demo_c", "+5581999990003", { active: false, deactivated_at: T0 }));
+        await repo.upsertPerson({ person_id: "p_plain", display_name: "Plain" });
+        expect(await repo.listActiveDemoPersonIds()).toEqual(["demo_a", "demo_b"]);
+      });
+
+      it("finds the active demo person of an owner phone, whatever its spelling", async () => {
+        await repo.upsertPerson(demoPerson("demo_old", "+5581999990001", { active: false, deactivated_at: T0 }));
+        await repo.upsertPerson(demoPerson("demo_a", "+55 81 99999-0001"));
+        expect((await repo.findActiveDemoPersonByOwnerPhone("5581 9999 0001"))?.person_id).toBe("demo_a");
+        expect((await repo.findActiveDemoPersonByOwnerPhone("+5581999990001"))?.person_id).toBe("demo_a");
+        expect(await repo.findActiveDemoPersonByOwnerPhone("+5581999990009")).toBeUndefined();
+      });
+
+      it("refuses a second active demo person for the same owner phone, but not after the first is inactive", async () => {
+        await repo.upsertPerson(demoPerson("demo_a", "+5581999990001"));
+        await repo.upsertPerson(demoPerson("demo_a", "+5581999990001", { last_used_at: hoursLater(1) })); // same person: fine
+        await expect(repo.upsertPerson(demoPerson("demo_b", "+558199990001"))).rejects.toBeInstanceOf(DuplicateKeyError);
+        expect(await repo.getPerson("demo_b")).toBeUndefined();
+        await repo.deactivateDemoPerson("demo_a", hoursLater(2));
+        await repo.upsertPerson(demoPerson("demo_b", "+558199990001"));
+        expect((await repo.findActiveDemoPersonByOwnerPhone("+5581999990001"))?.person_id).toBe("demo_b");
+      });
+
+      it("adds an access hash once, and only to an active demo person", async () => {
+        await repo.upsertPerson(demoPerson("demo_a", "+5581999990001", { access_hashes: ["h1"] }));
+        await repo.upsertPerson(demoPerson("demo_off", "+5581999990002", { active: false, deactivated_at: T0 }));
+        await repo.upsertPerson({ person_id: "p_plain", display_name: "Plain" });
+        expect(await repo.addDemoAccessHash("demo_a", "h2")).toBe(true);
+        expect(await repo.addDemoAccessHash("demo_a", "h2")).toBe(true);
+        expect((await repo.getPerson("demo_a"))?.demo?.access_hashes).toEqual(["h1", "h2"]);
+        expect(await repo.addDemoAccessHash("demo_off", "h9")).toBe(false);
+        expect(await repo.addDemoAccessHash("p_plain", "h9")).toBe(false);
+        expect(await repo.addDemoAccessHash("nobody", "h9")).toBe(false);
+        expect(await repo.findDemoPersonByAccessHash("h9")).toBeUndefined();
+        expect((await repo.getPerson("p_plain"))?.demo).toBeUndefined();
+      });
+
+      it("touch moves last_used_at forward only, and never makes a regular person a demo one", async () => {
+        await repo.upsertPerson(demoPerson("demo_a", "+5581999990001"));
+        await repo.upsertPerson({ person_id: "p_plain", display_name: "Plain" });
+        await repo.touchDemoPerson("demo_a", hoursLater(3));
+        await repo.touchDemoPerson("demo_a", hoursLater(1)); // older: ignored
+        expect((await repo.getPerson("demo_a"))?.demo?.last_used_at).toEqual(hoursLater(3));
+        await repo.touchDemoPerson("p_plain", hoursLater(3));
+        await repo.touchDemoPerson("nobody", hoursLater(3));
+        expect((await repo.getPerson("p_plain"))?.demo).toBeUndefined();
+        expect(await repo.getPerson("nobody")).toBeUndefined();
+      });
+
+      it("deactivate marks the person inactive and anonymises the caregivers only that person has", async () => {
+        await repo.upsertPerson(demoPerson("demo_a", "+5581999990001", { access_hashes: ["h1"] }));
+        await repo.upsertPerson({ person_id: "p_other", display_name: "Other" });
+        await repo.upsertCaregiver({ caregiver_id: "cg_owner", name: "Robério", phone: "+5581999990001" });
+        await repo.upsertCaregiver({ caregiver_id: "cg_shared", name: "Maria", phone: "+5581999990005" });
+        await repo.upsertCaregiver({ caregiver_id: "cg_else", name: "Pedro", phone: "+5581999990006" });
+        await repo.upsertMembership(member("demo_a", "cg_owner"));
+        await repo.upsertMembership(member("demo_a", "cg_shared"));
+        await repo.upsertMembership(member("p_other", "cg_shared"));
+        await repo.upsertMembership(member("p_other", "cg_else"));
+
+        expect(await repo.deactivateDemoPerson("demo_a", hoursLater(5))).toBe(true);
+        const after = await repo.getPerson("demo_a");
+        expect(after?.demo).toMatchObject({ active: false, deactivated_at: hoursLater(5), access_hashes: ["h1"] });
+        expect(await repo.getCaregiver("cg_owner")).toEqual({ caregiver_id: "cg_owner", name: "Avaliador removido", phone: "" });
+        expect(await repo.getCaregiver("cg_shared")).toMatchObject({ name: "Maria", phone: "+5581999990005" });
+        expect(await repo.getCaregiver("cg_else")).toMatchObject({ name: "Pedro" });
+        expect(await repo.findActiveDemoPersonByOwnerPhone("+5581999990001")).toBeUndefined();
+        expect(await repo.listActiveDemoPersonIds()).toEqual([]);
+
+        // A second call changes nothing and says so.
+        expect(await repo.deactivateDemoPerson("demo_a", hoursLater(9))).toBe(false);
+        expect((await repo.getPerson("demo_a"))?.demo?.deactivated_at).toEqual(hoursLater(5));
+        expect(await repo.deactivateDemoPerson("p_other", hoursLater(9))).toBe(false);
+        expect(await repo.deactivateDemoPerson("nobody", hoursLater(9))).toBe(false);
+        expect(await repo.getCaregiver("cg_else")).toMatchObject({ name: "Pedro" });
+      });
+
+      it("lists the active demo persons not used since a time", async () => {
+        await repo.upsertPerson(demoPerson("demo_idle", "+5581999990001", { last_used_at: hoursLater(1) }));
+        await repo.upsertPerson(demoPerson("demo_edge", "+5581999990002", { last_used_at: hoursLater(10) }));
+        await repo.upsertPerson(demoPerson("demo_busy", "+5581999990003", { last_used_at: hoursLater(20) }));
+        await repo.upsertPerson(demoPerson("demo_off", "+5581999990004", { last_used_at: hoursLater(1), active: false, deactivated_at: hoursLater(2) }));
+        await repo.upsertPerson({ person_id: "p_plain", display_name: "Plain" });
+        const idle = await repo.listDemoPersonsIdleSince(hoursLater(10));
+        expect(idle.map((p) => p.person_id)).toEqual(["demo_idle"]);
+        expect(idle[0]?.demo?.last_used_at).toEqual(hoursLater(1));
+      });
+
+      it("deletePersonData removes the person's incidents, wristbands, their events, links and policy", async () => {
+        await repo.upsertPerson(demoPerson("demo_a", "+5581999990001"));
+        await repo.upsertCaregiver({ caregiver_id: "cg1", name: "Maria", phone: "+5581999990005" });
+        await repo.upsertMembership(member("demo_a", "cg1"));
+        await repo.upsertMembership(member("p_other", "cg1"));
+        await repo.upsertDevice({ device_id: "phone-a", person_id: "demo_a", token_hash: "t" });
+        await repo.upsertDevice({ device_id: "phone-b", person_id: "p_other", token_hash: "t" });
+        await repo.upsertPolicy({ ...policy, person_id: "demo_a" });
+        await repo.upsertPolicy({ ...policy, person_id: "p_other" });
+        const mine = await repo.createIncident(draftIncident({ key: "phone-a:1", person_id: "demo_a", device_id: "phone-a" }));
+        const theirs = await repo.createIncident(draftIncident({ key: "phone-b:1", person_id: "p_other", device_id: "phone-b" }));
+        const event = { device_id: "phone-a", event_id: "1", type: "fall_detected", received_at: T0, payload: {} };
+        await repo.recordDeviceEvent(event);
+        await repo.recordDeviceEvent({ ...event, device_id: "phone-b" });
+
+        await repo.deletePersonData("demo_a");
+
+        expect(await repo.getIncident(mine.id)).toBeUndefined();
+        expect(await repo.listIncidentsByPerson("demo_a")).toEqual([]);
+        expect(await repo.getDevice("phone-a")).toBeUndefined();
+        expect(await repo.listMemberships("demo_a")).toEqual([]);
+        expect(await repo.getPolicy("demo_a")).toBeUndefined();
+        expect(await repo.recordDeviceEvent(event)).toBe(true); // forgotten, so it is new again
+        // The person record (with its demo data) and the caregiver records stay; nobody else is touched.
+        expect((await repo.getPerson("demo_a"))?.demo?.active).toBe(true);
+        expect(await repo.getCaregiver("cg1")).toMatchObject({ name: "Maria" });
+        expect(await repo.getIncident(theirs.id)).toBeDefined();
+        expect(await repo.getDevice("phone-b")).toBeDefined();
+        expect(await repo.listMemberships("p_other")).toHaveLength(1);
+        expect(await repo.getPolicy("p_other")).toBeDefined();
+        expect(await repo.recordDeviceEvent({ ...event, device_id: "phone-b" })).toBe(false);
+        await repo.deletePersonData("nobody"); // absent: no error
+      });
     });
 
     describe("last inbound WhatsApp message per phone", () => {
