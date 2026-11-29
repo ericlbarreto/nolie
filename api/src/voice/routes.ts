@@ -42,6 +42,8 @@ export interface VoiceRoutesOptions {
   notify?: (elderId: string) => void;
   /** Evaluator mode: signs the `.ics` links this module hands out (see `Deps.signLink`). */
   signLink?: (path: string, elderId: string) => string;
+  /** Evaluator mode: the public `/health` answers only `{ ok: true }` (the queue counts span every evaluator). */
+  minimalHealth?: boolean;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -84,7 +86,7 @@ export function registerVoiceRoutes(host: FastifyInstance, o: VoiceRoutesOptions
     reply.code(code).send({ error: code === 500 ? "internal_error" : err.message });
   });
 
-  app.get("/health", async () => ({
+  app.get("/health", async () => o.minimalHealth ? { ok: true } : ({
     ok: true,
     database: (await store.ping()) ? `mongodb (${cfg.mongoUri ? "URI configurada" : "local efêmero"})` : "mongodb INDISPONÍVEL",
     stt: cfg.sttProvider,

@@ -65,7 +65,7 @@ type Owners = (request: FastifyRequest) => Promise<Array<string | undefined>>;
 
 /**
  * - `public`: no code (it has its own protection or carries no one's data).
- * - `closed`: 403 to everyone (test routes; the live channels until they authenticate their first message).
+ * - `closed`: 403 to everyone (test routes, any `/ws/` path that is not a live channel).
  * - `any`: any valid code; the data it touches is named in the body or the query (checked by `preHandler`).
  * - `person`: the route's `:personId` (or `:id`) must be the code's person.
  * - `owned`: a resource by id; its owner must be the code's person. `signed`: a signed link opens it too.
@@ -139,7 +139,9 @@ export function registerAccessGuard(app: FastifyInstance, o: AccessGuardOptions)
     // Test routes (the server also refuses DEV_ENDPOINTS and the voice dev tools in this mode).
     [/^\/api\/voice\/v1\/dev\//, CLOSED],
     [/^\/api\/dev\//, CLOSED],
-    // The live channels authenticate their first message (their own guard); until then nothing passes here.
+    // The live channels: a browser cannot send a header on a WebSocket, so the upgrade passes and the socket's first
+    // message carries the code (ws/live-auth.ts: nothing is read before it, a wrong or missing code closes with 4401).
+    [/^\/ws\/(dashboard|device|phone)$/, PUBLIC],
     [/^\/ws\//, CLOSED],
   ];
   const ruleOf = (route: string | undefined): Rule | undefined => (route ? RULES.find(([re]) => re.test(route))?.[1] : undefined);
@@ -177,8 +179,9 @@ export function registerAccessGuard(app: FastifyInstance, o: AccessGuardOptions)
   app.decorate("signedUrl", (path: string, personId: string, ttlS?: number) => signer.signedUrl(path, personId, ttlS));
 
   app.addHook("onRequest", async (request, reply) => {
-    // CORS preflights carry no credentials; @fastify/cors answers them.
-    if (request.method === "OPTIONS") return;
+    // CORS preflights carry no credentials; @fastify/cors answers them on its wildcard route. An explicit OPTIONS
+    // route is guarded like any other.
+    if (request.method === "OPTIONS" && request.routeOptions.url === "*") return;
     const route = request.routeOptions.url;
     // No route: Fastify answers 404 without reaching any data. Outside /api and /ws: the lab pages (Task 7 turns them off).
     if (!guarded(route)) return;

@@ -213,16 +213,46 @@ suite("evaluator mode: an access code opens only its own Seu José", () => {
     // Speech synthesis needs a code (it costs money), any evaluator's.
     expect((await b.app.inject({ method: "POST", url: "/api/voice/v1/tts", payload: { text: "oi" } })).statusCode).toBe(401);
     expect((await b.app.inject({ method: "POST", url: "/api/voice/v1/tts", headers: bearer(A.access_code), payload: { text: "oi" } })).statusCode).not.toBe(403);
-    // Live channels: no code is 401 (the per-socket check comes with the socket authentication).
-    expect((await b.app.inject({ method: "GET", url: "/ws/dashboard" })).statusCode).toBe(401);
+    // The live channels' upgrade passes: the socket's first message carries the code (test/ws-isolation.test.ts).
+    expect([401, 403]).not.toContain((await b.app.inject({ method: "GET", url: "/ws/dashboard" })).statusCode);
+  });
+
+  it("the public /api/voice/health says only that it is up (no queue counts across evaluators, no dev tools)", async () => {
+    const b = await boot({ onboarding: true });
+    const res = await b.app.inject({ method: "GET", url: "/api/voice/health" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+    // Mode "0" keeps the details.
+    const zero = await boot({});
+    const details = (await zero.app.inject({ method: "GET", url: "/api/voice/health" })).json();
+    expect(details.ok).toBe(true);
+    expect(details.queue).toBeDefined();
+    expect(details).toHaveProperty("dev_tools");
+  });
+
+  it("only the CORS preflight skips the guard: an explicit OPTIONS route needs a code like any other", async () => {
+    const b = await boot({ onboarding: true });
+    // CORS answers every OPTIONS before routing, except on a route that turns it off: there only the guard stands.
+    b.app.options("/api/something-options", { config: { cors: false } }, async () => ({ leaked: true }));
+    const A = await signUp(b, "558188887777", "203.0.113.7");
+    expect((await b.app.inject({ method: "OPTIONS", url: "/api/something-options" })).statusCode).toBe(401);
+    expect((await b.app.inject({ method: "OPTIONS", url: "/api/something-options", headers: bearer(A.access_code) })).statusCode).toBe(403);
+    // A browser preflight of a guarded route is still answered by CORS, with no code.
+    const preflight = await b.app.inject({ method: "OPTIONS", url: `/api/persons/${A.person_id}/status`, headers: { origin: "http://localhost:5173", "access-control-request-method": "GET" } });
+    expect(preflight.statusCode).toBe(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
   });
 
   it("a route nobody classified is 403 even with a valid code", async () => {
     const b = await boot({ onboarding: true });
     b.app.get("/api/something-new", async () => ({ leaked: true }));
+    b.app.get("/ws/something-new", { websocket: true }, () => undefined);
     const A = await signUp(b, "558188887777", "203.0.113.7");
     expect((await b.app.inject({ method: "GET", url: "/api/something-new", headers: bearer(A.access_code) })).statusCode).toBe(403);
     expect((await b.app.inject({ method: "GET", url: "/api/something-new" })).statusCode).toBe(401);
+    // Only the three live channels are public at the upgrade; any other /ws path is closed.
+    expect((await b.app.inject({ method: "GET", url: "/ws/something-new", headers: bearer(A.access_code) })).statusCode).toBe(403);
+    expect((await b.app.inject({ method: "GET", url: "/ws/something-new" })).statusCode).toBe(401);
   });
 
   it('mode "0" is unchanged: DEMO_TOKEN opens the routes, the clip needs nothing', async () => {

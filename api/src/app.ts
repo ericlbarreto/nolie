@@ -28,6 +28,7 @@ import type { Notifier } from "./notifications/notifier.js";
 import { registerDeviceWs } from "./ws/device.js";
 import { registerDashboardWs } from "./ws/dashboard.js";
 import { registerPhoneWs } from "./ws/phone.js";
+import { LiveSockets, type LiveAuth } from "./ws/live-auth.js";
 import type { InboundMessage } from "./agent/channels/whatsapp/inbound.js";
 import type { WhatsAppGateway } from "./agent/channels/whatsapp/gateway.js";
 import { phoneKey } from "./agent/channels/whatsapp/phone.js";
@@ -87,7 +88,7 @@ export interface AppOptions {
   /** Secret for the internal notification routes. */
   internalToken?: string;
   /** Active listening (`src/voice`): what it needs from the server. Leave out to run without it. */
-  voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock" | "onboarding" | "signLink">;
+  voice?: Omit<VoiceOptions, "repository" | "bus" | "webOrigin" | "demoToken" | "clock" | "onboarding" | "signLink" | "minimalHealth">;
   /** Evaluator mode (ONBOARDING_REQUIRED=1): the signup routes and the "NOLIE <code>" WhatsApp confirmation. */
   onboarding?: OnboardingSettings;
 }
@@ -163,16 +164,20 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
 
   // PUT and DELETE are listed because the web app uses them (the default allows only GET, HEAD and POST).
   await app.register(cors, { origin: options.webOrigin ?? "http://localhost:3000", methods: ["GET", "HEAD", "POST", "PUT", "DELETE"] });
-  // Evaluator mode denies everything by default. After CORS (a refusal still carries its headers), before every route.
-  if (options.onboarding) registerAccessGuard(app, { repo: repository, clips, secret: options.onboarding.secret, now });
   // Reject oversized messages (docs/19-api-design.md, security).
   await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
+  // Evaluator mode denies everything by default. After CORS (a refusal still carries its headers) and after the
+  // websocket plugin (its own onRequest hook marks an upgrade, so a refused one has its socket destroyed instead of
+  // left open), before every route.
+  if (options.onboarding) registerAccessGuard(app, { repo: repository, clips, secret: options.onboarding.secret, now });
 
   app.get("/health", async () => ({ status: "ok" }));
 
-  registerDeviceWs(app, bus, clips, incidents, commands, triage);
-  registerDashboardWs(app, bus);
-  registerPhoneWs(app, bus);
+  // Evaluator mode: each live socket sends the access code first and speaks only for that evaluator's Seu José.
+  const live: LiveAuth | undefined = options.onboarding ? { sockets: new LiveSockets(), accessFromCode: app.accessFromCode!, repo: repository } : undefined;
+  registerDeviceWs(app, bus, clips, incidents, commands, triage, live);
+  registerDashboardWs(app, bus, live);
+  registerPhoneWs(app, bus, live);
   registerLocationRoutes(app, bus, locations, locationToken);
   registerClipRoutes(app, clips);
   registerIncidentRoutes(app, incidents, { demoToken, clock: options.clock });
@@ -211,13 +216,15 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
       })
     : undefined;
   if (onboarding) app.decorate("onboarding", onboarding);
+  // A retired evaluator's sockets close at once (4401: the web app shows "session expired").
+  if (onboarding && live) onboarding.onRetire((personId) => live.sockets.closePerson(personId));
   registerOnboardingRoutes(app, onboarding);
 
   if (options.voice) {
     const voice = await registerVoice(app, {
       ...options.voice, repository, bus, webOrigin: options.webOrigin ?? "http://localhost:3000", demoToken, clock: options.clock,
       // The Painel's `.ics` links are plain downloads: signed for the elder in evaluator mode.
-      ...(signer ? { signLink: (path: string, elderId: string) => signer.signedUrl(path, elderId) } : {}),
+      ...(signer ? { signLink: (path: string, elderId: string) => signer.signedUrl(path, elderId), minimalHealth: true } : {}),
       whatsapp: options.whatsappGateway ? { gateway: options.whatsappGateway } : undefined,
       onboarding: onboarding ? { confirm: (waId, code) => onboarding.confirm(waId, code) } : undefined,
     });

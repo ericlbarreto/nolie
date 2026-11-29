@@ -58,6 +58,8 @@ export interface VoiceOptions {
   demoToken?: string;
   /** Evaluator mode: signs the `.ics` links for one elder (the access guard opens a signed link without the code). */
   signLink?: (path: string, elderId: string) => string;
+  /** Evaluator mode: the public `/api/voice/health` says only `{ ok: true }`. */
+  minimalHealth?: boolean;
   /** The person of the demo data (the incident seed creates it). */
   demoPersonId?: string;
   /** false = the voice seed writes no demo address (SEED_ADDRESS=0). */
@@ -102,7 +104,7 @@ export async function registerVoice(app: FastifyInstance, o: VoiceOptions): Prom
 
   const { answerer, complete: _complete, gateway: _gateway, transcribe: _transcribe, ...providers } = o.overrides ?? {};
   const { deps } = registerVoiceRoutes(app, {
-    cfg: o.config, store, now: o.clock, demoToken: o.demoToken, notify, signLink: o.signLink,
+    cfg: o.config, store, now: o.clock, demoToken: o.demoToken, notify, signLink: o.signLink, minimalHealth: o.minimalHealth,
     returnOrigins: o.webOrigin ? [o.webOrigin] : [], ...providers,
   });
   registerPersonRoutes(app, { deps, directory, demoToken: o.demoToken });
