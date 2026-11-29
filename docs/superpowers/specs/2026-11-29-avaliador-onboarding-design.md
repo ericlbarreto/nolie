@@ -1,80 +1,82 @@
-# Onboarding do avaliador — design
+# Onboarding do avaliador — design (v2: um Seu José por avaliador)
 
-Data: 2026-11-29. Autor da decisão: Robério. Base: branch `feat/cadastros` (PR #16), que já tem Família, Remédios, Médicos, Endereço e o WhatsApp do agente.
+Data: 2026-11-29. Decisões: Robério. Base: branch `feat/cadastros` (PR #16), que já tem Família, Remédios, Médicos, Endereço, o WhatsApp do agente, a flag `TWILIO_CALLS` e a escuta contínua da pulseira.
 
 ## Por quê
 
-Um avaliador do produto (por exemplo, em São Paulo) vai testar a Nolie sozinho, sem pulseira física. Hoje ele cai na landing, pode simular queda sem ter dado nenhum contato, e os avisos iriam para pessoas fictícias (Maria, Pedro, Ana). A meta é que ele entre, faça um cadastro **curto e intuitivo**, e a partir daí tudo o que testar chegue nele de verdade: WhatsApp, ligação, conversa com o agente, recados no Painel.
+Avaliadores do produto (por exemplo, em São Paulo) vão testar a Nolie sozinhos, sem pulseira física, cada um na sua casa, possivelmente ao mesmo tempo. Hoje qualquer pessoa cai na landing, pode simular queda sem ter dado nenhum contato, e os avisos vão para pessoas fictícias (Maria, Pedro, Ana) de um único Seu José compartilhado. A meta: cada avaliador entra, faz um cadastro **curto e intuitivo**, ganha **o seu próprio Seu José**, e tudo o que testar chega nele de verdade — WhatsApp, ligação, conversa com o agente, recados no Painel — sem esbarrar em outro avaliador.
 
 ## Objetivos
 
-- Um caminho guiado: landing → "Entrar na plataforma" → cadastro curto → confirmação do Seu José → tela "Pronto" com o link/QR da pulseira no celular e o Painel.
-- Nada da plataforma (Painel, Insights, tarefas, recados, alerta, configurações e a pulseira) funciona antes do cadastro.
-- Depois do cadastro, o avaliador recebe de verdade: o WhatsApp do alerta de queda, a ligação (no mesmo número ou em outro que ele indicar), os recados do agente, e pode conversar com o agente pelo WhatsApp.
-- Um Seu José já pronto, com remédios e médicos, para não atrasar o teste; o avaliador é informado disso e pode editar.
+- Caminho guiado: landing → "Entrar na plataforma" → cadastro curto → confirmação do Seu José → tela "Pronto" com o link/QR da pulseira no celular e o Painel.
+- Cada cadastro cria um idoso de demonstração novo, só daquele avaliador, com família, ordem dos avisos, remédios, médicos, endereço e uma pulseira própria.
+- Vários avaliadores ao mesmo tempo, isolados: o Painel, a pulseira, o agente e o WhatsApp de um nunca mostram nem mandam nada do outro.
+- Nada da plataforma funciona antes do cadastro (onde a exigência estiver ligada).
+- O avaliador recebe de verdade: WhatsApp do alerta de queda, ligação (no mesmo número ou em outro que indicar), recados do agente, e conversa com o agente pelo WhatsApp.
+- As telas novas são desenhadas primeiro no Paper e aprovadas pelo Robério antes de qualquer código de interface.
 
 ## Não objetivos (agora)
 
-- Vários avaliadores ao mesmo tempo (é uma pessoa por vez).
-- Atribuição de tarefas para um grupo de várias pessoas: fica para depois que esta parte estiver funcionando.
-- Login/senha.
-- Comprar e configurar o número da Meta e sair do trial da Twilio (é configuração de conta, não código; ver Restrições).
+- Atribuição de tarefas para um grupo de várias pessoas (fica para depois).
+- Login/senha ou contas de verdade.
+- Comprar e configurar o número da Meta e sair do trial da Twilio (configuração de conta).
+- Painel de administração para listar avaliadores (só uma limpeza geral protegida, ver 12).
 
-## Anti-objetivos (seria fracasso mesmo funcionando)
+## Anti-objetivos
 
-- Um formulário longo. O cadastro principal tem no máximo três blocos curtos e cabe numa tela de computador sem rolar muito.
-- O avaliador travado pela autorização do Google: o Google Agenda é opcional e nunca bloqueia o resto.
+- Formulário longo: o cadastro principal tem no máximo três blocos curtos.
+- O avaliador travado pela autorização do Google: o Google Agenda é opcional.
+- Um avaliador vendo ou recebendo algo de outro.
 - Qualquer aviso indo para número fictício depois do cadastro.
+- Quebrar o fluxo atual de desenvolvimento e testes (o Seu José fixo continua funcionando quando a exigência de cadastro está desligada).
 
 ## Restrições
 
-- WhatsApp: número próprio aprovado na Meta (não o de teste). Os templates que saem fora da janela de 24 h (alerta de queda e mensagens do agente) precisam estar aprovados. Hoje a API só envia para a lista fixa `AGENT_WHATSAPP_ALLOW_TO` / `VOICE_WHATSAPP_ALLOW`; com o número real, os telefones cadastrados no onboarding também precisam poder receber (ver Decisões, 7).
-- Ligação: a Twilio precisa estar fora do trial para ligar para qualquer número. A flag `TWILIO_CALLS=off` (já existe) continua valendo para economizar.
-- Um único idoso de demonstração (`person_seu_jose`) e o cuidador padrão da web `CAREGIVER_ID = cg_maria`; o desenho reaproveita esses ids para não mexer na base toda.
-- Uma API por banco (já é regra do projeto).
+- WhatsApp com número próprio aprovado na Meta; templates fora da janela de 24 h aprovados. Ligação com a Twilio fora do trial (ou `TWILIO_CALLS=off`).
+- A API já é por idoso (≈50 rotas em `/api/persons/:personId/...`; módulo de voz e escalada separados por idoso). O que hoje assume um idoso só: as constantes da web `PERSON_ID`, `CAREGIVER_ID`, `DEVICE_ID` (`web/src/lib/api.ts`, usadas em ~27 arquivos); o seed (`api/src/db/seed.ts`, `api/src/voice/seed.ts`), que só cria `person_seu_jose`; e o agente/WhatsApp/proativo que atende `personIds: [demo]` (`api/src/voice/index.ts`).
+- Cada pulseira já é um registro (`Device`: `device_id`, `person_id`, hash do token); o serviço de incidentes acha o idoso pela pulseira.
+- Uma API por banco.
 
 ## Abordagens consideradas
 
-- **A. O avaliador assume a família de demonstração (escolhida).** O cadastro grava o avaliador como responsável no lugar da Maria e, se ele quiser, outra pessoa no lugar do Pedro para a ligação; a ordem dos avisos é montada a partir disso; um "Recomeçar demonstração" devolve tudo ao estado inicial para o próximo avaliador. Reaproveita Família, ordem dos avisos, remédios, médicos e endereço. Serve uma pessoa por vez, que é o caso.
-- B. Um Seu José novo por visitante, separado por código no link. Permite vários avaliadores simultâneos, mas a web e a API assumem um idoso fixo em todo lugar: mudança grande demais para o caso.
-- C. Só travar a tela, guardando o cadastro no navegador. Rápido, mas o "cadastro feito" some ao abrir a pulseira no celular ou trocar de navegador, e as pessoas fictícias continuam recebendo avisos.
+- A. O avaliador assume a família de demonstração única. Simples, mas um segundo avaliador sobrescreve o primeiro. Descartada porque precisa haver avaliadores simultâneos.
+- **B. Um Seu José por avaliador (escolhida).** O cadastro cria idoso, família, pulseira e dados do seed para aquele avaliador; a web passa a saber "quem sou eu" por sessão em vez de constantes; o servidor atende todos os idosos de demonstração. Maior, mas é o que garante isolamento.
+- C. Só travar a tela guardando o cadastro no navegador. Descartada: não isola nada e perde o cadastro ao abrir a pulseira no celular.
 
 ## Decisões
 
-1. **Entrada.** Na landing, o botão do topo e os CTAs que levam à plataforma vão para `/comecar` enquanto o cadastro não foi feito; depois, vão para `/painel`.
-2. **Trava.** O servidor guarda se o cadastro foi feito (por pessoa). A web, nas rotas da família (`/painel`, `/painel/quem-cuida`, `/insights`, `/agente/*`, `/alerta/:id`, `/config`), redireciona para `/comecar` enquanto não foi feito. A pulseira (`/pulseira`), aberta antes do cadastro, mostra uma tela "Termine o cadastro no computador para conectar a pulseira" e não envia eventos.
-3. **Tela `/comecar` (uma tela, três blocos):**
-   1. *Você*: nome e WhatsApp (obrigatórios). Texto curto dizendo para que o número serve (avisos de queda, ligação, conversar com o agente).
-   2. *Numa queda, quem é avisado?*: opção marcada "Você recebe a mensagem e a ligação"; opção "Outra pessoa recebe a ligação" abre nome e telefone dessa pessoa. Um link discreto "Ajustar tempo entre a mensagem e a ligação" abre um seletor (padrão 2 min; 30 s, 1, 2, 3, 5 min).
-   3. *Onde o Seu José mora?*: botão "Usar minha localização atual" (geolocalização do navegador e endereço sugerido a partir das coordenadas) ou digitar o endereço. Obrigatório (as farmácias e o mapa dependem dele).
+1. **Exigência de cadastro ligável.** Variável `ONBOARDING_REQUIRED=1` na API (padrão desligado). Desligada: tudo como hoje, com o Seu José fixo do seed. Ligada (demo): a web só entra com uma sessão de avaliador; sem sessão, as rotas da plataforma levam a `/comecar`.
+2. **Entrada.** Na landing, os botões que levam à plataforma vão para `/comecar` quando não há sessão e para `/painel` quando há.
+3. **Sessão do avaliador.** Ao concluir o cadastro, a API devolve `person_id`, `caregiver_id`, `device_id`, o token da pulseira e um **código de acesso** curto. A web guarda isso no navegador e passa a usar esses valores no lugar das constantes (com as constantes como valor padrão quando a exigência está desligada). O mesmo link com o código (por exemplo `/entrar/<código>`) restaura a sessão em outro navegador do próprio avaliador.
+4. **Pulseira no celular.** O QR e o link da tela "Pronto" levam a `/pulseira?c=<código>`: o celular resolve o código, guarda a sessão e conecta a pulseira daquele idoso. Sem sessão (e com a exigência ligada), a pulseira mostra "Termine o cadastro no computador para conectar".
+5. **Tela `/comecar` (uma tela, três blocos):**
+   1. *Você*: nome e WhatsApp (obrigatórios), com uma linha dizendo para que o número serve.
+   2. *Numa queda, quem é avisado?*: marcada "Você recebe a mensagem e a ligação"; ou "Outra pessoa recebe a ligação" (nome e telefone). Link discreto "Ajustar tempo entre a mensagem e a ligação" (padrão 2 min; 30 s, 1, 2, 3, 5 min).
+   3. *Onde o Seu José mora?*: "Usar minha localização atual" (preenche endereço e cidade a partir das coordenadas, editáveis) ou digitar. Obrigatório.
    Botão "Continuar".
-4. **Confirmação (modal) logo após salvar:** "Pronto, seu cadastro está feito. O idoso integrado para você é o Seu José." Lista os remédios (nome, dose, para que serve) e os médicos (nome, especialidade) já cadastrados, com o botão "Editar remédios e médicos" (abre as abas de Configurações) e "Continuar".
-5. **Tela "Pronto":** explica em uma frase que, sem a pulseira, o celular dele faz o papel dela; mostra o QR e o link da pulseira no celular; botão "Abrir o Painel"; e "Conectar Google Agenda (opcional)" que usa a integração que já existe em Configurações → Apps.
-6. **O que o cadastro grava (servidor, numa operação só, sob a trava por pessoa já existente):**
-   - o avaliador passa a ser o cuidador responsável (id `cg_maria`, nome e telefone dele, rótulo "você"), com WhatsApp ligado; se ele recebe a ligação, também ligação ligada;
-   - se indicou outra pessoa para a ligação, ela ocupa o cuidador `cg_pedro` (nome, telefone, só ligação); se não, o vínculo do Pedro é removido;
-   - os demais vínculos fictícios (Ana) são removidos;
-   - a ordem dos avisos vira: 1) WhatsApp do avaliador, espera escolhida; 2) ligação para quem foi indicado (ele mesmo ou a outra pessoa), espera escolhida;
-   - o endereço do Seu José;
-   - a marca "cadastro feito" com data.
-7. **Quem pode receber WhatsApp de verdade:** além das listas fixas do ambiente, os telefones dos cuidadores da família cadastrados passam a ser aceitos pelo envio, quando o ambiente liga isso explicitamente (nova variável; desligada por padrão, para que bancos de teste nunca mandem mensagem a números fictícios).
-8. **Seu José pronto:** o seed já traz Losartana (pressão) e Metformina (diabetes); passa a trazer também dois médicos (por exemplo, Dra. Helena Costa, cardiologista, e um clínico geral), com telefones fictícios marcados como de exemplo.
-9. **Recomeçar demonstração:** uma ação para vocês (não visível ao avaliador; por exemplo `/comecar?admin=1` com confirmação, e uma rota protegida pelas ferramentas de desenvolvimento ou por um token) que apaga recados, tarefas, alertas e conversas do Seu José, restaura a família fictícia, os remédios, os médicos e a ordem dos avisos do seed, limpa o endereço e a marca "cadastro feito".
+6. **Confirmação (modal):** "Pronto, seu cadastro está feito. O idoso integrado para você é o Seu José." Lista remédios (nome, dose, para que serve) e médicos (nome, especialidade), com "Editar remédios e médicos" (abas de Configurações) e "Continuar".
+7. **Tela "Pronto":** uma frase explicando que, sem a pulseira, o celular faz o papel dela; QR e link da pulseira; "Abrir o Painel"; "Conectar Google Agenda (opcional)".
+8. **O que o cadastro cria (uma operação no servidor; idempotente pelo mesmo código; sem cadastro parcial visível):** um idoso novo `person_<aleatório>` chamado Seu José; o avaliador como cuidador responsável (WhatsApp ligado; ligação ligada se ele recebe a ligação); se indicada, a outra pessoa só com ligação; a ordem dos avisos 1) WhatsApp do avaliador, 2) ligação para quem foi indicado, com a espera escolhida; o endereço e a cidade nos dois lugares que os leem (alerta e busca de farmácias); os remédios do seed (Losartana/pressão, Metformina/diabetes) e médicos do seed (por exemplo Dra. Helena Costa, cardiologista, e um clínico geral, com telefones de exemplo); uma pulseira nova com token próprio; a marca "cadastro feito".
+9. **Atender vários idosos no servidor.** O agente do WhatsApp, as mensagens proativas e a lista do laboratório passam a considerar todos os idosos de demonstração cadastrados (e o Seu José fixo quando a exigência está desligada). Uma mensagem que chega pelo WhatsApp é ligada ao idoso pelo telefone de quem escreveu.
+10. **Um telefone por cadastro.** O WhatsApp do avaliador (e o da outra pessoa) não pode estar em outro cadastro ativo; se estiver, a tela explica e oferece "continuar com o cadastro existente" (abre a sessão daquele idoso por um link enviado no próprio WhatsApp) — nunca dois idosos para o mesmo número.
+11. **Quem pode receber WhatsApp de verdade.** Com `WHATSAPP_ALLOW_FAMILY=1`, as listas fixas (`AGENT_WHATSAPP_ALLOW_TO`, `VOICE_WHATSAPP_ALLOW`) podem ficar vazias sem desligar o agente e os recados; podem receber os números das listas e os telefones dos cuidadores cadastrados. O limite de envios passa a ser por idoso (por exemplo 100) em vez de 20 por processo.
+12. **Limites e limpeza.** No máximo 20 idosos de demonstração ativos (o 21º cadastro vê "As vagas de teste acabaram, fale com a equipe"). "Sair e recomeçar" (para o avaliador, em Configurações) apaga a sessão no navegador e desativa o idoso dele. Uma limpeza geral (`DEMO_ADMIN_TOKEN`) desativa todos os idosos de demonstração e apaga seus dados.
+13. **Telefone.** Mesma regra do perfil (formato internacional; 10–11 dígitos sem "+" viram +55). Se a outra pessoa tiver o número do avaliador, a tela avisa na hora e sugere "Você recebe a mensagem e a ligação".
+14. **Seed por idoso.** As funções de seed passam a receber o idoso; remédios e médicos entram uma vez só por idoso (marcas de "já semeado"), para não voltarem depois de apagados.
+15. **Paper primeiro.** Antes de código de interface: desenhar no Paper, na página "Telas", a tela `/comecar` (com a opção "outra pessoa" aberta e fechada), o modal do Seu José e a tela "Pronto", no computador e no celular (375 px), no visual atual (Onest, branco, roxo escuro, papel lilás claro; sem sidebar). O Robério aprova antes da implementação da web.
 
-## Decisões tomadas depois da revisão (calls do autor do design; o Robério confere)
+## Decisões após a segunda revisão
 
-10. **A trava só existe onde for ligada.** Nova variável `ONBOARDING_REQUIRED=1` na API (desligada por padrão). Com ela desligada, nada muda: bancos de teste e o desenvolvimento seguem como hoje. Com ela ligada (ambiente da demo), a web e a pulseira exigem o cadastro. Um banco recém-semeado começa como "cadastro não feito".
-11. **Endereço nos dois lugares.** O cadastro grava o endereço do Seu José onde o incidente lê (`Person.address`) e onde a busca de farmácias lê (o endereço e a cidade do idoso no módulo de voz). A cidade é um campo próprio, preenchido sozinho quando o avaliador usa a localização (a partir das coordenadas) e editável. Se uma das gravações falhar, a resposta é erro e o avaliador tenta de novo; a operação é idempotente, então repetir não duplica nada.
-12. **O cadastro roda uma vez.** Depois de feito, `/comecar` leva direto ao Painel. Mudanças depois disso são em Configurações (Perfil, Família, Endereço). Mesmo assim, a gravação é idempotente (rodar de novo com os mesmos dados não quebra nada).
-13. **Dados dos fictícios.** O cadastro foi pensado para rodar logo depois do "Recomeçar". Ainda assim, ao trocar Maria/Pedro e remover a Ana, as tarefas abertas deles voltam para "sem responsável" (o mesmo que a remoção de pessoa já faz).
-14. **Recomeçar protegido por token.** Nova variável `DEMO_ADMIN_TOKEN`. A rota de recomeçar só existe se ela estiver definida e exige esse token. A tela `/comecar?admin=1` pede o token, confirma ("Isso apaga tudo do teste anterior") e chama a rota. O recomeçar apaga recados, tarefas, alertas, conversas e propostas do agente do Seu José; restaura família, ordem dos avisos, remédios, médicos e endereço do seed (inclusive limpando as marcas de "já semeado"); zera a marca de cadastro feito e os contadores de envio.
-15. **Envio de WhatsApp para os cadastrados.** Com a nova variável ligada (`WHATSAPP_ALLOW_FAMILY=1`), as listas fixas do ambiente podem ficar vazias e o agente/os recados continuam ligados; podem receber os números das listas fixas e os telefones dos cuidadores da família atual. O limite de envios por processo sobe para 200 e é zerado pelo recomeçar.
-16. **Telefone.** A mesma regra do perfil (formato internacional; 10–11 dígitos sem "+" viram +55). Se a "outra pessoa" tiver o mesmo número do avaliador, a tela avisa na hora e sugere a opção "Você recebe a mensagem e a ligação".
-17. **Médicos do seed uma vez só**, como os remédios: uma marca de "médicos já semeados" impede que um médico apagado pela família volte no reinício.
+16. **Isolamento forte (Robério).** Com `ONBOARDING_REQUIRED=1`, o código de acesso do avaliador é a credencial dele, conferida pela API: toda rota de idoso (`/api/persons/:personId/...`, incidentes, alertas, clipes, conversas, tarefas, configurações) só responde se o código pertencer àquele idoso (403 caso contrário); o canal ao vivo do Painel só entrega eventos do idoso do código; a pulseira só conecta com o token da pulseira daquele idoso. A web manda o código em todas as chamadas no lugar do token compartilhado. Com a exigência desligada, o comportamento atual (token único `DEMO_TOKEN`) continua.
+17. **Verificação do WhatsApp (Robério).** Ao tocar em "Continuar", a Nolie manda ao WhatsApp do avaliador um código de 6 dígitos (template de autenticação aprovado na Meta); o cadastro só é criado depois que o avaliador digita o código certo. Isso prova o número, impede cadastrar o número de outra pessoa e abre a janela de 24 h do WhatsApp. Limites: código vale 10 min, até 5 tentativas, até 3 envios por número por hora; o consentimento de WhatsApp fica registrado com a data da verificação. O telefone da "outra pessoa" (só ligação) não é verificado.
+18. **Seu José fixo com a exigência ligada:** fica desligado (não recebe avisos, não conta nas vagas, não bloqueia telefones).
+19. **"Outra pessoa" só recebe ligação** e o número dela pode se repetir entre cadastros (por exemplo, um telefone da equipe). Só o WhatsApp do avaliador é único entre cadastros ativos.
+20. **Validade:** cada Seu José de demonstração fica ativo até 7 dias depois do último uso; ao expirar, sair ou na limpeza geral, é desativado: some das rotas, do agente, do proativo e da pulseira, e libera a vaga e o telefone.
+21. **Código de acesso:** um só para computador e celular, válido enquanto o Seu José estiver ativo, longo e aleatório o bastante para não ser adivinhado; o código curto de 6 dígitos é só para verificar o WhatsApp.
 
 ## Deixado para quem construir
 
-- Rotas e formatos exatos da API do cadastro e do recomeçar.
-- Como a web lê a marca "cadastro feito" (consulta e cache) e o texto exato dos estados de carregamento e erro.
-- Serviço de endereço a partir das coordenadas (precisa ser chamado só quando o avaliador toca no botão, e o endereço sugerido fica editável).
-- Layout final das três telas, seguindo o visual atual (Configurações e landing), funcionando em 375 px.
+- Formato exato das rotas novas (cadastro, resolver código, sair, limpeza geral) e do código de acesso (curto, difícil de adivinhar).
+- Como a web troca as constantes por sessão com o menor impacto (um provedor/um módulo único lido por todos), mantendo os testes.
+- Serviço de endereço a partir das coordenadas (chamado só quando o avaliador toca no botão).
+- Textos de carregamento e erro; layout final seguindo o Paper aprovado.
