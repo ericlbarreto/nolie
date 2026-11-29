@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { API_URL } from "../../lib/api";
 import { forgetHere, getBoot, setLeaving } from "../../lib/session";
 import { leaveSession } from "./access";
@@ -10,9 +10,11 @@ import { darkButton, linkButton } from "./ui";
  */
 export function useLeave() {
   const [state, setState] = useState<"idle" | "leaving" | "error">("idle");
+  const failed = useRef(false);
   const leave = async () => {
     const code = getBoot().session?.accessCode;
     if (!code) return;
+    failed.current = false;
     setState("leaving");
     // The API closes this Seu José's sockets (4401) before it answers: that is not "expirou".
     setLeaving(true);
@@ -20,10 +22,19 @@ export function useLeave() {
       forgetHere();
       return;
     }
-    setLeaving(false);
+    // Still "leaving" while the error shows: a leave that failed after the code stopped working turns every other
+    // call into 401/4401, and that must not become "expirou" (trying again still works: leave accepts that code).
+    failed.current = true;
     setState("error");
   };
-  return { state, leave };
+  /** "Cancelar" after a failed leave: back to an ordinary session. */
+  const cancel = () => {
+    failed.current = false;
+    setLeaving(false);
+  };
+  // Leaving the screen after a failed leave counts as "Cancelar".
+  useEffect(() => () => { if (failed.current) setLeaving(false); }, []);
+  return { state, leave, cancel };
 }
 
 /** Whether this browser holds an evaluator's session, so leaving it makes sense. Mode "0": never. */
@@ -34,7 +45,7 @@ export function canLeave(): boolean {
 
 /** The second step before leaving: what it erases, and the way back. */
 export function LeaveConfirm({ onCancel }: { onCancel: () => void }) {
-  const { state, leave } = useLeave();
+  const { state, leave, cancel } = useLeave();
   return (
     <div role="group" aria-label="Sair do teste" className="flex flex-col gap-3 rounded-[12px] border border-rule bg-white p-4">
       <p className="text-[14px] leading-5 text-ink">
@@ -44,7 +55,7 @@ export function LeaveConfirm({ onCancel }: { onCancel: () => void }) {
         <button type="button" onClick={() => void leave()} disabled={state === "leaving"} className={darkButton}>
           {state === "leaving" ? "Saindo…" : "Sair e apagar"}
         </button>
-        <button type="button" onClick={onCancel} disabled={state === "leaving"} className={linkButton}>
+        <button type="button" onClick={() => { cancel(); onCancel(); }} disabled={state === "leaving"} className={linkButton}>
           Cancelar
         </button>
       </div>
@@ -52,8 +63,8 @@ export function LeaveConfirm({ onCancel }: { onCancel: () => void }) {
         <div className="flex flex-col gap-2">
           <p role="alert" className="text-[13px] leading-5 text-urgent">Não deu para sair agora. Tente de novo.</p>
           <p className="text-[13px] leading-5 text-ink-muted">
-            Se continuar sem dar, você pode sair só deste navegador. Os dados deste teste continuam no servidor até você
-            conseguir sair: para isso, faça o cadastro de novo com o mesmo WhatsApp, toque em Entrar no meu cadastro e saia.
+            Se continuar sem dar, você pode sair só deste navegador. Este Seu José de teste continua no servidor e é apagado
+            sozinho depois de alguns dias sem uso.
           </p>
           <button type="button" onClick={() => forgetHere()} className={linkButton}>
             Sair só deste navegador

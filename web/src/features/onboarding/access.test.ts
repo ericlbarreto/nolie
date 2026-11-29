@@ -33,6 +33,10 @@ describe("leaveSession", () => {
     expect(f).toHaveBeenCalledWith(`${API}/api/onboarding/leave`, expect.objectContaining({ method: "POST", headers: expect.objectContaining({ authorization: `Bearer ${CODE}` }) }));
   });
 
+  it("202 (the code stopped working, the server finishes the erase by itself) has left too", async () => {
+    expect(await leaveSession(API, CODE, async () => json({ status: "erasing" }, 202))).toBe("left");
+  });
+
   it("a code the API no longer knows has already left", async () => {
     expect(await leaveSession(API, CODE, async () => json({ error: "unauthorized" }, 401))).toBe("left");
   });

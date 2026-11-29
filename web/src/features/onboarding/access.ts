@@ -27,8 +27,9 @@ export async function exchangeCode(apiUrl: string, code: string, fetchImpl: Fetc
 }
 
 /**
- * "Sair" / "Sair e recomeçar": the API retires this Seu José (`POST /api/onboarding/leave`). A code it no longer
- * knows (401) has already left. The caller then clears the session and does a full load of `/comecar`.
+ * "Sair" / "Sair e recomeçar": the API retires this Seu José (`POST /api/onboarding/leave`). Any 2xx has left
+ * (202: the code no longer opens anything and the server finishes the erase by itself). A code it no longer knows
+ * (401) has already left. The caller then clears the session and does a full load of `/comecar`.
  */
 export async function leaveSession(apiUrl: string | undefined, code: string, fetchImpl: FetchLike): Promise<"left" | "error"> {
   if (!apiUrl) return "left";
