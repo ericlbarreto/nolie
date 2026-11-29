@@ -117,7 +117,8 @@ if (providers.muted.length) app.log.warn(`switched off on purpose: ${providers.m
 if (providers.real.length && !config.DEMO_PHONE_MARIA && !config.DEMO_PHONE_PEDRO) {
   app.log.warn("real channels are on but the demo caregivers still have fake phone numbers (DEMO_PHONE_*)");
 }
-if (!config.DEMO_TOKEN) app.log.warn("DEMO_TOKEN is not set: incident routes are open");
+// In evaluator mode the access guard owns the incident routes, so DEMO_TOKEN does not matter there.
+if (!config.DEMO_TOKEN && !evaluatorMode) app.log.warn("DEMO_TOKEN is not set: incident routes are open");
 
 // Evaluator mode: every hour (and once now) a Seu José unused for DEMO_TTL_DAYS is retired, and the recently retired
 // ones are erased again (late rows of an analysis in flight, an erase a crash left half done).

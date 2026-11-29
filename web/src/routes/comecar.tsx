@@ -57,17 +57,18 @@ function Block({ n, title, lead, children }: { n: number; title: string; lead: s
 
 /** A "who gets the call" option: the whole card is the radio; `children` (the other person's fields) sit below. */
 function Choice({ name, checked, onSelect, title, hint, children }: { name: string; checked: boolean; onSelect: () => void; title: string; hint: string; children?: ReactNode }) {
+  const hintId = useId();
   return (
     <div className={`flex flex-col gap-3 rounded-lg px-[18px] py-4 transition-colors ${checked ? "border-[1.5px] border-primary-strong bg-paper" : "border border-rule hover:border-ink-muted"}`}>
       <label className="flex cursor-pointer items-start gap-[14px]">
-        <input type="radio" name={name} checked={checked} onChange={onSelect} className="peer sr-only" />
+        <input type="radio" name={name} value={title} checked={checked} onChange={onSelect} aria-label={title} aria-describedby={hintId} className="peer sr-only" />
         <span
           aria-hidden
           className={`mt-px size-5 shrink-0 rounded-full border-solid peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-strong ${checked ? "border-[6px] border-primary-strong bg-white" : "border-[1.5px] border-[#B5AFC0] bg-white"}`}
         />
         <span className="flex flex-col gap-[2px]">
           <span className="text-[16px] leading-5 font-semibold text-ink">{title}</span>
-          <span className="text-[14px] leading-5 text-ink-muted">{hint}</span>
+          <span id={hintId} className="text-[14px] leading-5 text-ink-muted">{hint}</span>
         </span>
       </label>
       {children && <div className="flex flex-col gap-3 md:pl-[34px]">{children}</div>}
