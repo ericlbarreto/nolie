@@ -116,7 +116,8 @@ if (providers.muted.length) app.log.warn(`switched off on purpose: ${providers.m
 if (providers.real.length && !config.DEMO_PHONE_MARIA && !config.DEMO_PHONE_PEDRO) {
   app.log.warn("real channels are on but the demo caregivers still have fake phone numbers (DEMO_PHONE_*)");
 }
-if (!config.DEMO_TOKEN) app.log.warn("DEMO_TOKEN is not set: incident routes are open");
+// In evaluator mode the access guard owns the incident routes, so DEMO_TOKEN does not matter there.
+if (!config.DEMO_TOKEN && !evaluatorMode) app.log.warn("DEMO_TOKEN is not set: incident routes are open");
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
