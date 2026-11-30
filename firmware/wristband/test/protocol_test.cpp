@@ -120,6 +120,25 @@ int main() {
   CHECK(parseCommand("{\"type\":\"command\",\"id\":\"cmd_2\",\"name\":\"ring\",\"args\":{\"seconds\":5},\"expires_at\":\"x\"}", &cmd));
   CHECK(cmd.name == "ring");
   CHECK_EQ(cmd.seconds, 5);
+  // Redesign: the optional structured fields, with accents (UTF-8), and the old text still read.
+  CHECK(parseCommand("{\"type\":\"command\",\"id\":\"cmd_9\",\"name\":\"show_message\",\"args\":{\"text\":\"Ligando para Pedro\","
+                     "\"seconds\":10,\"kind\":\"calling\",\"who\":\"Pedro\",\"chip\":\"Poss\xc3\xadvel queda\","
+                     "\"steps\":\"Maria|msg|done;Pedro|call|now;SAMU 192||later\"},\"expires_at\":\"x\"}",
+                     &cmd));
+  CHECK(cmd.name == "show_message");   // the command name, not the caregiver's
+  CHECK(cmd.text == "Ligando para Pedro");
+  CHECK(cmd.kind == "calling");
+  CHECK(cmd.who == "Pedro");
+  CHECK(cmd.chip == "Poss\xc3\xadvel queda");
+  const std::vector<EscalationRow> rows = parseSteps(cmd.steps);
+  CHECK_EQ(rows.size(), 3u);
+  CHECK(rows[0].name == "Maria" && !rows[0].call && rows[0].state == 0);
+  CHECK(rows[1].name == "Pedro" && rows[1].call && rows[1].state == 1);
+  CHECK(rows[2].name == "SAMU 192" && rows[2].state == 2);
+  CHECK(parseSteps("").empty());
+  CHECK_EQ(parseSteps("bad;Ana|msg|later;|x|y").size(), 1u);  // malformed rows are skipped
+  CHECK(parseCommand("{\"type\":\"command\",\"id\":\"cmd_10\",\"name\":\"show_message\",\"args\":{\"text\":\"x\",\"seconds\":5}}", &cmd));
+  CHECK(cmd.kind.empty() && cmd.steps.empty());  // an old server: still a valid message
   // Not a command, or a broken one: the wristband must ignore it.
   CHECK(!parseCommand("{\"type\":\"ack\",\"id\":\"k7f3-1\"}", &cmd));
   CHECK(!parseCommand("{\"type\":\"command_ack\",\"device_id\":\"wristband-001\",\"id\":\"cmd_a1b2c3d4\"}", &cmd));

@@ -11,6 +11,7 @@
 #include <stdlib.h>
 
 #include <string>
+#include <vector>
 
 namespace nolie {
 
@@ -163,7 +164,43 @@ struct ServerCommand {
   std::string name;  // "show_message" or "ring"
   std::string text;  // show_message only; plain ASCII, no quotes (the server guarantees it)
   int seconds = 0;
+  // show_message, optional (redesigned screens): UTF-8, never quotes or backslashes.
+  std::string kind;   // notified, calling, answered, acknowledged, samu, resolved
+  std::string who;    // the caregiver ("Pedro")
+  std::string chip;   // "Possível queda" / "Pedido de ajuda"
+  std::string steps;  // "Maria|msg|done;Pedro|call|now;SAMU 192||later"
 };
+
+/// One step of the escalation, from `ServerCommand::steps`. state: 0 done, 1 now, 2 later.
+struct EscalationRow {
+  std::string name;
+  bool call = false;
+  int state = 2;
+};
+
+/// Splits `steps` ("Maria|msg|done;Pedro|call|now;..."). At most 6 rows; a malformed row is skipped.
+inline std::vector<EscalationRow> parseSteps(const std::string& steps) {
+  std::vector<EscalationRow> rows;
+  size_t start = 0;
+  while (start <= steps.size() && rows.size() < 6) {
+    size_t end = steps.find(';', start);
+    if (end == std::string::npos) end = steps.size();
+    const std::string row = steps.substr(start, end - start);
+    const size_t a = row.find('|');
+    const size_t b = a == std::string::npos ? std::string::npos : row.find('|', a + 1);
+    if (a != std::string::npos && b != std::string::npos && a > 0) {
+      EscalationRow r;
+      r.name = row.substr(0, a);
+      r.call = row.substr(a + 1, b - a - 1) == "call";
+      const std::string st = row.substr(b + 1);
+      r.state = st == "done" ? 0 : st == "now" ? 1 : 2;
+      rows.push_back(r);
+    }
+    if (end == steps.size()) break;
+    start = end + 1;
+  }
+  return rows;
+}
 
 namespace detail {
 /// Reads `"key":"value"` (no escapes: the server never sends quotes or backslashes in these fields).
@@ -202,6 +239,11 @@ inline bool parseCommand(const std::string& message, ServerCommand* out) {
   if (!detail::intField(message, "seconds", &c.seconds)) return false;
   if (c.name == "show_message") {
     if (!detail::stringField(message, "text", &c.text) || c.text.size() > 60) return false;
+    // Optional fields: kept only when they are a sane size (a bad one is ignored, the message still shows).
+    if (detail::stringField(message, "kind", &c.kind) && c.kind.size() > 16) c.kind.clear();
+    if (detail::stringField(message, "who", &c.who) && c.who.size() > 80) c.who.clear();
+    if (detail::stringField(message, "chip", &c.chip) && c.chip.size() > 48) c.chip.clear();
+    if (detail::stringField(message, "steps", &c.steps) && c.steps.size() > 320) c.steps.clear();
   } else if (c.name != "ring") {
     return false;
   }

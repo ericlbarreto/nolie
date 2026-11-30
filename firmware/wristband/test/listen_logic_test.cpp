@@ -219,6 +219,25 @@ static void test_parse_two_events_needs_confirmation_and_escapes() {
   CHECK(fold(u.subtitle.c_str()) == "Qual remedio? Vou perguntar para Maria.");
 }
 
+static void test_utf8_copy_never_cuts_a_letter() {
+  char out[8];
+  CHECK_EQ(utf8Copy("abc", out, sizeof(out)), 3u);
+  CHECK(std::string(out) == "abc");
+  // "pressão" is 8 bytes (ã = 2). Room for 6 bytes ends inside the ã: it must not be cut in half.
+  CHECK_EQ(utf8Copy("press\xc3\xa3o", out, 7), 5u);
+  CHECK(std::string(out) == "press");
+  CHECK_EQ(utf8Copy("press\xc3\xa3o", out, sizeof(out)), 7u);  // room for 7: "pressã" fits whole
+  CHECK(std::string(out) == "press\xc3\xa3");
+  CHECK_EQ(utf8Copy("ab\xc3\xa3", out, 5), 4u);  // fits exactly
+  CHECK(std::string(out) == "ab\xc3\xa3");
+  CHECK_EQ(utf8Copy(nullptr, out, sizeof(out)), 0u);
+  CHECK(out[0] == '\0');
+  // the transcript comes along with the answer
+  UtteranceInfo u;
+  CHECK(parseUtterance(kDone, &u));
+  CHECK(!u.transcript.empty());
+}
+
 static void test_parse_urgent() {
   // The real answer for "Socorro, eu cai e nao consigo levantar!" (shortened).
   const char* urgent =
@@ -275,6 +294,7 @@ int main() {
   test_parse_ingest_response();
   test_parse_done();
   test_parse_two_events_needs_confirmation_and_escapes();
+  test_utf8_copy_never_cuts_a_letter();
   test_parse_urgent();
   test_parse_not_done_and_garbage();
   return report("listen_logic");

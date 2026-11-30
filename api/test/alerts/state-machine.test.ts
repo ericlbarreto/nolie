@@ -206,6 +206,24 @@ describe("triage_answer (stage 2)", () => {
     expect(result.kind === "update" && result.incident.status).toBe("cancelled");
   });
 
+  it("ok on the wristband while the family is being alerted ends the alert and skips the remaining steps", () => {
+    for (const status of ["escalating", "acknowledged"] as const) {
+      const result = applyDeviceEvent(incident(status), answer("ok"), ctx);
+      expect(result.kind, status).toBe("update");
+      if (result.kind !== "update") continue;
+      expect(result.incident.status).toBe("resolved");
+      expect(result.incident.resolution).toBe("ok_confirmed");
+      expect(result.incident.resolved_by).toBe("device");
+      expect(result.incident.closed_at).toEqual(now);
+      expect(kinds(result.incident)).toContain("resolved");
+      expect(result.effects).toEqual([]);
+    }
+  });
+
+  it("help while the family is already being alerted changes nothing", () => {
+    expect(applyDeviceEvent(incident("escalating"), answer("help"), ctx).kind).toBe("none");
+  });
+
   it("help starts the escalation", () => {
     const result = applyDeviceEvent(incident("alarm"), answer("help"), ctx);
     expect(result.kind).toBe("update");

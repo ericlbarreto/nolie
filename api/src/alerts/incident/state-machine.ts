@@ -51,6 +51,7 @@ const TEXT: Record<string, string> = {
   repeat: "Nova queda percebida enquanto o alerta estava aberto",
   acknowledged: "Um cuidador viu o alerta",
   resolved: "Alerta resolvido",
+  ok_on_device: "Disse na pulseira que está bem: alerta encerrado",
   false_alarm: "Marcado como falso alarme",
   step_skipped: "Passos restantes cancelados",
 };
@@ -246,6 +247,19 @@ export function applyDeviceEvent(
     }
 
     case "triage_answer": {
+      // "Tô bem" on the wristband after the family was already being alerted: the person says they are fine, so the
+      // alert ends and the remaining steps are not sent. A "help" answer at that point changes nothing.
+      if (!waiting && event.answer === "ok" && (current.status === "escalating" || current.status === "acknowledged")) {
+        const next = structuredClone(current);
+        next.status = "resolved";
+        next.updated_at = now;
+        close(next, now);
+        next.resolution = "ok_confirmed";
+        next.resolved_by = "device";
+        next.timeline.push(entry(now, "resolved", "device", TEXT.ok_on_device, { resolution: "ok_confirmed", via: "device" }));
+        next.timeline.push(...skipPendingSteps(next, now));
+        return { kind: "update", incident: next, effects: [] };
+      }
       if (!waiting) return { kind: "none", reason: "no longer waiting for the answer" };
       const next = structuredClone(current);
       if (event.answer === "ok") {

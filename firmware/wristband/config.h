@@ -27,6 +27,11 @@ constexpr uint32_t LOOP_DELAY_MS = 8;          // about 100 samples per second
 // 1 = accept "SIM_FALL" and "SIM_SOS" on the USB serial port, for bench tests from the Mac.
 // 1 = the server is reached over HTTPS / WSS (a deployed API, port 443). 0 = plain HTTP / WS (the API on a Mac in the same Wi-Fi).
 // The connection is encrypted but the server certificate is not checked (no CA bundle on the device yet): fine for a pilot, not for production.
+// Screen orientation: 0 = portrait (the redesign, 135 x 240). Try 2 if the screen comes out upside down on the wrist.
+#ifndef DISPLAY_ROTATION
+#define DISPLAY_ROTATION 0
+#endif
+
 #ifndef SERVER_TLS
 #define SERVER_TLS 0
 #endif

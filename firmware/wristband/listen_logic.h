@@ -123,11 +123,15 @@ struct UtteranceInfo {
   Status status = Status::Unknown;
   std::string title;     // "Anotei: remedio da pressao acabou" (UTF-8 as sent; fold it with asciiFold to show it)
   std::string subtitle;  // "Vou avisar Maria."
+  std::string transcript;  // what was heard, as the server wrote it (UTF-8)
   std::vector<std::string> eventIds;  // the events this phrase produced (at most 6), for Certo / Corrigir
   bool needsConfirmation = false;     // a caregiver must check it: "Certo" does not release it
   int commitSeconds = 0;              // how long the correction window lasts
   bool urgent = false;                // "socorro, cai": the wristband asks "Voce esta bem?" and sends an SOS if nobody answers
 };
+
+/// Copies UTF-8 text into `out` (at most cap-1 bytes) without cutting a character in half. Returns the bytes copied.
+size_t utf8Copy(const char* in, char* out, size_t cap);
 
 /// Reads `GET /api/voice/v1/utterances/:id`. Returns false if the text is not that answer.
 bool parseUtterance(const std::string& json, UtteranceInfo* out);
