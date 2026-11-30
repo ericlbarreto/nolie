@@ -6,7 +6,7 @@ import { EscalationOrder } from "./escalation-order";
 import { getBoot } from "../../lib/session";
 import { EVALUATOR_WHATSAPP_NOTE, familyError, familyKey, familyPath, invalidateFamily, policyKey, policyPath, whatsappLocked, type FamilyMember, type PolicyView } from "./family";
 import { formatPhone, isSendablePhone, phoneDigits } from "./phone";
-import { Field, input, Note, primaryButton, secondaryButton, Switch, type NoteValue } from "./ui";
+import { Field, input, Note, primaryButton, secondaryButton, Switch, type NoteValue, LoadState } from "./ui";
 
 /**
  * The "Família" tab: the people who are told when something happens (with a WhatsApp switch and an automated
@@ -15,6 +15,7 @@ import { Field, input, Note, primaryButton, secondaryButton, Switch, type NoteVa
 
 const codeOf = (e: unknown) => (e instanceof ApiCodeError ? e.code : undefined);
 const CALL_HINT = "Ligue só se a pessoa concordou em receber ligação da Nolie.";
+const WHATSAPP_HINT = "Ligue só se a pessoa concordou em receber os avisos da Nolie no WhatsApp.";
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function useFamily() {
@@ -33,7 +34,7 @@ export function usePolicy() {
 export function FamilyTab() {
   const family = useFamily();
   const policy = usePolicy();
-  if (!family.data) return <p className="text-[13px] leading-5 text-ink-muted">{family.isError ? "Sem conexão com o servidor." : "Carregando a família…"}</p>;
+  if (!family.data) return <LoadState error={family.isError} what="a família" onRetry={() => void family.refetch()} />;
   const members = family.data.members;
   return (
     <div className="flex flex-col gap-8">
@@ -46,7 +47,7 @@ export function FamilyTab() {
         {policy.data !== undefined ? (
           <EscalationOrder members={members} policy={policy.data} />
         ) : (
-          <p className="text-[13px] leading-5 text-ink-muted">{policy.isError ? "Sem conexão com o servidor." : "Carregando a ordem…"}</p>
+          <LoadState error={policy.isError} what="a ordem dos avisos" onRetry={() => void policy.refetch()} />
         )}
       </section>
     </div>
@@ -219,7 +220,8 @@ function AddMember({ onDone }: { onDone: (text?: string) => void }) {
   const uid = useId();
   const [form, setForm] = useState({ name: "", label: "", phone: "" });
   const locked = whatsappLocked(null, getBoot().required);
-  const [whatsapp, setWhatsapp] = useState(!locked);
+  // Off until the person agreed: a WhatsApp with health news needs their consent (LGPD).
+  const [whatsapp, setWhatsapp] = useState(false);
   const [call, setCall] = useState(false);
   const [note, setNote] = useState<NoteValue>(null);
   const [saving, setSaving] = useState(false);
@@ -246,7 +248,7 @@ function AddMember({ onDone }: { onDone: (text?: string) => void }) {
       <h4 className="text-[15px] leading-5 font-semibold text-ink">Adicionar pessoa</h4>
       <PersonFields uid={uid} form={form} set={set} setPhone={(v) => { setNote(null); setForm((f) => ({ ...f, phone: formatPhone(v) })); }} />
       <div className="flex flex-col gap-3">
-        <Switch label="Receber WhatsApp" ariaLabel="Receber WhatsApp — nova pessoa" hint={locked ? EVALUATOR_WHATSAPP_NOTE : undefined} checked={whatsapp} disabled={locked} onChange={setWhatsapp} />
+        <Switch label="Receber WhatsApp" ariaLabel="Receber WhatsApp — nova pessoa" hint={locked ? EVALUATOR_WHATSAPP_NOTE : WHATSAPP_HINT} checked={whatsapp} disabled={locked} onChange={setWhatsapp} />
         <Switch label="Receber ligação automática" ariaLabel="Receber ligação automática — nova pessoa" hint={CALL_HINT} checked={call} onChange={setCall} />
       </div>
       <Note note={note} />

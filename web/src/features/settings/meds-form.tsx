@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiCodeError, apiDeleteCoded, apiGet, apiPostCoded, apiPutCoded, API_URL } from "../../lib/api";
 import { invalidateMeds, medError, medsKey, medsPath, toMedBody, toMedPatch, validateMed, DOSE_MAX, NAME_MAX, PURPOSE_MAX, type MedForm, type Medication } from "./meds";
-import { Field, input, Note, primaryButton, secondaryButton, type NoteValue } from "./ui";
+import { Field, input, Note, primaryButton, secondaryButton, type NoteValue, LoadState } from "./ui";
 
 /** The "Remédios" tab: the medicines and what each one is for, so "o remédio da pressão" is understood. */
 
@@ -17,7 +17,7 @@ export function MedsTab() {
   const meds = useMedications();
   const [adding, setAdding] = useState(false);
   const [note, setNote] = useState<NoteValue>(null);
-  if (!meds.data) return <p className="text-[13px] leading-5 text-ink-muted">{meds.isError ? "Sem conexão com o servidor." : "Carregando os remédios…"}</p>;
+  if (!meds.data) return <LoadState error={meds.isError} what="os remédios" onRetry={() => void meds.refetch()} />;
   const items = meds.data.items;
   return (
     <div className="flex flex-col gap-3">
@@ -59,7 +59,7 @@ function MedCard({ med: m, onRemoved }: { med: Medication; onRemoved: (text: str
     setBusy(true); setNote(null);
     try {
       await apiDeleteCoded(`${medsPath}/${encodeURIComponent(m.id)}`);
-      onRemoved(`${m.name} foi removido.`);
+      onRemoved(`Removido: ${m.name}.`);
       await invalidateMeds(qc);
     } catch (e) {
       setNote({ tone: "bad", text: medError(codeOf(e)) });

@@ -18,7 +18,19 @@ export type NoteValue = { tone: "ok" | "bad"; text: string } | null;
 
 export function Note({ note }: { note: NoteValue }) {
   if (!note) return null;
-  return <p role="status" className={`rounded-[10px] px-3 py-2 text-[13px] leading-5 ${note.tone === "ok" ? "bg-resolved-soft text-resolved" : "bg-[#FDECEA] text-[#7A1710]"}`}>{note.text}</p>;
+  // A refusal is announced at once (alert); a confirmation politely (status).
+  return <p role={note.tone === "bad" ? "alert" : "status"} className={`rounded-[10px] px-3 py-2 text-[13px] leading-5 ${note.tone === "ok" ? "bg-resolved-soft text-resolved" : "bg-[#FDECEA] text-[#7A1710]"}`}>{note.text}</p>;
+}
+
+/** While a list loads, or when it could not load: the reason and a way to try again. */
+export function LoadState({ error, what, onRetry }: { error: boolean; what: string; onRetry: () => void }) {
+  if (!error) return <p role="status" className="text-[13px] leading-5 text-ink-muted">Carregando {what}…</p>;
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-[10px] bg-[#FDECEA] px-3 py-2 text-[13px] leading-5 text-[#7A1710]">
+      <span>Não consegui carregar {what}. Confira se o servidor está no ar.</span>
+      <button type="button" onClick={onRetry} className="cursor-pointer font-medium underline underline-offset-4">Tentar de novo</button>
+    </div>
+  );
 }
 
 export const primaryButton = "cursor-pointer rounded-full bg-ink px-4 py-2 text-[14px] leading-5 font-medium text-white transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50";

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiCodeError, apiDeleteCoded, apiGet, apiPostCoded, apiPutCoded, API_URL } from "../../lib/api";
 import { doctorError, doctorsKey, doctorsPath, invalidateDoctors, LEGACY_SPECIALTY, specialtyChoice, specialtyLabel, SPECIALTIES, toDoctorBody, validateDoctor, NAME_MAX, type Doctor, type DoctorForm } from "./doctors";
 import { formatPhone } from "./phone";
-import { Field, input, Note, primaryButton, secondaryButton, type NoteValue } from "./ui";
+import { Field, input, Note, primaryButton, secondaryButton, type NoteValue, LoadState } from "./ui";
 
 /** The "Médicos" tab: the person's doctors, each with a specialty from the API's list and a WhatsApp phone. */
 
@@ -17,7 +17,7 @@ export function DoctorsTab() {
   const doctors = useDoctors();
   const [adding, setAdding] = useState(false);
   const [note, setNote] = useState<NoteValue>(null);
-  if (!doctors.data) return <p className="text-[13px] leading-5 text-ink-muted">{doctors.isError ? "Sem conexão com o servidor." : "Carregando os médicos…"}</p>;
+  if (!doctors.data) return <LoadState error={doctors.isError} what="os médicos" onRetry={() => void doctors.refetch()} />;
   const items = doctors.data.items;
   return (
     <div className="flex flex-col gap-3">
@@ -66,7 +66,7 @@ function DoctorCard({ doctor: m, onRemoved }: { doctor: Doctor; onRemoved: (text
     setBusy(true); setNote(null);
     try {
       await apiDeleteCoded(`${doctorsPath}/${encodeURIComponent(m.id)}`);
-      onRemoved(`${m.name} foi removido.`);
+      onRemoved(`Removido: ${m.name}.`);
       await invalidateDoctors(qc);
     } catch (e) {
       setNote({ tone: "bad", text: doctorError(codeOf(e)) });

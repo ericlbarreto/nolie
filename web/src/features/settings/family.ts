@@ -79,6 +79,7 @@ export function familyError(code: string | undefined): string {
     case "last_whatsapp": return "Alguém da família precisa receber os avisos no WhatsApp.";
     case "last_step": return "Essa pessoa é a única na ordem dos avisos. Coloque outra pessoa na ordem antes.";
     case "phone_in_use": return "Esse telefone já é de outra pessoa da família.";
+    case "owner_phone_locked": return "O telefone do responsável não pode ser trocado aqui.";
     case "invalid_request":
     case "invalid body": return "Confira os campos: o servidor não aceitou.";
     case "caregiver_not_found":
