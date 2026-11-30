@@ -62,6 +62,22 @@ suite("resolveWhen (America/Sao_Paulo)", () => {
     expect(resolveWhen("Minha consulta ficou para 5º às 3 da tarde.", NOW).iso).toBe("2026-11-19T15:00:00-03:00");
     expect(resolveWhen("consulta na 4ª feira às 10 da manhã", NOW).iso).toBe("2026-11-18T10:00:00-03:00");
   });
+  it("hora falada sem 'às': 'amanhã de duas da tarde', 'lá pelas duas da tarde', 'por volta das 3'", () => {
+    const tomorrow = resolveWhen("amanhã às 14h", NOW).iso;
+    expect(resolveWhen("É preciso marcar uma consulta para o dentista amanhã de duas da tarde.", NOW)).toMatchObject({ iso: tomorrow, assumed: false });
+    expect(resolveWhen("amanhã duas da tarde", NOW)).toMatchObject({ iso: tomorrow, assumed: false });
+    expect(resolveWhen("amanhã lá pelas duas da tarde", NOW)).toMatchObject({ iso: tomorrow, assumed: false });
+    expect(resolveWhen("amanhã por volta das 3", NOW).iso).toBe(tomorrow!.replace("T14:", "T15:"));
+  });
+
+  it("'de manhã' / 'de noite' valem como 'da manhã' / 'da noite'; 'de duas em duas horas' não é hora", () => {
+    expect(resolveWhen("amanhã de manhã às nove", NOW)).toMatchObject({ assumed: false });
+    expect(resolveWhen("amanhã de manhã às nove", NOW).iso).toMatch(/T09:00/);
+    expect(resolveWhen("quarta de noite às oito", NOW).iso).toMatch(/T20:00/);
+    expect(resolveWhen("amanhã de manhã", NOW)).toMatchObject({ iso: null, reason: "no_hour" });
+    expect(resolveWhen("tomar de duas em duas horas", NOW).iso).toBeNull();
+  });
+
   it("sem hora ou sem dia nao inventa", () => {
     expect(resolveWhen("quinta", NOW)).toMatchObject({ iso: null, reason: "no_hour" });
     expect(resolveWhen("às três", NOW)).toMatchObject({ iso: null, reason: "no_day" });
