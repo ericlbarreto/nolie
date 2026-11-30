@@ -11,5 +11,11 @@
 // #define SERVER_TLS 1
 // If the API has DEMO_TOKEN set, the phrases need it too:
 // #define LISTEN_API_TOKEN "the-demo-token"
+// Deployed API in evaluator mode (ONBOARDING_REQUIRED=1): the wristband speaks for one evaluator's Seu José.
+// Use that evaluator's ids and access code (POST /api/onboarding/session with the code gives the ids):
+// #define DEVICE_ID "wristband-..."          (instead of the one below)
+// #define LISTEN_PERSON_ID "person_..."
+// #define LISTEN_API_TOKEN "<access code>"
+// #define DEVICE_ACCESS_CODE "<access code>"
 #define DEVICE_ID "wristband-001"
 #define DEVICE_TOKEN "wristband-001-demo-token"
