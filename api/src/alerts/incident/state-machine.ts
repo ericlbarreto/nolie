@@ -99,6 +99,17 @@ function keyFor(event: DeviceEvent, ctx: EventContext): string {
   return `${event.device_id}:${event.id ?? `t${ctx.now.getTime()}`}`;
 }
 
+/** Impacts this close to the alert's last one are the same fall, not a new one. */
+export const SAME_FALL_MS = 30_000;
+/** An SOS this soon after an alert opened belongs to it. */
+export const SOS_JOINS_MS = 5 * 60_000;
+
+/** When the alert's last impact happened: its opening, or its latest repeat. */
+function lastImpactMs(incident: Incident): number {
+  const times = [new Date(incident.opened_at).getTime(), ...incident.repeats.map((r) => new Date(r.at).getTime())];
+  return Math.max(...times);
+}
+
 /**
  * Applies one wristband event.
  *
@@ -118,7 +129,9 @@ export function applyDeviceEvent(
   }
 
   if (event.type === "fall_detected") {
-    if (current && !isFinal(current.status)) {
+    // Only the same fall (the body hitting the floor again within seconds) joins an open alert; any later fall gets a
+    // new alert of its own, even when an older one was never closed (an alert left open must not hide a new fall).
+    if (current && !isFinal(current.status) && now.getTime() - lastImpactMs(current) < SAME_FALL_MS) {
       const next = touch(current, now, [
         entry(now, "repeat", "device", TEXT.repeat, { impact_g: event.impact_g }),
       ]);
@@ -153,7 +166,8 @@ export function applyDeviceEvent(
   }
 
   if (event.type === "sos") {
-    if (!current || isFinal(current.status)) {
+    // An SOS soon after an alert opened is the person asking for help in it; a later one is a new alert.
+    if (!current || isFinal(current.status) || now.getTime() - new Date(current.opened_at).getTime() >= SOS_JOINS_MS) {
       const draft: NewIncident = {
         key: keyFor(event, ctx),
         person_id: ctx.person_id,
