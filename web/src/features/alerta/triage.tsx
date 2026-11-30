@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useMotionValue, useTransform } from "motion/react";
 import { card, h2 } from "./ui";
+import { barHeight, barLevels, envelope, isVoiced } from "./waveform";
 
-/** Waveform from the design: [height px, voiced]. */
+/** The design pattern: drawn for the demo (no real clip) and while the real clip loads. [height px, voiced]. */
 const bars: ReadonlyArray<readonly [number, boolean]> = [
   [6, false], [6, false], [8, false], [6, false], [20, true], [28, true], [16, true], [6, false], [6, false], [8, false],
   [6, false], [6, false], [6, false], [6, false], [18, true], [12, true], [6, false], [6, false], [6, false], [6, false],
@@ -13,10 +14,53 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 /** One bar plus its gap, in px: the waveform repeats the design's pattern until it fills the row. */
 const BAR_STEP = 7;
 
-function Waveform({ played, count }: { played?: boolean; count: number }) {
+/**
+ * The loudness of the real clip, in fine slices (fetched and decoded in the browser once). `null` while it loads or if
+ * it cannot be read: the design pattern is drawn instead.
+ */
+function useClipEnvelope(src?: string): { env: number[] | null; local: string | null } {
+  const [env, setEnv] = useState<number[] | null>(null);
+  // The same file, kept in the page: the server sends it whole (no byte ranges), so the browser cannot jump inside the
+  // remote file; a local copy can be played from any point.
+  const [local, setLocal] = useState<string | null>(null);
+  useEffect(() => {
+    setEnv(null);
+    setLocal(null);
+    if (!src || typeof window === "undefined") return;
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    let cancelled = false;
+    let url: string | null = null;
+    const ctx = new Ctx();
+    fetch(src)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((buf) => {
+        if (!cancelled) {
+          url = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+          setLocal(url);
+        }
+        return ctx.decodeAudioData(buf.slice(0));
+      })
+      .then((audio) => {
+        if (!cancelled) setEnv(envelope(audio.getChannelData(0), 1200));
+      })
+      .catch(() => undefined)
+      .finally(() => void ctx.close().catch(() => undefined));
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [src]);
+  return { env, local };
+}
+
+function Waveform({ played, count, levels }: { played?: boolean; count: number; levels?: number[] | null }) {
+  const shape: Array<readonly [number, boolean]> = levels?.length
+    ? levels.map((l) => [barHeight(l), isVoiced(l)] as const)
+    : Array.from({ length: count }, (_, i) => bars[i % bars.length]!);
   return (
     <span className="flex items-center gap-[3px]" aria-hidden>
-      {Array.from({ length: count }, (_, i) => bars[i % bars.length]!).map(([h, voiced], i) => (
+      {shape.map(([h, voiced], i) => (
         <span
           key={i}
           className={`w-1 shrink-0 rounded-[2px] ${
@@ -42,6 +86,8 @@ export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }
   const clip = useTransform(progress, (p) => `inset(0 ${(100 - p * 100).toFixed(2)}% 0 0)`);
   const track = useRef<HTMLDivElement>(null);
   const [count, setCount] = useState(bars.length);
+  const { env, local } = useClipEnvelope(src);
+  const levels = env ? barLevels(env, count) : null;
 
   useEffect(() => {
     const el = track.current;
@@ -60,6 +106,55 @@ export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }
     if (el.paused) void el.play().catch(() => setFailed(true));
     else el.pause();
   };
+  /** Length of the clip in seconds: the real file once known, else what the server said. */
+  const total = () => {
+    const el = audio.current;
+    return el && Number.isFinite(el.duration) && el.duration > 0 ? el.duration : seconds;
+  };
+  const pendingSeek = useRef<number | null>(null);
+  /** Moves the clip to `fraction` (0 = start, 1 = end), playing or not. */
+  const seekTo = (fraction: number) => {
+    const f = Math.min(1, Math.max(0, fraction));
+    progress.set(f);
+    setElapsed(Math.floor(f * total()));
+    const el = audio.current;
+    if (!src || !el) return;
+    if (el.readyState < 1) {  // the file is not loaded yet: apply it as soon as its length is known
+      pendingSeek.current = f;
+      el.load();
+      return;
+    }
+    el.currentTime = f * total();
+  };
+  const dragging = useRef(false);
+  const fractionAt = (e: { clientX: number; currentTarget: HTMLElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return r.width > 0 ? (e.clientX - r.left) / r.width : 0;
+  };
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragging.current = true;
+    seekTo(fractionAt(e));
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);  // keep following the finger even outside the bars
+    } catch {
+      /* some pointers cannot be captured: dragging still works while over the bars */
+    }
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragging.current) seekTo(fractionAt(e));
+  };
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragging.current = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+  const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = 5 / total();
+    const keys: Record<string, number> = { ArrowRight: progress.get() + step, ArrowUp: progress.get() + step, ArrowLeft: progress.get() - step, ArrowDown: progress.get() - step, Home: 0, End: 1 };
+    if (!(e.key in keys)) return;
+    e.preventDefault();
+    seekTo(keys[e.key]!);
+  };
+
   const onTime = () => {
     const el = audio.current;
     if (!el) return;
@@ -89,15 +184,22 @@ export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }
     return () => cancelAnimationFrame(raf);
   }, [playing, seconds, progress, src]);
 
-  const started = playing || elapsed > 0;
+  const started = playing || elapsed > 0 || progress.get() > 0;
 
   return (
     <div className="flex items-center gap-4 rounded-md bg-paper px-4 py-3">
       {src && (
         <audio
           ref={audio}
-          src={src}
-          preload="none"
+          src={local ?? src}
+          preload="auto"
+          onLoadedMetadata={() => {
+            const el = audio.current;
+            if (el && pendingSeek.current !== null) {
+              el.currentTime = pendingSeek.current * total();
+              pendingSeek.current = null;
+            }
+          }}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
           onEnded={() => { setPlaying(false); setElapsed(0); progress.set(0); }}
@@ -125,16 +227,23 @@ export function TriagePlayer({ seconds, src }: { seconds: number; src?: string }
       </button>
       <div ref={track} className="flex h-8 min-w-0 grow basis-0 items-center overflow-hidden">
         <div
-          className="relative"
-          role="progressbar"
-          aria-label="Progresso da gravação"
+          className="relative cursor-pointer touch-none rounded-sm outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-strong"
+          role="slider"
+          tabIndex={0}
+          aria-label="Posição da gravação"
           aria-valuemin={0}
-          aria-valuemax={seconds}
+          aria-valuemax={Math.round(total())}
           aria-valuenow={elapsed}
+          aria-valuetext={`${clock(elapsed)} de ${clock(total())}`}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onKeyDown={onKey}
         >
-          <Waveform count={count} />
+          <Waveform count={count} levels={levels} />
           <motion.div className="absolute inset-0 flex items-center" style={{ clipPath: clip }}>
-            <Waveform played count={count} />
+            <Waveform played count={count} levels={levels} />
           </motion.div>
         </div>
       </div>
