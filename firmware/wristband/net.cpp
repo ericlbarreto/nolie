@@ -105,6 +105,7 @@ void netTask(void*) {
       if (lastWifiTry == 0 || now - lastWifiTry >= kWifiRetryMs) {
         lastWifiTry = now;
         Serial.println("wifi: connecting");
+        WiFi.disconnect();  // a try still running blocks a new one ("sta is connecting, cannot set config")
         WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
       }
       xQueueReset(streamQueue);  // nothing to stream to

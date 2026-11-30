@@ -1,20 +1,26 @@
-// Nolie wristband, stage 1 (docs/superpowers/specs/2026-11-19-fall-incident-system-design.md).
+// Nolie wristband (docs/superpowers/specs/2026-11-19-fall-incident-system-design.md).
 //
-// The detector (detector.h) and the local alarm work as they did in the calibrated v2 firmware.
-// New: every step is also SENT to the server (net.h, protocol.h) and the 30 s after an impact are
-// recorded and streamed (clip.h).
+// The detector (detector.h) and the local alarm work as they did in the calibrated v2 firmware. Every step is SENT to
+// the server (net.h, protocol.h) and the 30 s after an impact are recorded and streamed (clip.h).
 //
-// Stage 2 (triage): while the alarm counts down the screen asks "Voce esta bem?": A = "estou bem" (cancels),
-// B = "preciso de ajuda" (alerts the family at once). The server can show a short message (who was told) and
-// make the wristband beep.
-// Buttons in MONITOR: hold A for 1.5 s = SOS; B (right side): a short press LISTENS, hold 2 s simulates a fall.
-// Listening (listen.h): the wristband hears each phrase, sends it to the server and shows what the server understood.
-// While listening: B stops (or "Corrigir" while the answer can still be corrected), A = "Certo". A real or simulated
-// fall always wins: it stops the listening and records its clip.
-// Optional: with ENABLE_SERIAL_SIM=1, the serial commands SIM_FALL and SIM_SOS do the same.
+// Screens (ui.h): the Product Designer's spec v2 (~/OpenBot/Shared/nolie-pulseira-redesign/spec.md), portrait 135 x 240,
+// with accents. The buttons keep the functions they always had (LISTEN_WITH_A = 0, the default):
+//   Resting: B click = listen; B held 2 s = simulate a fall; A held 1.5 s = SOS.
+//   Listening (phrase after phrase): B = stop (Corrigir while the 10 s line runs); A = Certo; A held = SOS.
+//   "Tudo bem?": A = Tô bem; B = Ajuda. Alert sent: A = back to the resting screen.
+// With LISTEN_WITH_A = 1, the spec v2 proposal:
+//   Resting:          A click = Falar; A held 1.5 s = SOS; B held 2 s = simulate a fall (test, no label).
+//   Listening:        A = Parar (sends what was said); B = Cancelar (nothing is sent).
+//   Answer:           A = Ok; B = Corrigir while the 10 s line runs. "Não entendi": A = Falar, B = Sair.
+//   "Tudo bem?" (20 s, a fall or a spoken "socorro"): A = Tô bem; B = Ajuda; no answer = the family is alerted.
+//   Alert running:    A = Tô bem (ends the alert on the server); the screen follows the escalation the server reports.
+//   Battery low, no connection: A = Ok.
+// A real or simulated fall always wins: it stops the listening and records its clip.
+// Optional: with ENABLE_SERIAL_SIM=1, SIM_FALL, SIM_SOS, SIM_LISTEN, SIM_REC, SIM_MIC, SIM_UI <n> and SIM_SHOT (bench).
 
 #include <M5Unified.h>
 #include <esp_system.h>
+#include <time.h>
 
 #include "clip.h"
 #include "config.h"
@@ -22,8 +28,15 @@
 #include "listen.h"
 #include "net.h"
 #include "protocol.h"
+#include "ui.h"
 
 using namespace nolie;
+
+// 0 (default) = the buttons as they always were: B click listens (phrase after phrase), B again stops, A = Certo and
+// B = Corrigir inside the 10 s, A held = SOS, B held 2 s = simulate a fall. 1 = the spec v2 proposal (A = Falar).
+#ifndef LISTEN_WITH_A
+#define LISTEN_WITH_A 0
+#endif
 
 enum class Mode { MONITOR, CHECKING, ALARM, SENT, LISTEN };
 
@@ -34,22 +47,43 @@ static Detector detector;
 static char bootId[12];
 static uint32_t seq = 0;
 
-static std::string incidentRef;  // id of the fall_detected event of the current fall
+static std::string incidentRef;  // id of the event that opened the current incident (fall_detected or sos)
 static float impactG = 0;
-static char sentReason[12] = "";
-
-// A short message from the server (who was told, who answered), shown at the bottom of the screen for a while.
-static char visorText[64] = "";
-static uint32_t visorUntil = 0;
-static uint32_t lastVisorDraw = 0;
 
 static uint32_t lastBeep = 0;
 static uint32_t lastDraw = 0;
 static uint32_t lastHeartbeat = 0;
-static uint32_t lastBanner = 0;
+static uint32_t bootUntil = 0;
+static bool clockStarted = false;  // NTP starts once Wi-Fi is up: starting it while Wi-Fi boots crashes the network stack
 // false when DEVICE_ID or the boot id is invalid: network, events and clips are then off, but the
 // detector and the local alarm keep working (the wristband must stay autonomous).
 static bool serverOk = true;
+
+// What the server last said about the running alert (show_message with the structured fields).
+struct AlertInfo {
+  std::string kind;  // notified, calling, answered, acknowledged, samu, resolved; empty = nothing yet
+  std::string who;
+  std::string chip;
+  std::vector<EscalationRow> rows;
+};
+static AlertInfo alert;
+static bool okSent = false;  // "Tô bem" was pressed during the alert: the screen says it ended
+
+// Resting screen notices.
+static bool batteryAck = false;
+static uint32_t offlineSince = 0;
+static bool offlineAck = false;
+
+// A short plain message over the current screen ("Corrigido.", "Parei de ouvir."), then back to rest.
+static char noticeTitle[48] = "";
+static char noticeBody[96] = "";
+static uint32_t noticeUntil = 0;
+
+static void notice(const char* title, const char* body, uint32_t ms) {
+  snprintf(noticeTitle, sizeof(noticeTitle), "%s", title);
+  snprintf(noticeBody, sizeof(noticeBody), "%s", body);
+  noticeUntil = millis() + ms;
+}
 
 static EventHeader nextHeader() {
   seq++;
@@ -78,7 +112,6 @@ static void setMode(Mode next) {
   mode = next;
   modeSince = millis();
   lastDraw = 0;
-  M5.Display.fillScreen(TFT_BLACK);
 }
 
 static void beep(int freq, int ms) {
@@ -91,7 +124,16 @@ static void beep(int freq, int ms) {
   M5.Speaker.tone(freq, ms);
 }
 
+// The buttons, as the person sees them on the bar.
+static m5::Button_Class& talkButton() { return LISTEN_WITH_A ? M5.BtnA : M5.BtnB; }
+static m5::Button_Class& otherButton() { return LISTEN_WITH_A ? M5.BtnB : M5.BtnA; }
+
 // ---- what happens when a fall is sensed ----------------------------------------------------
+
+static void startAlert() {
+  alert = AlertInfo();
+  okSent = false;
+}
 
 static void onImpact(float g, bool strong, uint32_t freeFallMs) {
   impactG = g;
@@ -101,6 +143,7 @@ static void onImpact(float g, bool strong, uint32_t freeFallMs) {
   // If fall_detected was dropped there is no incident on the server to attach the clip to:
   // record it without a reference (jsonAudioStart omits an empty incident_ref).
   if (serverOk) clipStart(queued ? incidentRef : std::string());  // 30 s of audio, streamed while recording
+  startAlert();
   setMode(Mode::CHECKING);
 }
 
@@ -123,9 +166,10 @@ static void onChecked(float mad, float gyroMedian, bool calm) {
 
 static void sendSos() {
   EventHeader h = nextHeader();
+  startAlert();
+  incidentRef = eventId(h);  // the SOS opens the incident: "Tô bem" later refers to it
   emit(h, jsonSos(h));
   impactG = 0;
-  snprintf(sentReason, sizeof(sentReason), "SOS");
   beep(1500, 800);
   setMode(Mode::SENT);
 }
@@ -137,232 +181,275 @@ static void simulateFall() {
   onChecked(0.009f, 3.0f, true);
 }
 
-// ---- screens -------------------------------------------------------------------------------
+// ---- the resting screen ---------------------------------------------------------------------
 
-static void drawMonitor(float mag) {
-  if (millis() - lastDraw < 250) return;
+static const char* const kWeekdays[] = {"domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"};
+static const char* const kMonths[] = {"janeiro", "fevereiro", "março", "abril", "maio", "junho",
+                                      "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"};
+
+static bool clockNow(struct tm* t) { return getLocalTime(t, 0) && t->tm_year >= 124; }
+
+static bool charging() { return M5.Power.isCharging() == m5::Power_Class::is_charging; }
+
+static void drawHome() {
+  if (millis() - lastDraw < 400) return;
   lastDraw = millis();
-  auto& d = M5.Display;
-  d.setTextSize(2);
-  d.setCursor(0, 0);
-  d.setTextColor(TFT_GREEN, TFT_BLACK);
-  d.println("MONITORANDO    ");
-  d.setTextColor(TFT_WHITE, TFT_BLACK);
-  d.printf("|a| %4.2f g   \n", mag);
-  d.printf("Bateria %3d%%  \n", (int)M5.Power.getBatteryLevel());
-  d.setTextColor(netConnected() ? TFT_GREEN : TFT_ORANGE, TFT_BLACK);
-  d.println(netConnected() ? "online     " : "sem rede   ");
-  d.setTextSize(1);
-  d.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  d.println("B: escutar    A(segurar): SOS");
-  d.println("B(segurar 2s): simular queda");
+  const int battery = (int)M5.Power.getBatteryLevel();
+  const bool online = serverOk && netConnected();
+  if (millis() < bootUntil) {
+    struct tm t;
+    const char* greeting = "Olá,";
+    if (clockNow(&t)) greeting = t.tm_hour < 5 ? "Boa noite," : t.tm_hour < 12 ? "Bom dia," : t.tm_hour < 18 ? "Boa tarde," : "Boa noite,";
+    ui::boot(greeting, "Seu José");
+    return;
+  }
+  // Notices first: a battery that is running out, then a connection lost for a minute. A = Ok hides them.
+  if (battery > 20 || charging()) batteryAck = false;
+  if (online) {
+    offlineSince = 0;
+    offlineAck = false;
+  } else if (!offlineSince) {
+    offlineSince = millis();
+  }
+  if (battery >= 0 && battery <= 15 && !charging() && !batteryAck) {
+    ui::batteryLow(battery, {"Ok", nullptr, nullptr});
+    return;
+  }
+  if (offlineSince && millis() - offlineSince > 60000 && !offlineAck) {
+    ui::offline("Não consigo avisar a família agora.", {"Ok", nullptr, nullptr});
+    return;
+  }
+  if (charging()) {
+    ui::charging(battery);
+    return;
+  }
+  struct tm t;
+  char clock[8] = "--:--", date[24] = "";
+  const char* weekday = "";
+  if (clockNow(&t)) {
+    snprintf(clock, sizeof(clock), "%02d:%02d", t.tm_hour, t.tm_min);
+    snprintf(date, sizeof(date), "%d de %s", t.tm_mday, kMonths[t.tm_mon % 12]);
+    weekday = kWeekdays[t.tm_wday % 7];
+  }
+  ui::home(clock, weekday, date, battery, online, online ? "Tudo certo" : "Sem conexão", !online,
+           LISTEN_WITH_A ? ui::Bar{"Falar", nullptr, "segure A: SOS"} : ui::Bar{"segure SOS", "Falar", nullptr});
 }
 
-static void drawChecking() {
+/// A = Ok on a notice of the resting screen. True if the press was used.
+static bool ackHomeNotice() {
+  const int battery = (int)M5.Power.getBatteryLevel();
+  if (battery >= 0 && battery <= 15 && !charging() && !batteryAck) {
+    batteryAck = true;
+    lastDraw = 0;
+    return true;
+  }
+  if (offlineSince && millis() - offlineSince > 60000 && !offlineAck) {
+    offlineAck = true;
+    lastDraw = 0;
+    return true;
+  }
+  return false;
+}
+
+// ---- the alert screens ------------------------------------------------------------------------
+
+static void drawAlert() {
   if (millis() - lastDraw < 300) return;
   lastDraw = millis();
-  M5.Display.setTextSize(2);
-  M5.Display.setCursor(0, 0);
-  M5.Display.setTextColor(TFT_YELLOW, TFT_BLACK);
-  M5.Display.println("Impacto!");
-  M5.Display.println("Conferindo...");
+  const ui::Bar okBar{LISTEN_WITH_A ? "Tô bem" : "Ok", nullptr, nullptr};
+  if (okSent || alert.kind == "resolved") {
+    ui::allGood(okSent ? "Encerrei o alerta. A família vê no painel que está tudo bem." : "O alerta foi encerrado.", {"Ok", nullptr, nullptr});
+    return;
+  }
+  if (alert.kind == "samu") {
+    ui::noAnswer(okBar);
+    return;
+  }
+  if (alert.kind == "answered" || alert.kind == "acknowledged") {
+    char title[64];
+    snprintf(title, sizeof(title), "%s %s", alert.who.empty() ? "Alguém" : alert.who.c_str(), alert.kind == "answered" ? "atendeu" : "viu o alerta");
+    ui::helpComing(title, alert.kind == "answered" ? "Está indo até você." : "Vai falar com você.", {"Ok", nullptr, nullptr});
+    return;
+  }
+  if (alert.kind == "calling" || alert.kind == "notified") {
+    char title[64];
+    snprintf(title, sizeof(title), "%s %s", alert.kind == "calling" ? "Ligando para" : "Avisando", alert.who.c_str());
+    ui::Row rows[6];
+    int n = 0;
+    for (const auto& r : alert.rows) {
+      if (n >= 6) break;
+      const bool samu = r.name.rfind("SAMU", 0) == 0;
+      const char* state = r.state == 0 ? (r.call ? "ligou" : "mensagem") : r.state == 1 ? (r.call ? "ligando…" : "enviando…") : samu ? "se ninguém" : "depois";
+      rows[n++] = {r.name.c_str(), state, (uint8_t)r.state};
+    }
+    ui::calling(alert.chip.empty() ? "Pedido de ajuda" : alert.chip.c_str(), title, rows, n, okBar);
+    return;
+  }
+  ui::sos("Pedi ajuda à família.", "Fique onde está.", okBar);
 }
 
-static void drawAlarm() {
-  uint32_t elapsed = millis() - modeSince;
-  int left = elapsed >= CANCEL_MS ? 0 : (CANCEL_MS - elapsed + 999) / 1000;
-  if (millis() - lastDraw < 200) return;
-  lastDraw = millis();
-  auto& d = M5.Display;
-  bool flash = (millis() / 400) % 2;
-  uint16_t bg = flash ? TFT_RED : TFT_MAROON;
-  d.fillScreen(bg);
-  d.setTextColor(TFT_WHITE, bg);
-  d.setTextSize(2);
-  d.setCursor(4, 6);
-  d.println("Voce esta bem?");
-  d.setTextSize(4);
-  d.setCursor(90, 34);
-  d.printf("%d", left);
-  d.setTextSize(2);
-  d.setCursor(4, 86);
-  d.println("A: estou bem");
-  d.setCursor(4, 108);
-  d.println("B: preciso de ajuda");
-}
-
-static void drawSent() {
-  if (millis() - lastDraw < 500) return;
-  lastDraw = millis();
-  auto& d = M5.Display;
-  d.setTextSize(2);
-  d.setCursor(0, 0);
-  d.setTextColor(TFT_RED, TFT_BLACK);
-  d.println("ALERTA ENVIADO");
-  d.setTextColor(TFT_WHITE, TFT_BLACK);
-  d.printf("Motivo: %s\n", sentReason);
-  d.setTextColor(netConnected() ? TFT_GREEN : TFT_ORANGE, TFT_BLACK);
-  d.println(netConnected() ? "online" : "sem rede (na fila)");
-  d.setTextSize(1);
-  d.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  d.println("\nA: voltar a monitorar");
-}
-
-// Persistent banner on the bottom line, redrawn so the alarm screens (which clear the display) never hide it.
-static void drawConfigBanner() {
-  if (serverOk || millis() - lastBanner < 200) return;
-  lastBanner = millis();
-  M5.Display.setTextSize(1);
-  M5.Display.setTextColor(TFT_WHITE, TFT_RED);
-  M5.Display.setCursor(0, 125);
-  M5.Display.print("CONFIG ERR: server events off");
-}
+// ---- listening --------------------------------------------------------------------------------
 
 #if ENABLE_LISTEN
-// ---- listening -----------------------------------------------------------------------------------------------
+static bool talkPressedHere = false;      // the press began on the resting screen: its release may start listening
+static bool listenStoppedByUser = false;  // A = Parar while speaking: the last phrase is still on its way
+static bool listenResultPending = false;  // a phrase is still with the server: its answer shows when it arrives
+static uint32_t resultSince = 0;
 
-static uint32_t listenIdleSince = 0;
-// B starts listening on release ("clicked"), but stops it on press. Without this, the release of the press that stopped
-// the session lands on the main screen as a new click and starts listening again at once.
-static bool bPressedOnMonitor = false;
-static bool listenStopping = false;       // B asked to stop: leave for the main screen as soon as the microphone is closed
-static bool listenResultPending = false;  // the last phrase is still with the server: its answer is shown on the main screen
-static uint32_t lastListenDraw = 0;
+// The three steps between speaking and the answer, as the wristband always showed them (plus the agent's own step).
+static const char* stepLabel(ListenState s) {
+  return s == ListenState::Sending ? "Enviando…" : s == ListenState::Waiting ? "Analisando…" : "Preparando a resposta…";
+}
+/// A slow breath for the voice animation when the microphone is closed (the phrase is with the server).
+static float idleWave(uint32_t now) { return 0.12f + 0.08f * sinf(now / 450.0f); }
 
 static void startListening() {
-  if (listenStart()) {
-    listenIdleSince = 0;
-    listenStopping = false;
+  if (listenStart(LISTEN_WITH_A != 0)) {  // classic: phrase after phrase until B
+    listenStoppedByUser = false;
     listenResultPending = false;
+    resultSince = 0;
+    noticeUntil = 0;
     setMode(Mode::LISTEN);
     return;
   }
-  // Why not: the message is shown at the bottom of the monitor for a few seconds.
   const ListenView v = listenView();
-  snprintf(visorText, sizeof(visorText), "%s", v.note[0] ? v.note : "escuta indisponivel");
-  visorUntil = millis() + 3000;
-  lastVisorDraw = 0;
+  notice(v.note[0] && strstr(v.note, "rede") ? "Sem conexão." : "Agora não dá.", "Tente de novo em instantes.", 3000);
 }
 
-static void drawListen(const ListenView& v) {
-  if (millis() - lastListenDraw < 120) return;
-  lastListenDraw = millis();
-  auto& d = M5.Display;
-  d.setTextWrap(true);
-
-  // Title line: what the wristband is doing now.
-  const char* label = "OUVINDO";
-  uint16_t color = TFT_GREEN;
-  switch (v.state) {
-    case ListenState::Speaking: label = "OUVINDO..."; color = TFT_ORANGE; break;
-    case ListenState::Sending: label = "ENVIANDO"; color = TFT_YELLOW; break;
-    case ListenState::Waiting: label = "ANALISANDO"; color = TFT_CYAN; break;
-    case ListenState::Result: label = "ENTENDI"; color = TFT_GREEN; break;
-    case ListenState::Off: label = v.active ? "OUVINDO" : "ENCERRADO"; color = TFT_DARKGREY; break;
-    default: break;
-  }
-  d.fillRect(0, 0, d.width(), 20, TFT_BLACK);
-  d.setTextSize(2);
-  d.setTextColor(color, TFT_BLACK);
-  d.setCursor(0, 0);
-  d.print(label);
-  d.setTextSize(1);
-  d.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  d.setCursor(170, 4);
-  d.printf("%u frase%s", (unsigned)v.phrases, v.phrases == 1 ? "" : "s");
-
-  // Microphone level.
-  const int barW = d.width() - 8;
-  d.drawRect(3, 22, barW + 2, 10, TFT_DARKGREY);
-  d.fillRect(4, 23, barW, 8, TFT_BLACK);
-  const int w = (barW * v.level) / 100;
-  d.fillRect(4, 23, w, 8, v.level > 85 ? TFT_RED : TFT_GREEN);
-
-  // The server's answer (plain ASCII: the font has no accents).
-  d.fillRect(0, 36, d.width(), 78, TFT_BLACK);
-  if (v.title[0]) {
-    d.setTextSize(2);
-    d.setTextColor(TFT_WHITE, TFT_BLACK);
-    d.setCursor(0, 38);
-    d.print(v.title);
-    d.setTextSize(1);
-    d.setTextColor(TFT_CYAN, TFT_BLACK);
-    d.setCursor(0, 82);
-    d.print(v.subtitle);
-  } else {
-    d.setTextSize(1);
-    d.setTextColor(TFT_DARKGREY, TFT_BLACK);
-    d.setCursor(0, 42);
-    d.print(v.state == ListenState::Off ? "" : "Fale uma frase e faca uma pausa.");
-  }
-  if (v.note[0]) {
-    d.setTextSize(1);
-    d.setTextColor(TFT_ORANGE, TFT_BLACK);
-    d.setCursor(0, 100);
-    d.print(v.note);
-  }
-  if (v.needsCaregiver && v.title[0]) {
-    d.setTextSize(1);
-    d.setTextColor(TFT_YELLOW, TFT_BLACK);
-    d.setCursor(0, 100);
-    d.print("Um cuidador vai conferir.");
-  }
-
-  // Buttons.
-  d.fillRect(0, 117, d.width(), 18, TFT_BLACK);
-  d.setTextSize(1);
-  d.setCursor(0, 120);
-  if (v.decisionLeftMs > 0) {
-    d.setTextColor(TFT_YELLOW, TFT_BLACK);
-    d.printf("A: Certo   B: Corrigir  (%us)", (unsigned)((v.decisionLeftMs + 999) / 1000));
-  } else {
-    d.setTextColor(TFT_DARKGREY, TFT_BLACK);
-    d.printf("B: parar   A(segurar): SOS");
-  }
+static void backHome() {
+  resultSince = 0;
+  setMode(Mode::MONITOR);
 }
 
-// Buttons and screen while listening. A fall (handled before this runs) already stopped the session.
+// The listening screens: 03 listening, 03d one moment, 04 noted, 04b I will check, 04c did not understand, 04d stopped.
 static void handleListening(uint32_t now) {
   const ListenView v = listenView();
+  const bool pending = v.state == ListenState::Sending || v.state == ListenState::Waiting || v.state == ListenState::Composing;
 
-  if (M5.BtnA.pressedFor(SOS_HOLD_MS)) {
-    listenAbort();
-    sendSos();
-    return;
-  }
-  if (M5.BtnA.wasPressed()) listenDecide(true);                                           // "Certo"
-  if (M5.BtnB.wasPressed() && !listenDecide(false)) { listenStop(); listenStopping = true; }  // "Corrigir" if it can, else stop
-  if (M5.BtnB.wasHold()) { listenStop(); listenStopping = true; }
-
-  // The session is over and nothing is on its way to the server: leave once the last answer was read.
-  const bool pending = v.state == ListenState::Sending || v.state == ListenState::Waiting;
-  // Stopped with B: back to the main screen at once. A phrase still with the server finishes in the background.
-  if (!v.active && (listenStopping || pending)) {
-    snprintf(visorText, sizeof(visorText), "%s", pending ? "Escuta parada. Enviando a ultima frase..." : "Escuta parada.");
-    visorUntil = millis() + (pending ? 20000 : 2500);
-    lastVisorDraw = 0;
-    listenResultPending = pending;
-    listenStopping = false;
-    listenIdleSince = 0;
-    setMode(Mode::MONITOR);
-    return;
-  }
-  if (!v.active && !pending) {
-    if (!listenIdleSince) listenIdleSince = now;
-    if (v.state == ListenState::Off || now - listenIdleSince > 4000) {
-      if (v.note[0]) {
-        snprintf(visorText, sizeof(visorText), "%s", v.note);
-        visorUntil = millis() + 3000;
-        lastVisorDraw = 0;
-      }
-      listenIdleSince = 0;
-      setMode(Mode::MONITOR);
+#if !LISTEN_WITH_A
+  if (v.active) {  // classic buttons, as they always were
+    if (M5.BtnA.pressedFor(SOS_HOLD_MS)) {
+      listenAbort();
+      sendSos();
       return;
     }
-  } else {
-    listenIdleSince = 0;
+    if (M5.BtnA.wasPressed()) listenDecide(true);  // "Certo"
+    if (M5.BtnB.wasPressed() && !listenDecide(false)) {  // "Corrigir" if it can, else stop
+      listenStop();
+      if (pending) {  // the last phrase is still with the server: its answer shows on the resting screen
+        listenResultPending = true;
+        notice("Parei de ouvir.", "Estou enviando a última frase.", 3000);
+      } else {
+        notice("Parei de ouvir.", "", 1500);
+      }
+      backHome();
+      return;
+    }
+    if (millis() - lastDraw >= 60) {
+      lastDraw = millis();
+      const bool window = v.decisionLeftMs > 0;
+      if (v.state == ListenState::Result || window) {
+        if (v.heardNothing) ui::message("Não entendi.", "Pode falar de novo.", {nullptr, "Parar", nullptr});
+        else if (v.needsCaregiver) ui::noted(v.quote[0] ? v.quote : v.title, v.subtitle, false, -1, {nullptr, "Parar", nullptr});
+        else ui::noted(v.quote[0] ? v.quote : v.title, v.subtitle, true, window ? v.decisionLeftMs / 10000.0f : -1.0f,
+                       {window ? "Certo" : nullptr, window ? "Corrigir" : "Parar", nullptr});
+      } else if (pending) {
+        ui::listening(stepLabel(v.state), "", v.level / 100.0f, now, {"segure SOS", "Parar", nullptr});
+      } else {
+        const bool speaking = v.state == ListenState::Speaking;
+        ui::listening(speaking ? "Estou ouvindo" : "Pode falar", "Faça uma pausa e eu anoto.", v.level / 100.0f, now,
+                      {"segure SOS", "Parar", nullptr});
+      }
+    }
+    return;
   }
-  drawListen(v);
+#endif
+  if (v.active) {  // 03: listening
+    if (talkButton().wasPressed()) {  // "Parar": what was said is sent
+      listenStoppedByUser = v.state == ListenState::Speaking;
+      listenStop();
+    } else if (otherButton().wasPressed()) {  // "Cancelar": nothing is sent
+      listenAbort();
+      notice("Cancelado.", "Não enviei nada.", 2000);
+      backHome();
+      return;
+    }
+    if (millis() - lastDraw >= 50) {
+      lastDraw = millis();
+      const bool speaking = v.state == ListenState::Speaking || now - modeSince > 1500;
+      ui::listening(speaking ? "Estou ouvindo" : "Pode falar", "Pare de falar e eu anoto.", v.level / 100.0f, now,
+                    LISTEN_WITH_A ? ui::Bar{"Parar", "Cancelar", nullptr} : ui::Bar{"Cancelar", "Parar", nullptr});
+    }
+    return;
+  }
+
+  if (pending) {
+    if (listenStoppedByUser) {  // 04d: stopped mid-phrase; the answer shows on the resting screen when it comes
+      listenResultPending = true;
+      listenStoppedByUser = false;
+      notice("Parei de ouvir.", "Estou enviando a última frase.", 3000);
+      backHome();
+      return;
+    }
+    if (millis() - lastDraw >= 50) {
+      lastDraw = millis();
+      ui::listening(stepLabel(v.state), "", idleWave(now), now, {});  // 03d: the states it always showed, on the voice animation
+    }
+    return;
+  }
+
+  if (v.state == ListenState::Result) {
+    if (!resultSince) resultSince = now;
+    const bool window = v.decisionLeftMs > 0;
+    if (v.heardNothing) {  // 04c
+      if (talkButton().wasPressed()) {
+        startListening();
+        return;
+      }
+      if (otherButton().wasPressed() || now - resultSince > 10000) {
+        backHome();
+        return;
+      }
+      if (millis() - lastDraw >= 300) {
+        lastDraw = millis();
+        ui::message("Não entendi.", "Fale de novo, mais perto da pulseira.",
+                    LISTEN_WITH_A ? ui::Bar{"Falar", "Sair", nullptr} : ui::Bar{"Sair", "Falar", nullptr});
+      }
+      return;
+    }
+    if (M5.BtnA.wasPressed()) {  // Ok (Certo if the 10 s are still running)
+      if (window) listenDecide(true);
+      backHome();
+      return;
+    }
+    if (window && M5.BtnB.wasPressed()) {  // Corrigir
+      listenDecide(false);
+      notice("Corrigido.", "Não vou fazer nada com essa frase.", 2500);
+      backHome();
+      return;
+    }
+    if (!window && now - resultSince > (v.needsCaregiver ? 10000u : 4000u)) {
+      backHome();
+      return;
+    }
+    if (millis() - lastDraw >= 100) {
+      lastDraw = millis();
+      const char* quote = v.quote[0] ? v.quote : v.title;
+      const float left = window ? v.decisionLeftMs / 10000.0f : -1.0f;
+      if (v.needsCaregiver) ui::noted(quote, v.subtitle, false, -1, {"Ok", nullptr, nullptr});  // 04b
+      else ui::noted(quote, v.subtitle, true, left, {"Ok", window ? "Corrigir" : nullptr, nullptr});  // 04
+    }
+    return;
+  }
+
+  // The session ended with no phrase: silence, no network, the microphone failed or the server did not answer.
+  if (v.note[0] && strcmp(v.note, "escuta encerrada") != 0) {
+    notice(strstr(v.note, "rede") ? "Sem conexão." : "Não consegui agora.", "Tente de novo em instantes.", 3000);
+  } else {
+    if (v.phrases > 0) notice("Escuta encerrada.", "", 1500);
+    else notice("Não ouvi nada.", LISTEN_WITH_A ? "Aperte A e fale perto da pulseira." : "Aperte B e fale perto da pulseira.", 3000);
+  }
+  backHome();
 }
 #endif
 
@@ -370,29 +457,18 @@ static void handleListening(uint32_t now) {
 
 static void handleCommand(const ServerCommand& c) {
   if (c.name == "show_message") {
-    snprintf(visorText, sizeof(visorText), "%s", c.text.c_str());
-    const int seconds = c.seconds < 1 ? 1 : (c.seconds > 60 ? 60 : c.seconds);
-    visorUntil = millis() + (uint32_t)seconds * 1000;
-    lastVisorDraw = 0;
+    if (!c.kind.empty()) {  // the redesigned alert screens
+      alert.kind = c.kind;
+      if (!c.who.empty()) alert.who = c.who;
+      if (!c.chip.empty()) alert.chip = c.chip;
+      if (!c.steps.empty()) alert.rows = parseSteps(c.steps);
+      lastDraw = 0;
+      if (mode == Mode::MONITOR && c.kind != "resolved") setMode(Mode::SENT);  // an alert opened elsewhere (a caregiver)
+    }
   } else if (c.name == "ring") {
     const int seconds = c.seconds < 1 ? 1 : (c.seconds > 30 ? 30 : c.seconds);
     beep(2000, seconds * 1000);
   }
-}
-
-// The bottom of the screen shows the server's message while it is fresh. The alarm screen clears the whole
-// display on its own, so this is drawn on the monitor and sent screens only. The font has no accents.
-static void drawServerMessage() {
-  if (millis() - lastVisorDraw < 500) return;
-  lastVisorDraw = millis();
-  auto& d = M5.Display;
-  const bool active = visorText[0] != '\0' && (int32_t)(visorUntil - millis()) > 0;
-  d.fillRect(0, 84, d.width(), 50, TFT_BLACK);
-  if (!active) return;
-  d.setTextSize(2);
-  d.setTextColor(TFT_CYAN, TFT_BLACK);
-  d.setCursor(0, 86);
-  d.print(visorText);
 }
 
 // ---- setup and loop ------------------------------------------------------------------------
@@ -401,15 +477,12 @@ void setup() {
   auto cfg = M5.config();
   M5.begin(cfg);
   Serial.begin(115200);
-  M5.Display.setRotation(1);
+  ui::begin();
   M5.Speaker.setVolume(200);
-#if ENABLE_LISTEN
-  M5.BtnB.setHoldThresh(BTN_B_HOLD_MS);  // a short press of B listens; holding it simulates a fall
-#endif
+  M5.BtnB.setHoldThresh(BTN_B_HOLD_MS);  // B held 2 s simulates a fall
 
   if (!M5.Imu.isEnabled()) {
-    M5.Display.setTextColor(TFT_RED, TFT_BLACK);
-    M5.Display.println("IMU nao encontrado");
+    ui::message("Sensor com defeito.", "A detecção de queda não funciona. Avise a família.", {});
     Serial.println("ERRO: IMU nao encontrado");
     while (true) delay(1000);
   }
@@ -432,10 +505,41 @@ void setup() {
 
   Serial.printf("Nolie pulseira iniciada, boot %s\n", bootId);
   beep(1000, 100);
+  bootUntil = millis() + 2500;
   setMode(Mode::MONITOR);
 }
 
 #if ENABLE_SERIAL_SIM
+// Bench: every screen with sample data, sent over USB to be seen on a computer (firmware/tools/screens.py).
+static void benchScreen(int n) {
+  const ui::Bar ok{"Ok", nullptr, nullptr};
+  ui::Row rows[] = {{"Maria", "mensagem", 0}, {"Pedro", "ligando…", 1}, {"SAMU 192", "se ninguém", 2}};
+  switch (n) {
+    case 1: ui::boot("Bom dia,", "Seu José"); break;
+    case 2: ui::home("14:32", "domingo", "29 de novembro", 78, true, "Tudo certo", false, {"segure SOS", "Falar", nullptr}); break;
+    case 3: ui::listening("Estou ouvindo", "Faça uma pausa e eu anoto.", 0.6f, 1234, {"segure SOS", "Parar", nullptr}); break;
+    case 4: ui::listening("Analisando…", "", 0.15f, 700, {"segure SOS", "Parar", nullptr}); break;
+    case 19: ui::listening("Enviando…", "", 0.3f, 1500, {"segure SOS", "Parar", nullptr}); break;
+    case 20: ui::listening("Preparando a resposta…", "", 0.1f, 2300, {"segure SOS", "Parar", nullptr}); break;
+    case 5: ui::noted("O remédio da pressão tá acabando.", "Vou avisar a Maria.", true, 0.6f, {"Certo", "Corrigir", nullptr}); break;
+    case 6: ui::noted("Acabou aquele remédio branco.", "Não sei qual é. Vou perguntar para a Maria.", false, -1, {nullptr, "Parar", nullptr}); break;
+    case 7: ui::message("Não entendi.", "Pode falar de novo.", {nullptr, "Parar", nullptr}); break;
+    case 8: ui::message("Parei de ouvir.", "Estou enviando a última frase.", {}); break;
+    case 9: ui::fallCheck(14, 20, {"Tô bem", "Ajuda", nullptr}); break;
+    case 10: ui::sos("Pedi ajuda à família.", "Fique onde está.", ok); break;
+    case 11: ui::calling("Possível queda", "Ligando para Pedro", rows, 3, ok); break;
+    case 12: ui::helpComing("Pedro atendeu", "Está indo até você.", ok); break;
+    case 13: ui::allGood("Não avisei ninguém.", ok); break;
+    case 14: ui::noAnswer(ok); break;
+    case 15: ui::batteryLow(15, ok); break;
+    case 16: ui::charging(78); break;
+    case 17: ui::offline("Não consigo avisar a família agora.", ok); break;
+    case 18: ui::holdHint("Segure para pedir ajuda", "Solte para cancelar."); break;
+    default: return;
+  }
+  ui::dumpLastScreen();
+}
+
 static void readSerialCommands() {
   static String line;
   while (Serial.available()) {
@@ -444,6 +548,8 @@ static void readSerialCommands() {
       line.trim();
       if (line == "SIM_FALL" && mode == Mode::MONITOR) simulateFall();
       else if (line == "SIM_SOS" && mode == Mode::MONITOR) sendSos();
+      else if (line.startsWith("SIM_UI ")) benchScreen(line.substring(7).toInt());
+      else if (line == "SIM_SHOT") ui::dumpLastScreen();
 #if ENABLE_LISTEN
       else if (line == "SIM_LISTEN" && mode == Mode::MONITOR) startListening();  // bench: start listening without the button
       else if (line.startsWith("SIM_MIC ")) {  // bench: SIM_MIC <oversampling> <magnification> <noise filter>
@@ -488,6 +594,11 @@ void loop() {
   readSerialCommands();
 #endif
 
+  if (serverOk && !clockStarted && netConnected()) {
+    clockStarted = true;
+    configTzTime("<-03>3", "pool.ntp.org", "time.google.com");  // the clock of the resting screen (Brasília)
+  }
+
   ServerCommand command;
   while (serverOk && netPopCommand(&command)) handleCommand(command);
 
@@ -496,12 +607,13 @@ void loop() {
     case Mode::CHECKING:
     case Mode::LISTEN: {
 #if ENABLE_LISTEN
-      // "Socorro, cai" heard: the same "Voce esta bem?" countdown as a fall, then an SOS if nobody answers.
+      // "Socorro, cai" heard: the same "Tudo bem?" countdown as a fall, then an SOS if nobody answers.
       if ((mode == Mode::LISTEN || mode == Mode::MONITOR) && listenTakeUrgent()) {
         Serial.println("voz: frase urgente, perguntando se esta bem");
         listenAbort();
         listenResultPending = false;
         alarmFromVoice = true;
+        startAlert();
         setMode(Mode::ALARM);
         beep(2000, 200);
         break;
@@ -517,34 +629,58 @@ void loop() {
         onChecked(e.mad_g, e.gyro_median_dps, e.calm);
       }
       if (mode == Mode::MONITOR) {
-#if ENABLE_LISTEN
-        if (listenResultPending) {  // the answer to the last phrase, once the server has it
-          const ListenView lv = listenView();
-          if (lv.state == ListenState::Result && lv.title[0]) {
-            snprintf(visorText, sizeof(visorText), "%s - %s", lv.title, lv.subtitle);
-            visorUntil = millis() + 8000;
-            lastVisorDraw = 0;
-            listenResultPending = false;
-          } else if (lv.active || (lv.state != ListenState::Sending && lv.state != ListenState::Waiting)) {
-            if (lv.note[0]) { snprintf(visorText, sizeof(visorText), "%s", lv.note); visorUntil = millis() + 4000; lastVisorDraw = 0; }
-            listenResultPending = false;
+        // A short notice ("Corrigido.", "Parei de ouvir.") stays a moment; any button skips it.
+        if ((int32_t)(noticeUntil - now) > 0) {
+          if (M5.BtnA.wasPressed() || M5.BtnB.wasPressed()) noticeUntil = 0;
+          else if (now - lastDraw >= 300) {
+            lastDraw = now;
+            ui::message(noticeTitle, noticeBody, {});
           }
+          break;
         }
-        if (M5.BtnB.wasPressed()) bPressedOnMonitor = true;  // this press began here: its release may start listening
-#endif
-        if (M5.BtnA.pressedFor(SOS_HOLD_MS)) sendSos();
 #if ENABLE_LISTEN
-        else if (M5.BtnB.wasHold()) { bPressedOnMonitor = false; simulateFall(); }
-        else if (M5.BtnB.wasClicked() && bPressedOnMonitor) { bPressedOnMonitor = false; startListening(); }
-#else
-        else if (M5.BtnB.wasPressed()) simulateFall();
+        if (listenResultPending && listenView().state == ListenState::Result) {  // the answer to the last phrase came
+          listenResultPending = false;
+          resultSince = 0;
+          setMode(Mode::LISTEN);
+          break;
+        }
+        if (talkButton().wasPressed()) talkPressedHere = true;
+#endif
+        if (M5.BtnA.pressedFor(SOS_HOLD_MS)) {
+#if ENABLE_LISTEN
+          talkPressedHere = false;
+#endif
+          sendSos();
+        } else if (M5.BtnB.wasHold()) {
+#if ENABLE_LISTEN
+          talkPressedHere = false;
+#endif
+          simulateFall();
+        } else if (M5.BtnA.isPressed() && M5.BtnA.pressedFor(400)) {  // on the way to SOS: say what letting go does
+          if (now - lastDraw >= 100) {
+            lastDraw = now;
+            ui::holdHint("Segure para pedir ajuda", "Solte para cancelar.");
+          }
+        } else if (M5.BtnA.wasReleased() && ackHomeNotice()) {
+#if ENABLE_LISTEN
+          talkPressedHere = false;
+#endif
+        }
+#if ENABLE_LISTEN
+        else if (talkButton().wasClicked() && talkPressedHere) {
+          talkPressedHere = false;
+          startListening();
+        }
 #endif
         else {
-          drawMonitor(mag);
-          drawServerMessage();
+          drawHome();
         }
       } else if (mode == Mode::CHECKING) {
-        drawChecking();
+        if (now - lastDraw >= 50) {
+          lastDraw = now;
+          ui::working("Conferindo…", now);
+        }
       }
 #if ENABLE_LISTEN
       else if (mode == Mode::LISTEN) {
@@ -554,23 +690,27 @@ void loop() {
       break;
     }
 
-    case Mode::ALARM:
+    case Mode::ALARM: {  // 05: "Tudo bem?"
       if (now - lastBeep > 500) {
         lastBeep = now;
         beep(2200, 250);
       }
-      drawAlarm();
+      if (now - lastDraw >= 200) {
+        lastDraw = now;
+        const int left = now - modeSince >= CANCEL_MS ? 0 : (int)((CANCEL_MS - (now - modeSince) + 999) / 1000);
+        ui::fallCheck(left, CANCEL_MS / 1000, {"Tô bem", "Ajuda", nullptr});
+      }
       if (alarmFromVoice) {
         if (M5.BtnA.wasPressed()) {  // "estou bem": it was not an emergency, nothing goes out
           Serial.println("voz: socorro cancelado (estou bem)");
           alarmFromVoice = false;
           beep(1200, 150);
+          notice("Que bom.", "Não avisei ninguém.", 2500);
           setMode(Mode::MONITOR);
         } else if (M5.BtnB.wasPressed() || now - modeSince >= CANCEL_MS) {
           Serial.println("voz: socorro sem resposta ou pediu ajuda: SOS");
           alarmFromVoice = false;
           sendSos();
-          snprintf(sentReason, sizeof(sentReason), "PEDIU SOCORRO (voz)");
         }
         break;
       }
@@ -579,32 +719,42 @@ void loop() {
         emit(h, jsonTriageAnswer(h, incidentRef, true));
         beep(1200, 150);
         detector.reset();
+        notice("Que bom.", "Não avisei ninguém.", 2500);
         setMode(Mode::MONITOR);
       } else if (M5.BtnB.wasPressed()) {  // "preciso de ajuda": no need to wait for the countdown
         EventHeader h = nextHeader();
         emit(h, jsonTriageAnswer(h, incidentRef, false));
-        snprintf(sentReason, sizeof(sentReason), "PEDIU AJUDA");
         beep(1500, 800);
         setMode(Mode::SENT);
       } else if (now - modeSince >= CANCEL_MS) {
         EventHeader h = nextHeader();
         emit(h, jsonFallConfirmed(h, incidentRef, impactG));
-        snprintf(sentReason, sizeof(sentReason), "QUEDA");
         beep(1500, 800);
         setMode(Mode::SENT);
       }
       break;
+    }
 
-    case Mode::SENT:
-      drawSent();
-      drawServerMessage();
-      if (M5.BtnA.wasPressed()) {
+    case Mode::SENT:  // 05b, 06, 07, 08, 09: the alert, as the server reports it
+      drawAlert();
+      if (!LISTEN_WITH_A && M5.BtnA.wasPressed()) {  // as it always was: A goes back to the resting screen
         detector.reset();
         setMode(Mode::MONITOR);
+      } else if (M5.BtnA.wasPressed()) {
+        const bool finished = okSent || alert.kind == "resolved" || alert.kind == "answered" || alert.kind == "acknowledged";
+        if (finished) {
+          detector.reset();
+          setMode(Mode::MONITOR);
+        } else {  // "Tô bem": the server ends the alert and stops calling the family
+          EventHeader h = nextHeader();
+          emit(h, jsonTriageAnswer(h, incidentRef, true));
+          okSent = true;
+          beep(1200, 150);
+          lastDraw = 0;
+        }
       }
       break;
   }
 
-  drawConfigBanner();
   delay(LOOP_DELAY_MS);
 }
