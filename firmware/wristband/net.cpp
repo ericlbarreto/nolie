@@ -54,6 +54,15 @@ void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
       xSemaphoreTake(outboxLock, portMAX_DELAY);
       outbox.resetSent();  // everything not acknowledged goes out again on the new connection
       xSemaphoreGive(outboxLock);
+#ifdef DEVICE_ACCESS_CODE
+      {
+        // Evaluator mode (the deployed API): the socket's FIRST message names the evaluator's access code and wristband,
+        // or the server closes it (4401). Sent before anything from the outbox.
+        char auth[420];
+        const int n = snprintf(auth, sizeof(auth), "{\"type\":\"auth\",\"access\":\"%s\",\"device_id\":\"%s\"}", DEVICE_ACCESS_CODE, DEVICE_ID);
+        if (n > 0 && n < (int)sizeof(auth)) ws.sendTXT(auth, n);
+      }
+#endif
       Serial.println("ws: connected");
       break;
     case WStype_DISCONNECTED:
