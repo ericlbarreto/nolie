@@ -40,6 +40,59 @@ export function visorMessage(
   }
 }
 
+/** Text for the structured fields: accents kept (the new screens have them), quotes, backslashes and controls removed. */
+export function toWireText(text: string, max: number): string {
+  return text.replace(/["\\\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+type Kind = "notified" | "calling" | "answered" | "acknowledged" | "samu" | "resolved";
+
+/** The same change as `visorMessage`, as fields the redesigned wristband draws (06 calling, 07 answered, 09 SAMU...). */
+export function visorDetails(
+  incident: IncidentView,
+  fullName: (caregiverId: string) => string,
+  last: IncidentView["timeline"][number] | undefined = incident.timeline.at(-1),
+): { kind: Kind; who?: string; chip: string; steps?: string } | undefined {
+  if (!last) return undefined;
+  const chip = incident.type === "sos" ? "Pedido de ajuda" : "Possível queda";
+  let kind: Kind | undefined;
+  let current: number | undefined;
+  switch (last.kind) {
+    case "step_sent": {
+      const step = incident.escalation?.steps.find((s) => s.order === last.data?.order);
+      if (!step) return undefined;
+      kind = step.channel === "whatsapp_message" ? "notified" : "calling";
+      current = step.order;
+      break;
+    }
+    case "step_answered":
+      kind = "answered";
+      break;
+    case "acknowledged":
+      kind = "acknowledged";
+      break;
+    case "samu_guidance":
+      kind = "samu";
+      break;
+    case "resolved":
+      kind = "resolved";
+      break;
+    default:
+      return undefined;
+  }
+  const who = last.caregiver_id ? toWireText(fullName(last.caregiver_id), 40) : undefined;
+  const steps = (incident.escalation?.steps ?? [])
+    .slice()
+    .sort((a, b) => a.order - b.order)
+    .map((s) => {
+      const state = current !== undefined ? (s.order < current ? "done" : s.order === current ? "now" : "later") : s.status === "pending" ? "later" : "done";
+      return `${toWireText(fullName(s.caregiver_id), 20).replace(/[|;]/g, "")}|${s.channel === "whatsapp_message" ? "msg" : "call"}|${state}`;
+    });
+  steps.push("SAMU 192||later");
+  const joined = steps.join(";").slice(0, 160);
+  return { kind, ...(who ? { who } : {}), chip, ...(joined ? { steps: joined } : {}) };
+}
+
 export interface VisorDeps {
   bus: EventBus;
   commands: CommandBus;
@@ -74,8 +127,8 @@ export class VisorNotifier {
     if (fresh.length === 0) return;
 
     const names = new Map<string, string>();
-    for (const entry of fresh) {
-      const id = entry.caregiver_id;
+    const ids = [...fresh.map((e) => e.caregiver_id), ...(incident.escalation?.steps ?? []).map((s) => s.caregiver_id)];
+    for (const id of ids) {
       if (id && !names.has(id)) names.set(id, (await this.deps.repo.getCaregiver(id))?.name ?? id);
     }
 
@@ -84,7 +137,11 @@ export class VisorNotifier {
       if (!text) continue;
       this.deps.commands.enqueue(incident.device_id, {
         name: "show_message",
-        args: { text: toDisplayText(text).slice(0, 60), seconds: this.deps.seconds ?? 10 },
+        args: {
+          text: toDisplayText(text).slice(0, 60),
+          seconds: this.deps.seconds ?? 10,
+          ...visorDetails(incident, (id) => names.get(id) ?? id, entry),
+        },
       });
     }
   }

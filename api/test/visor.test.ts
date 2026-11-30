@@ -144,3 +144,40 @@ describe("the development route for commands", () => {
     expect(bad.statusCode).toBe(400);
   });
 });
+
+describe("structured fields for the redesigned wristband", () => {
+  it("each change also says what kind it is, who it is about and the escalation in order, valid for the contract", async () => {
+    const all: Array<Record<string, unknown>> = [];
+    app.commands.attach(DEMO_DEVICE_ID, (c: ServerCommand) => {
+      if (c.name === "show_message") all.push(c.args as Record<string, unknown>);
+    });
+    for (const event of events) await app.incidents.handleDeviceEvent(event);
+    await app.conductor.tick();
+    await until(() => all.length > 0);
+    const first = all[0]!;
+    expect(first.text).toBeTruthy();                       // the old text is still there for the old firmware
+    expect(["notified", "calling"]).toContain(first.kind);
+    expect(first.chip).toBe("Possível queda");
+    expect(typeof first.who).toBe("string");
+    const steps = String(first.steps).split(";");
+    expect(steps.at(-1)).toBe("SAMU 192||later");
+    expect(steps.filter((s) => s.endsWith("|now"))).toHaveLength(1);
+    expect(steps.find((s) => s.endsWith("|now"))!.startsWith(`${first.who}|`)).toBe(true);
+    const { serverCommandSchema } = await import("@nolie/shared");
+    expect(serverCommandSchema.safeParse({ type: "command", id: "cmd_1", name: "show_message", args: first, expires_at: new Date().toISOString() }).success).toBe(true);
+  });
+
+  it("'Tô bem' on the wristband while the family is being alerted ends the alert, and the wristband hears it ended", async () => {
+    const kinds: unknown[] = [];
+    app.commands.attach(DEMO_DEVICE_ID, (c: ServerCommand) => {
+      if (c.name === "show_message") kinds.push((c.args as Record<string, unknown>).kind);
+    });
+    for (const event of events) await app.incidents.handleDeviceEvent(event);
+    await app.conductor.tick();
+    await app.incidents.handleDeviceEvent({ type: "triage_answer", device_id: DEMO_DEVICE_ID, id: "b1-9", incident_ref: "b1-1", answer: "ok" });
+    await until(() => kinds.includes("resolved"));
+    const list = await repo.listIncidentsByPerson(DEMO_PERSON_ID);
+    expect(list[0]!.status).toBe("resolved");
+    expect(list[0]!.resolution).toBe("ok_confirmed");
+  });
+});

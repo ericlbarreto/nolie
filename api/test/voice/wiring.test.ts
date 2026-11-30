@@ -221,6 +221,20 @@ suite("o modulo dentro da API do Nolie", () => {
     expect(d.plan.steps[0]).toMatchObject({ label: "Buscar preços e farmácias perto", reason: expect.any(String), summary: expect.stringContaining("ofertas") });
     expect(d.plan.steps[1].summary).toBe("Comprar remédio da pressão (Losartana 50 mg)");
     expect(d.plan.steps[2].summary).toBe("Para Maria, Ana");
+    // the animated panel: when each step started and ended, and what it found (names only, never phones)
+    expect(d.heard_at).toEqual(expect.any(String));
+    for (const s of d.plan.steps) {
+      expect(s.started_at).toEqual(expect.any(String));
+      expect(s.finished_at).toEqual(expect.any(String));
+      expect(s.finished_at >= s.started_at).toBe(true);
+    }
+    expect(d.plan.steps[0].result).toMatchObject({ offers: expect.any(Array), pharmacies: expect.any(Array), prices_ms: expect.any(Number), pharmacies_ms: expect.any(Number) });
+    expect(d.plan.steps[1].result).toMatchObject({ text: "Comprar remédio da pressão (Losartana 50 mg)" });
+    expect(d.plan.steps[2].result.recipients.map((r: any) => r.name)).toEqual(["Maria", "Ana"]);
+    expect(JSON.stringify(d.plan.steps[2].result)).not.toMatch(/\+?\d{10,}/);
+    // the family is told last, with every result in hand
+    const told = d.plan.steps[2].started_at;
+    expect(d.plan.steps[0].finished_at <= told && d.plan.steps[1].finished_at <= told).toBe(true);
     expect(d.prices.offers.length).toBeGreaterThan(0);
     expect(JSON.stringify(d)).not.toMatch(/check_token|chk_/); // the one-time link is never in a detail
     // the task has its own page, with the message it came from

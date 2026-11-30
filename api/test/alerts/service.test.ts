@@ -144,6 +144,15 @@ describe("other outcomes", () => {
     expect(incident.timeline.map((t) => t.kind)).toEqual(["detected", "repeat"]);
   });
 
+  it("a fall minutes after an alert that was never closed gets a card of its own", async () => {
+    await service.handleDeviceEvent(detected("b1-1"));
+    clockMs += 2 * 3600_000; // hours later, the first alert still open
+    await service.handleDeviceEvent(detected("b1-2"));
+    const all = await repo.listIncidentsByPerson(DEMO_PERSON_ID);
+    expect(all).toHaveLength(2);
+    expect(all[0]!.repeats).toHaveLength(0);
+  });
+
   it("a new fall after the previous incident is final opens a new incident", async () => {
     await service.handleDeviceEvent(detected("b1-1"));
     await service.handleDeviceEvent(checked(false)); // dismissed

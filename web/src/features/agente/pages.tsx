@@ -9,6 +9,10 @@ import { personById, taskStatus, useAgente } from "./state";
 import { AgentSteps, useMessageDetail } from "./agent-steps";
 import { RelatedCard, relatedDay } from "./related-card";
 import { CheckCard } from "./check-card";
+import { EventScene, SceneSkeleton } from "./event-scene/scene";
+import { motion, useReducedMotion } from "motion/react";
+import { easeOutSoft } from "../../components/motion";
+import { useSceneDetail } from "./event-scene/use-scene-detail";
 import { DarkButton, DrawnCheck, Initial } from "./ui";
 import { CategoryChip } from "./category";
 import { SeeMore } from "./see-more";
@@ -42,10 +46,11 @@ function BackLink({ back }: { back: { to: string; label: string } }) {
   );
 }
 
-function Shell({ back, title, subtitle, children }: { back: { to: string; label: string }; title: string; subtitle?: ReactNode; children?: ReactNode }) {
+/** `wide`: the header lines up with content centred at up to 1200 px (the event scene). */
+function Shell({ back, title, subtitle, children, wide = false }: { back: { to: string; label: string }; title: string; subtitle?: ReactNode; children?: ReactNode; wide?: boolean }) {
   return (
     <div className="flex flex-col gap-6 px-5 pt-7 pb-14 md:px-16 md:pt-9">
-      <div className="flex flex-col gap-3">
+      <div className={`flex flex-col gap-3 ${wide ? "mx-auto w-full max-w-[1200px]" : ""}`}>
         <BackLink back={back} />
         <h1 className="text-xl leading-[115%] font-semibold tracking-[-0.02em] text-ink md:text-2xl md:leading-[38px] md:tracking-[-0.025em]">{title}</h1>
         {subtitle && <p className="max-w-[760px] text-base leading-[26px] text-ink-muted">{subtitle}</p>}
@@ -310,11 +315,22 @@ export function RecadoDetailPage() {
   const { state } = useAgente();
   const back = { to: "/agente/recados", label: "Recados" };
   const detail = useMessageDetail(recadoId);
+  const { scene, ready } = useSceneDetail(recadoId);
+  const reduce = useReducedMotion();
+  /** The supporting cards rise in after the scene. */
+  const rise = (i: number) => (reduce ? {} : { initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.45, ease: easeOutSoft, delay: 0.25 + 0.06 * i } });
   // Only today's recados are in the state; an earlier one (opened from "Já apareceu antes") comes from its detail.
   const base = detail.data ? toRecado(detail.data) : undefined;
   const fetched = base && detail.data ? { ...base, time: `${relatedDay(detail.data.at)} · ${base.time}` } : undefined;
   const recado = state.recados.find((r) => r.id === recadoId) ?? fetched;
-  if (!recado) return detail.isLoading ? <Shell back={back} title="Carregando o recado…" /> : <NotFound what="esse recado" back={back} />;
+  if (!recado) {
+    if (!detail.isLoading) return <NotFound what="esse recado" back={back} />;
+    return (
+      <Shell wide back={back} title="Carregando o recado…">
+        <div className="mx-auto w-full max-w-[1200px]"><SceneSkeleton /></div>
+      </Shell>
+    );
+  }
   const s = recadoOwnerState(recado, state.tasks);
   const weight = recadoWeight(recado);
   const task = recado.taskId ? state.tasks.find((t) => t.id === recado.taskId) : undefined;
@@ -322,37 +338,47 @@ export function RecadoDetailPage() {
   const waiting = /aguardando/i.test(recado.status ?? "") || weight >= 2;
 
   return (
-    <Shell back={back} title={recado.quote} subtitle={<span className="flex flex-wrap items-center gap-2"><CategoryChip category={recado.category} /> {recado.time}</span>}>
-      <div className="grid max-w-[900px] grid-cols-[minmax(0,1fr)] gap-6">
+    <Shell wide back={back} title={recado.quote} subtitle={<span className="flex flex-wrap items-center gap-2"><CategoryChip category={recado.category} /> {recado.time}</span>}>
+      {/* The whole width (up to 1200 px): the agent's scene on top, the supporting cards below in two columns. */}
+      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-6">
         <CheckCard eventId={recado.id} quote={recado.quote} />
 
-        {s && (
-          <section className={card} aria-labelledby="r-estado">
-            <h2 id="r-estado" className={h2}>Como está</h2>
-            <p className={`text-[16px] leading-6 font-medium ${weight >= 2 ? "text-pending" : toneClass[s.tone]}`}>{s.text}</p>
-          </section>
-        )}
+        {liveEnabled ? (ready && scene ? <EventScene detail={scene} /> : <SceneSkeleton />) : <AgentSteps eventId={recado.id} compact={waiting} />}
 
-        {recado.category === "Saúde" && <RelatedCard detail={detail.data} />}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
+          {s && !scene && (
+            <motion.section {...rise(0)} className={card} aria-labelledby="r-estado">
+              <h2 id="r-estado" className={h2}>Como está</h2>
+              <p className={`text-[16px] leading-6 font-medium ${weight >= 2 ? "text-pending" : toneClass[s.tone]}`}>{s.text}</p>
+            </motion.section>
+          )}
 
-        <AgentSteps eventId={recado.id} compact={waiting} />
+          {recado.category === "Saúde" && <motion.div {...rise(1)}><RelatedCard detail={detail.data} /></motion.div>}
 
-        {recado.proof?.prices && (
-          <section className={card} aria-labelledby="r-precos">
-            <h2 id="r-precos" className={h2}>Preços</h2>
-            <PriceOffers prices={recado.proof.prices} />
-          </section>
-        )}
+          {recado.proof?.prices && (
+            <motion.section {...rise(2)} className={card} aria-labelledby="r-precos">
+              <h2 id="r-precos" className={h2}>Preços encontrados na web</h2>
+              <PriceOffers prices={recado.proof.prices} />
+            </motion.section>
+          )}
 
-        {task && (
-          <section className={card} aria-labelledby="r-tarefa">
-            <h2 id="r-tarefa" className={h2}>Tarefa criada</h2>
-            <Link to={taskPath(task.id)} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-paper px-4 py-3.5 hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
-              <span className="text-[15px] leading-6 font-medium text-ink">{task.title}</span>
-              <OwnerLabel task={task} />
-            </Link>
-          </section>
-        )}
+          {task && (
+            <motion.section {...rise(3)} className={card} aria-labelledby="r-tarefa">
+              <h2 id="r-tarefa" className={h2}>Tarefa criada</h2>
+              <Link to={taskPath(task.id)} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-paper px-4 py-3.5 hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+                <span className="text-[15px] leading-6 font-medium text-ink">{task.title}</span>
+                <OwnerLabel task={task} />
+              </Link>
+            </motion.section>
+          )}
+
+          {scene && (
+            <motion.details {...rise(4)} className="rounded-[16px] border border-rule bg-white px-5 py-3 lg:col-span-2">
+              <summary className="cursor-pointer text-[14px] leading-6 font-medium text-ink-muted">Passo a passo técnico</summary>
+              <div className="pt-3"><AgentSteps eventId={recado.id} compact={waiting} /></div>
+            </motion.details>
+          )}
+        </div>
       </div>
     </Shell>
   );

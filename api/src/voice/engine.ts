@@ -303,10 +303,16 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
       const drug = String(details.medication_name ?? "");
       if (!drug) throw new Error("medication_unknown"); // sem remedio identificado no cadastro, nao busca
       // precos e farmacias sao independentes: se um falha, o outro ainda vale
-      const [pr, ph] = await Promise.allSettled([
-        deps.prices.search({ drug, dose: (details.medication_dose as string | undefined) ?? null, city: elder.city ?? "" }),
-        deps.pharmacies.nearby({ address: elder.address ?? "", city: elder.city ?? "" }),
+      // each search is timed on its own: the panel shows them as two lanes that finish at different moments
+      const timed = async <T,>(p: Promise<T>): Promise<{ v: T; ms: number }> => { const t0 = Date.now(); const v = await p; return { v, ms: Date.now() - t0 }; };
+      const t0 = Date.now();
+      const [prT, phT] = await Promise.allSettled([
+        timed(deps.prices.search({ drug, dose: (details.medication_dose as string | undefined) ?? null, city: elder.city ?? "" })),
+        timed(deps.pharmacies.nearby({ address: elder.address ?? "", city: elder.city ?? "" })),
       ]);
+      const pr = prT.status === "fulfilled" ? { status: "fulfilled" as const, value: prT.value.v } : prT;
+      const ph = phT.status === "fulfilled" ? { status: "fulfilled" as const, value: phT.value.v } : phT;
+      const msOf = (r: PromiseSettledResult<{ ms: number }>) => (r.status === "fulfilled" ? r.value.ms : Date.now() - t0);
       if (pr.status === "rejected" && ph.status === "rejected") throw new Error(`price_and_pharmacy_failed: ${String(pr.reason?.message ?? pr.reason)}`);
       return {
         ...(pr.status === "fulfilled" ? pr.value : { offers: [], price_error: String(pr.reason?.message ?? pr.reason) }),
@@ -314,6 +320,7 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
         pharmacies_source: ph.status === "fulfilled" ? ph.value.source : null,
         pharmacies_home: ph.status === "fulfilled" ? (ph.value.home ?? null) : null,
         ...(ph.status === "rejected" ? { pharmacies_error: String(ph.reason?.message ?? ph.reason) } : {}),
+        prices_ms: msOf(prT), pharmacies_ms: msOf(phT),
       };
     }
     case "whatsapp": {
@@ -395,6 +402,7 @@ async function execute(deps: Deps, a: ActionRow): Promise<unknown> {
 
 async function runOne(deps: Deps, a: ActionRow): Promise<"ok" | "stop"> {
   await deps.store.bumpAttempts(a.id);
+  await deps.store.markStarted(a.id);
   try {
     const result = await execute(deps, a);
     await deps.store.finishAction(a.id, "done", { result: result ?? {} });
@@ -416,6 +424,9 @@ async function runOne(deps: Deps, a: ActionRow): Promise<"ok" | "stop"> {
  * no banco antes de rodar: ticks simultaneos e ate varios processos (API + workers) nunca executam a
  * mesma acao duas vezes.
  */
+/** Steps that tell people: they wait for the rest of the report and run in their order. */
+const LAST_STEPS = new Set(["whatsapp", "message_doctor", "checker_request"]);
+
 export async function runDueActions(deps: Deps): Promise<number> {
   const { store } = deps;
   const due = await store.findDueActions(iso(deps.now()));
@@ -425,8 +436,14 @@ export async function runDueActions(deps: Deps): Promise<number> {
     (groups.get(a.event_id) ?? groups.set(a.event_id, []).get(a.event_id)!).push(a);
   }
   await Promise.all([...groups.values()].map(async (g) => {
-    for (let i = 0; i < g.length; i++) {
-      if ((await runOne(deps, g[i]!)) === "stop") { await store.cancelClaimed(g.slice(i + 1).map((x) => x.id)); break; } // o agente mandou parar
+    // The work of one report runs side by side (prices, pharmacies, task, agenda); what tells people runs last, with every
+    // result in hand. A step the agent marked "stop if it fails" still cancels the messages.
+    const work = g.filter((a) => !LAST_STEPS.has(a.kind));
+    const last = g.filter((a) => LAST_STEPS.has(a.kind));
+    const outcomes = await Promise.all(work.map((a) => runOne(deps, a)));
+    if (outcomes.includes("stop")) { await store.cancelClaimed(last.map((x) => x.id)); return; }
+    for (let i = 0; i < last.length; i++) {
+      if ((await runOne(deps, last[i]!)) === "stop") { await store.cancelClaimed(last.slice(i + 1).map((x) => x.id)); break; } // o agente mandou parar
     }
   }));
   return [...groups.values()].reduce((n, g) => n + g.length, 0);

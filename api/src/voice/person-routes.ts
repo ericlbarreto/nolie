@@ -232,6 +232,25 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
     });
 
     // ---- one message, in full: what he said, what was understood, what the agent planned and did ----
+    /** What a lane of the animated panel shows, from a step's stored result. Only what the screen needs, never phones. */
+    function laneResult(a: ActionRow): Record<string, unknown> | null {
+      const r = (a.result ?? null) as Record<string, unknown> | null;
+      if (!r) return null;
+      const pick = (...keys: string[]) => Object.fromEntries(keys.filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
+      switch (a.kind) {
+        case "price_quote": return pick("offers", "source", "found_at", "pharmacies", "pharmacies_home", "pharmacies_source", "prices_ms", "pharmacies_ms", "price_error", "pharmacies_error");
+        case "todo": return pick("text", "todo_id", "reused");
+        case "calendar": return pick("label", "starts_at", "appointment_id");
+        case "google_calendar": return pick("link", "event_id");
+        case "reminder": return pick("remind_at");
+        case "whatsapp": case "checker_request": {
+          const sent = (Array.isArray(r.recipients) ? r.recipients : Array.isArray(r.sent_to) ? r.sent_to : []) as Array<string | { name?: string; status?: string }>;
+          return { recipients: sent.map((x) => (typeof x === "string" ? { name: x } : { name: x.name ?? "", status: x.status ?? null })) };
+        }
+        default: return null;
+      }
+    }
+
     const STEP_LABEL: Record<string, string> = {
       price_quote: "Buscar preços e farmácias perto", todo: "Criar a tarefa", reminder: "Agendar o lembrete", calendar: "Marcar na agenda do Nolie",
       google_calendar: "Criar o evento no Google Agenda", whatsapp: "Avisar a família", message_doctor: "Pedir horário ao médico", checker_request: "Pedir a conferência de um cuidador",
@@ -279,6 +298,8 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
         /** What a caregiver must check before this runs (null when nothing is waiting). */
         confirmation: await confirmationOf(deps, ev, actions),
         transcript: utt?.transcript ?? null,
+        /** When the wristband heard it: the clock of the panel ("da fala ao aviso") starts here. */
+        heard_at: utt?.created_at ?? ev.occurred_at,
         /** What was understood, in the person's own terms. No interpretation beyond what was extracted. */
         understood: {
           medication: str("medication_name") ? { name: str("medication_name")!, dose: str("medication_dose") ?? null, alias: str("alias") ?? null, suggested: str("medication_suggested") ?? null } : str("medication_suggested") ? { name: null, dose: null, alias: null, suggested: str("medication_suggested")! } : null,
@@ -294,6 +315,8 @@ export function registerPersonRoutes(host: FastifyInstance, o: PersonRoutesOptio
           steps: actions.map((a) => ({
             id: a.id, kind: a.kind, label: STEP_LABEL[a.kind] ?? a.kind, reason: a.reason ?? null, status: a.status, summary: stepSummary(a),
             error: a.error ? (ERROR_HINT[a.error.split(":")[0]!.trim()] ?? a.error.slice(0, 120)) : null, needs_caregiver: !!a.needs_caregiver, link: link(a),
+            // the animated panel: when each lane was queued, started and ended, and what it found
+            created_at: a.created_at, started_at: a.running_since ?? null, finished_at: a.finished_at ?? null, result: laneResult(a),
           })),
         },
       };

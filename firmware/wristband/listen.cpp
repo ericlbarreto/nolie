@@ -64,6 +64,7 @@ std::string lastEventIds[6];
 size_t lastEventCount = 0;
 std::atomic<bool> active{false};
 std::atomic<bool> stopReq{false};
+std::atomic<bool> onePhraseSession{true};
 std::atomic<bool> abortReq{false};
 std::atomic<uint8_t> level{0};
 std::atomic<int> inSending{0};  // phrases queued or being uploaded
@@ -86,6 +87,15 @@ void setNote(const char* text) {
 void setState(ListenState s) {
   Lock l;
   view.state = s;
+}
+
+/// The recorder's own changes (someone speaks, the room goes quiet) never cover a phrase that is still with the
+/// server, nor an answer still on screen: otherwise the screen jumps back to "Estou ouvindo" before the answer.
+void setRecorderState(ListenState s) {
+  Lock l;
+  const bool busy = view.state == ListenState::Sending || view.state == ListenState::Waiting || view.state == ListenState::Composing ||
+                    (view.state == ListenState::Result && (int32_t)(millis() - resultShownUntil) < 0);
+  if (!busy) view.state = s;
 }
 
 bool allocPool() {
@@ -178,6 +188,7 @@ void session() {
 #endif
   float peak = 0;  // the loudest frame since the last log line: what a voice looks like next to the room's noise
   bool wasSpeaking = false;
+  bool phraseDone = false;  // one-phrase session: the phrase is on its way, the session ends now
 
   while (!stopReq && !abortReq) {
     const uint32_t now = millis();
@@ -224,7 +235,7 @@ void session() {
       if (r == SegmentResult::Started) {
         wasSpeaking = true;
         lastActivity = millis();
-        setState(ListenState::Speaking);
+        setRecorderState(ListenState::Speaking);
         Serial.printf("listen: speech started (rms %.0f, floor %.0f)\n", seg.lastRms(), seg.noiseFloor());
       } else if (r == SegmentResult::Ended || r == SegmentResult::EndedFull) {
         wasSpeaking = false;
@@ -232,6 +243,11 @@ void session() {
         const size_t n = seg.length();
         Serial.printf("listen: phrase of %u ms%s\n", (unsigned)(n * 1000 / kSampleRate), r == SegmentResult::EndedFull ? " (cut: buffer full)" : "");
         queuePhrase(cur, n);
+        if (onePhraseSession.load()) {  // the button flow: one phrase, then the answer
+          cur = -1;  // the buffer belongs to the uploader now: no frame may touch it
+          phraseDone = true;
+          break;
+        }
         cur = takeBuffer();  // -1 if the uploader still holds the other one: the next phrase is lost, not the session
         if (cur >= 0) seg.setOutput((int16_t*)(pool[cur].base + kHeader), pool[cur].capSamples);
         else {
@@ -239,20 +255,21 @@ void session() {
           Serial.println("listen: uploader busy, next phrase would be dropped");
         }
         seg.restart();
-        if (inSending.load() == 0) setState(ListenState::Listening);
+        if (inSending.load() == 0) setRecorderState(ListenState::Listening);
       } else if (r == SegmentResult::EndedTooShort) {
         wasSpeaking = false;
         Serial.println("listen: too short, dropped (a cough or a bump)");
         seg.restart();
-        if (inSending.load() == 0) setState(ListenState::Listening);
+        if (inSending.load() == 0) setRecorderState(ListenState::Listening);
       }
       // A free buffer may have come back while we had none.
-      if (cur < 0) {
+      if (cur < 0 && !phraseDone) {
         cur = takeBuffer();
         if (cur >= 0) seg.setOutput((int16_t*)(pool[cur].base + kHeader), pool[cur].capSamples);
       }
     }
 
+    if (phraseDone) break;
     if (millis() - lastLog >= 1000) {
       lastLog = millis();
       Serial.printf("listen: rms=%.0f peak=%.0f floor=%.0f thr=%.0f %s\n", seg.lastRms(), peak, seg.noiseFloor(), seg.startThreshold(), seg.inSpeech() ? "SPEECH" : "");
@@ -338,8 +355,10 @@ std::atomic<bool> urgentHeard{false};
 void showResult(const UtteranceInfo& u) {
   if (u.urgent) urgentHeard = true;
   Lock l;
-  asciiFold(u.title.c_str(), view.title, sizeof(view.title));
-  asciiFold(u.subtitle.c_str(), view.subtitle, sizeof(view.subtitle));
+  utf8Copy(u.title.c_str(), view.title, sizeof(view.title));
+  utf8Copy(u.subtitle.c_str(), view.subtitle, sizeof(view.subtitle));
+  utf8Copy(u.transcript.c_str(), view.quote, sizeof(view.quote));
+  view.heardNothing = u.eventIds.empty();
   view.note[0] = '\0';
   view.phrases++;
   view.state = ListenState::Result;
@@ -406,6 +425,7 @@ void uploadPhrase(const Job& j) {
         showResult(u);
         return;
       }
+      if (u.status == UtteranceInfo::Status::Running) setState(ListenState::Composing);  // the third step: the agent is answering
       if (u.status == UtteranceInfo::Status::Failed) {
         setNote("analise falhou");
         return;
@@ -435,7 +455,7 @@ void sendTask(void*) {
     if (--inSending <= 0) {
       inSending = 0;
       Lock l;
-      if (view.state == ListenState::Sending || view.state == ListenState::Waiting) view.state = active ? ListenState::Listening : ListenState::Off;
+      if (view.state == ListenState::Sending || view.state == ListenState::Waiting || view.state == ListenState::Composing) view.state = active ? ListenState::Listening : ListenState::Off;
     }
   }
 }
@@ -455,7 +475,8 @@ void listenBegin() {
   }
 }
 
-bool listenStart() {
+bool listenStart(bool onePhrase) {
+  onePhraseSession = onePhrase;
   if (!recTaskHandle || active.load()) return false;
   if (clipRecording()) return false;
   if (!wifiUp()) {

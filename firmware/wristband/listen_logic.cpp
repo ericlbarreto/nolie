@@ -341,6 +341,21 @@ std::string parseUtteranceId(const std::string& json) {
   return safeId(id) ? id : std::string();
 }
 
+size_t utf8Copy(const char* in, char* out, size_t cap) {
+  if (!out || cap == 0) return 0;
+  size_t n = 0;
+  if (in) {
+    while (in[n] && n < cap - 1) n++;
+    // back off to the start of a character if the last one was cut (continuation bytes are 10xxxxxx)
+    if (in[n]) {
+      while (n > 0 && ((unsigned char)in[n] & 0xC0) == 0x80) n--;
+    }
+    memcpy(out, in, n);
+  }
+  out[n] = '\0';
+  return n;
+}
+
 bool parseUtterance(const std::string& json, UtteranceInfo* out) {
   *out = UtteranceInfo();
   std::string status;
@@ -349,6 +364,7 @@ bool parseUtterance(const std::string& json, UtteranceInfo* out) {
   else if (status == "running") out->status = UtteranceInfo::Status::Running;
   else if (status == "done") out->status = UtteranceInfo::Status::Done;
   else if (status == "failed") out->status = UtteranceInfo::Status::Failed;
+  findString(json, "transcript", 0, &out->transcript);  // the phrase's own, the first one
   if (out->status != UtteranceInfo::Status::Done) return true;
 
   const size_t resultAt = json.find("\"result\":{");

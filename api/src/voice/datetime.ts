@@ -48,12 +48,15 @@ export function resolveWhen(text: string, now: Date): ResolvedWhen {
   let minute = 0;
   let assumed = false;
   const hm = n.match(/\b(\d{1,2})\s*(?:h|:|horas?)\s*(\d{2})?\b/);
-  const hOnly = n.match(/\bas\s+(\d{1,2})\b(?!\s*(?:de|\/))/);
-  const word = n.match(
-    /\bas\s+(uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|meio[- ]dia)(?:\s+e\s+(meia|quinze|quarenta e cinco))?/,
-  );
-  // "quatro horas da tarde" (the hour spoken in words, with "horas" and no "às"); a length of time ("daqui a duas horas") is not an hour of the day
+  // "às 3", "das 3", "lá pelas 3", "por volta das 3", "perto das 3", "até as 3"
+  const AT = "(?:as|das|pelas|perto das|por volta das|ate as|a partir das)";
+  const hOnly = n.match(new RegExp(`\\b${AT}\\s+(\\d{1,2})\\b(?!\\s*(?:de|\\/))`));
   const HW = "uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze";
+  const MIN = "(?:\\s+e\\s+(meia|quinze|quarenta e cinco))?";
+  // "às duas", or the hour in words with the part of the day and no "às" ("de duas da tarde", "amanhã duas da tarde")
+  const word = n.match(new RegExp(`\\b${AT}\\s+(${HW}|meio[- ]dia)${MIN}`))
+    ?? n.match(new RegExp(`\\b(${HW})${MIN}\\s+(?:horas?\\s+)?d[ae]\\s+(?:tarde|noite|manha|madrugada)\\b`));
+  // "quatro horas da tarde" (the hour spoken in words, with "horas" and no "às"); a length of time ("daqui a duas horas") is not an hour of the day
   const lengthOfTime = new RegExp(`\\b(daqui a|dentro de|em|ha|durante|por|mais)\\s+(?:${HW})\\s+horas?\\b`);
   const wordHoras = !word && !lengthOfTime.test(n)
     ? n.match(new RegExp(`\\b(${HW})\\s+horas?\\b(?:\\s+e\\s+(meia|quinze|quarenta e cinco))?`))
@@ -76,7 +79,7 @@ export function resolveWhen(text: string, now: Date): ResolvedWhen {
   }
   if (hour !== null) {
     const explicit24 = hour === 0 || hour >= 13;
-    const period = /da (tarde|noite)/.test(n) ? "pm" : /da (manha|madrugada)/.test(n) ? "am" : null;
+    const period = /\bd[ae] (tarde|noite)\b/.test(n) ? "pm" : /\bd[ae] (manha|madrugada)\b/.test(n) ? "am" : null;
     if (!explicit24) {
       if (period === "pm" && hour < 12) hour += 12;
       else if (period === "am" && hour === 12) hour = 0;

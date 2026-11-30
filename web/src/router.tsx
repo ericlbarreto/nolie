@@ -19,6 +19,8 @@ export const router = createBrowserRouter([
       { path: "/pronto", lazy: page(() => import("./routes/pronto")) },
       { path: "/entrar/:code?", lazy: page(() => import("./routes/entrar")) },
       { path: "/", lazy: page(() => import("./routes/landing")) },
+      // Dev only: the six event-scene layouts with example data.
+      ...(import.meta.env.DEV ? [{ path: "/dev/cenas", lazy: page(() => import("./features/agente/event-scene/gallery")) }] : []),
       /** The previous entrance (intro video), kept for the demo. */
       { path: "/entrada", lazy: page(() => import("./routes/entrada")) },
       { path: "/landing", element: <Navigate to="/" replace /> },

@@ -83,6 +83,17 @@ describe("fall_detected", () => {
     }
   });
 
+  it("a later fall opens a new alert even when an older one was never closed", () => {
+    const old = new Date(now.getTime() - 31_000);
+    for (const status of ["detected", "alarm", "escalating", "acknowledged"] as const) {
+      const result = applyDeviceEvent(incident(status, { opened_at: old }), detected({ id: "boot1-7" }), ctx);
+      expect(result.kind).toBe("create");
+    }
+    // the clock counts from the last impact of the same fall, not from the opening
+    const recent = applyDeviceEvent(incident("alarm", { opened_at: new Date(now.getTime() - 60_000), repeats: [{ at: new Date(now.getTime() - 10_000), impact_g: 9 }] }), detected({ id: "boot1-7" }), ctx);
+    expect(recent.kind).toBe("update");
+  });
+
   it("opens a new incident when the previous one is final", () => {
     const result = applyDeviceEvent(incident("resolved"), detected({ id: "boot1-8" }), ctx);
     expect(result.kind).toBe("create");
@@ -155,6 +166,12 @@ describe("fall_confirmed", () => {
 });
 
 describe("sos", () => {
+  it("an SOS long after an alert opened is a new alert", () => {
+    const result = applyDeviceEvent(incident("acknowledged", { opened_at: new Date(now.getTime() - 5 * 60_000) }), sos, ctx);
+    expect(result.kind).toBe("create");
+    if (result.kind === "create") expect(result.draft.type).toBe("sos");
+  });
+
   it("creates an sos incident that escalates at once", () => {
     const result = applyDeviceEvent(null, sos, ctx);
     expect(result.kind).toBe("create");
@@ -187,6 +204,24 @@ describe("triage_answer (stage 2)", () => {
   it("ok cancels the incident", () => {
     const result = applyDeviceEvent(incident("alarm"), answer("ok"), ctx);
     expect(result.kind === "update" && result.incident.status).toBe("cancelled");
+  });
+
+  it("ok on the wristband while the family is being alerted ends the alert and skips the remaining steps", () => {
+    for (const status of ["escalating", "acknowledged"] as const) {
+      const result = applyDeviceEvent(incident(status), answer("ok"), ctx);
+      expect(result.kind, status).toBe("update");
+      if (result.kind !== "update") continue;
+      expect(result.incident.status).toBe("resolved");
+      expect(result.incident.resolution).toBe("ok_confirmed");
+      expect(result.incident.resolved_by).toBe("device");
+      expect(result.incident.closed_at).toEqual(now);
+      expect(kinds(result.incident)).toContain("resolved");
+      expect(result.effects).toEqual([]);
+    }
+  });
+
+  it("help while the family is already being alerted changes nothing", () => {
+    expect(applyDeviceEvent(incident("escalating"), answer("help"), ctx).kind).toBe("none");
   });
 
   it("help starts the escalation", () => {

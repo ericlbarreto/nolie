@@ -13,7 +13,8 @@ enum class ListenState : uint8_t {
   Listening,  // waiting for someone to speak
   Speaking,   // a phrase is being recorded
   Sending,    // a phrase is being uploaded
-  Waiting,    // the server is analysing it
+  Waiting,    // the server received it and is analysing it
+  Composing,  // the agent is preparing the answer (the server says "running")
   Result,     // the last answer is on screen
 };
 
@@ -22,8 +23,10 @@ struct ListenView {
   ListenState state = ListenState::Off;
   uint8_t level = 0;             // microphone level 0..100
   uint8_t phrases = 0;           // phrases the server answered this session
-  char title[48] = "";           // last answer, plain ASCII
-  char subtitle[48] = "";
+  char title[96] = "";           // last answer, UTF-8 ("Anotei: remédio da pressão acabou")
+  char subtitle[128] = "";
+  char quote[192] = "";          // what was heard (the transcript), UTF-8
+  bool heardNothing = false;     // the answer has no event: "Não entendi" / "Ouvi, mas não vi o que anotar"
   char note[32] = "";            // a short status or error ("sem rede", "nao entendi", "Certo!")
   uint32_t decisionLeftMs = 0;   // > 0: A (Certo) and B (Corrigir) are accepted for this long
   bool needsCaregiver = false;   // the answer waits for a caregiver: Certo would not release it
@@ -33,8 +36,10 @@ struct ListenView {
 /// Creates the tasks. Call once, after M5.begin(), when the server is configured.
 void listenBegin();
 
-/// Starts a session. False if one is running, a clip is recording, there is no Wi-Fi or no memory.
-bool listenStart();
+/// Starts a session. With onePhrase the session ends after the first phrase (the button flow); without it, it keeps
+/// listening phrase after phrase until stopped or idle. False if one is running, a clip is recording, there is no
+/// Wi-Fi or no memory.
+bool listenStart(bool onePhrase = true);
 
 /// Ends the session at the person's request: the microphone stops, phrases already cut still go out.
 void listenStop();

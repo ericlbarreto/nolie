@@ -91,6 +91,8 @@ export interface ActionRow {
   idempotency_key: string; created_at: string; error: string | null; reminded_at?: string | null; seq: number;
   /** Plano: por que o agente escolheu este passo; se a falha cancela os proximos; se so o cuidador pode liberar. */
   reason?: string | null; stop_on_failure?: boolean; needs_caregiver?: boolean; params?: Record<string, unknown> | null;
+  /** When it started and ended: the panel animates each lane with these times (live and replay). */
+  running_since?: string | null; finished_at?: string | null;
 }
 /** Integracao do Google Agenda configurada pela tela. A chave privada fica criptografada (`sealed`). */
 export interface GoogleIntegrationRow {
@@ -335,8 +337,10 @@ export class Store {
   async claimAction(id: string): Promise<boolean> {
     return (await this.c.actions.updateOne({ _id: id as never, status: "pending" }, { $set: { status: "running", running_since: new Date().toISOString() } })).modifiedCount === 1;
   }
+  /** The step really starts now (it may have been claimed earlier, waiting for the rest of its report). */
+  async markStarted(id: string) { await this.c.actions.updateOne({ _id: id as never, status: "running" }, { $set: { running_since: new Date().toISOString() } }); }
   async finishAction(id: string, status: "done" | "failed", v: { result?: unknown; error?: string }) {
-    await this.c.actions.updateOne({ _id: id as never }, { $set: { status, result: v.result ?? null, error: v.error ?? null } });
+    await this.c.actions.updateOne({ _id: id as never }, { $set: { status, result: v.result ?? null, error: v.error ?? null, finished_at: new Date().toISOString() } });
   }
   /** Merges fields into the stored result of an action (e.g. a later pharmacy search). */
   async mergeActionResult(id: string, patch: Record<string, unknown>) {
