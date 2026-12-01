@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { demoFallbackAllowed, gateTarget, platformHref, pulseiraMode } from "./gate";
+import { agendaTarget, AGENDA_STEP, demoFallbackAllowed, gateTarget, platformHref, pulseiraMode } from "./gate";
 
 describe("gateTarget", () => {
   it("lets everything through when signup is not required", () => {
@@ -78,5 +78,23 @@ describe("platformHref", () => {
   });
   it("starts the signup in evaluator mode without a session", () => {
     expect(platformHref(true, false)).toBe("/comecar");
+  });
+});
+
+describe("agendaTarget", () => {
+  it("does nothing outside evaluator mode or without a session", () => {
+    expect(agendaTarget(false, true, "/painel", false)).toBeNull();
+    expect(agendaTarget(true, false, "/painel", false)).toBeNull();
+  });
+  it("sends a session without Google Agenda to the agenda step, from the platform and from /pronto", () => {
+    for (const p of ["/painel", "/pronto", "/config/cg_a", "/alerta/inc_1"]) expect(agendaTarget(true, true, p, false)).toBe(AGENDA_STEP);
+  });
+  it("never from the signup, the agenda step itself, or the open pages (the phone wristband keeps working)", () => {
+    for (const p of ["/comecar", AGENDA_STEP, "/pulseira", "/", "/entrar/ABC"]) expect(agendaTarget(true, true, p, false)).toBeNull();
+  });
+  it("waits while the status loads, lets through once connected or when the status failed", () => {
+    expect(agendaTarget(true, true, "/painel", undefined)).toBe("wait");
+    expect(agendaTarget(true, true, "/painel", true)).toBeNull();
+    expect(agendaTarget(true, true, "/painel", undefined, true)).toBeNull();
   });
 });

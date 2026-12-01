@@ -22,6 +22,24 @@ export function gateTarget(required: boolean, sessionValid: boolean, path: strin
   return `/comecar?${expired ? "motivo=expirou&" : ""}next=${encodeURIComponent(path)}`;
 }
 
+/** The signup's last step: the evaluator connects their Google Agenda before anything else opens. */
+export const AGENDA_STEP = "/comecar/agenda";
+
+/**
+ * After the session lock: in evaluator mode, a session without a connected Google Agenda goes back to the
+ * signup's agenda step, from any page but the open ones and the signup itself. `connected` is undefined while
+ * the status loads ("wait": render nothing yet) and when it could not be read (`failed`: let through, a broken
+ * status must not lock the evaluator out).
+ */
+export function agendaTarget(required: boolean, hasSession: boolean, pathname: string, connected: boolean | undefined, failed = false): string | "wait" | null {
+  if (!required || !hasSession) return null;
+  // "Pronto" is open to the session lock (it redirects by itself), but it comes after the agenda.
+  if ((isOpen(pathname) && pathname !== "/pronto") || pathname === "/comecar" || pathname.startsWith("/comecar/")) return null;
+  if (failed) return null;
+  if (connected === undefined) return "wait";
+  return connected ? null : AGENDA_STEP;
+}
+
 /**
  * Where "Entrar na plataforma" leads: the Painel when signup is off or this browser already has a session,
  * the signup otherwise.

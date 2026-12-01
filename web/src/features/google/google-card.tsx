@@ -1,34 +1,15 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiDelete, apiGet, apiPost, PERSON_ID } from "../../lib/api";
+import { apiDelete, apiGet, apiPost } from "../../lib/api";
+import { GOOGLE_MSG, googleBase, googleKey, type GoogleStatus } from "./status";
 
 /**
  * The "Google Agenda" app card (settings menu, tab Apps): connect the Google account that receives the
  * appointments the person mentions. Signing in happens on Google's page, in a new tab, and comes back to this screen.
  */
 
-interface GoogleStatus {
-  configured: boolean;
-  mode: "oauth" | "service_account" | "env" | null;
-  account_email: string | null;
-  calendar_summary: string | null;
-  oauth_mode: "app_calendar" | "primary" | null;
-  needs_reconnect: boolean;
-  oauth_available: boolean;
-  can_store: boolean;
-  redirect_uri: string;
-  connected_at: string | null;
-}
-
-const base = `/api/voice/v1/elders/${PERSON_ID}/integrations/google`;
-const MSG: Record<string, string> = {
-  denied: "Você cancelou no Google. Nada foi conectado.",
-  missing_permission: "Faltou aceitar a permissão da agenda. Conecte de novo e deixe a opção de agenda marcada.",
-  no_refresh_token: "O Google não devolveu a autorização duradoura. Tente de novo e aceite tudo.",
-  reauthorize: "O Google recusou o código ou a autorização expirou. Tente de novo.",
-  api_disabled: "A Google Calendar API não está ativada no projeto do app.",
-  network: "Não consegui falar com o Google. Tente de novo.",
-};
+const base = googleBase;
+const MSG = GOOGLE_MSG;
 
 const btn = "cursor-pointer rounded-full px-4 py-2 text-[14px] leading-5 font-medium transition-colors disabled:cursor-wait disabled:opacity-60";
 const dark = `${btn} bg-ink text-white hover:bg-primary-strong`;
@@ -54,7 +35,7 @@ export function GoogleCard({ onResult }: { onResult?: () => void }) {
   const [waiting, setWaiting] = useState(false);
   const [blockedUrl, setBlockedUrl] = useState<string | null>(null);
 
-  const status = useQuery({ queryKey: ["voice", "google"], refetchInterval: waiting ? 3000 : false, queryFn: () => apiGet<GoogleStatus>(base) });
+  const status = useQuery({ queryKey: googleKey, refetchInterval: waiting ? 3000 : false, queryFn: () => apiGet<GoogleStatus>(base) });
   const g = status.data;
   const connected = !!g?.configured && !g.needs_reconnect;
   const own = connected && g?.mode === "oauth"; // the person's own Google account

@@ -16,6 +16,8 @@ export const router = createBrowserRouter([
     children: [
       // The evaluator signup, its ready screen, and reopening a session by the evaluator's own link.
       { path: "/comecar", lazy: page(() => import("./routes/comecar")) },
+      // The signup's last step: connect the Google Agenda (required in evaluator mode).
+      { path: "/comecar/agenda", lazy: page(() => import("./routes/comecar-agenda")) },
       { path: "/pronto", lazy: page(() => import("./routes/pronto")) },
       { path: "/entrar/:code?", lazy: page(() => import("./routes/entrar")) },
       { path: "/", lazy: page(() => import("./routes/landing")) },

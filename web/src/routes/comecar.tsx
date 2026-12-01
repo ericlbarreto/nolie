@@ -259,7 +259,7 @@ function SignupFormView({ form, setForm, errors, sending, sendError, onSubmit }:
           >
             {sending ? "Enviando…" : "Continuar"}
           </button>
-          <p className="text-[14px] leading-5 text-ink-muted">Depois, você confirma o seu WhatsApp com uma mensagem.</p>
+          <p className="text-[14px] leading-5 text-ink-muted">Depois, você confirma o seu WhatsApp e conecta o Google Agenda.</p>
         </div>
       </div>
     </form>
