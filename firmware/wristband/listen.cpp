@@ -323,6 +323,11 @@ int httpCall(const char* method, const std::string& path, const uint8_t* data, s
   http.setReuse(false);
   http.setTimeout(20000);
 #if SERVER_TLS
+  // One encrypted connection at a time fits in memory: the device socket steps aside during the request.
+  struct SocketPause {
+    SocketPause() { netPauseSocket(true); }
+    ~SocketPause() { netPauseSocket(false); }
+  } socketPause;
   WiFiClientSecure tls;
   tls.setInsecure();  // encrypted, certificate not checked (see SERVER_TLS in config.h)
   if (!http.begin(tls, SERVER_HOST, SERVER_PORT, path.c_str(), true)) return -1;

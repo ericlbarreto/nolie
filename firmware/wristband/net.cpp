@@ -40,6 +40,9 @@ SemaphoreHandle_t outboxLock;
 QueueHandle_t streamQueue;
 QueueHandle_t commandQueue;
 volatile bool connected = false;
+volatile bool pauseReq = false;   // netPauseSocket(true): close the socket and keep it closed
+volatile bool pausedNow = false;  // the net task has closed it
+volatile uint32_t resumedAt = 0;   // when the last pause ended
 volatile bool justConnected = false;  // set on every (re)connect; see netTakeJustConnected()
 volatile uint32_t streamEpoch = 0;  // bumped on connect, disconnect and failed stream send; see netStreamEpoch()
 char authHeader[160];
@@ -101,6 +104,10 @@ void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
 }
 
 void netTask(void*) {
+  // Why the Wi-Fi refused us (201 = network not found, 15/204 = wrong password, 2/202 = auth refused): in the log.
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    Serial.printf("wifi: refused, reason %d\n", (int)info.wifi_sta_disconnected.reason);
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(true);  // save power between packets
   uint32_t lastWifiTry = 0;
@@ -114,6 +121,12 @@ void netTask(void*) {
       if (lastWifiTry == 0 || now - lastWifiTry >= kWifiRetryMs) {
         lastWifiTry = now;
         Serial.println("wifi: connecting");
+        static int scans = 0;
+        if (scans++ < 2) {  // what the wristband can see (2.4 GHz only)
+          const int n = WiFi.scanNetworks();
+          for (int i = 0; i < n; i++) Serial.printf("wifi: sees \"%s\" ch %d rssi %d\n", WiFi.SSID(i).c_str(), WiFi.channel(i), WiFi.RSSI(i));
+          WiFi.scanDelete();
+        }
         WiFi.disconnect();  // a try still running blocks a new one ("sta is connecting, cannot set config")
         WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
       }
@@ -121,6 +134,20 @@ void netTask(void*) {
       vTaskDelay(pdMS_TO_TICKS(200));
       continue;
     }
+
+    if (pauseReq) {
+      if (wsStarted) {
+        ws.disconnect();
+        wsStarted = false;
+        connected = false;
+        Serial.println("ws: paused for an upload");
+      }
+      pausedNow = true;
+      xQueueReset(streamQueue);
+      vTaskDelay(pdMS_TO_TICKS(20));
+      continue;
+    }
+    pausedNow = false;
 
     if (!wsStarted) {
       snprintf(authHeader, sizeof(authHeader), "Authorization: Bearer %s", DEVICE_TOKEN);
@@ -193,7 +220,18 @@ bool netTakeJustConnected() {
   return true;
 }
 
+void netPauseSocket(bool pause) {
+  pauseReq = pause;
+  if (!pause) {
+    resumedAt = millis();
+    return;
+  }
+  const uint32_t start = millis();
+  while (!pausedNow && millis() - start < 3000) vTaskDelay(pdMS_TO_TICKS(10));
+}
+
 bool netConnected() { return connected; }
+bool netLooksOnline() { return connected || pauseReq || (resumedAt && millis() - resumedAt < 10000); }
 
 bool netPopCommand(ServerCommand* out) {
   CommandItem item;

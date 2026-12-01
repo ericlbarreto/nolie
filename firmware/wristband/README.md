@@ -109,6 +109,8 @@ It sends `SIM_FALL` over USB and waits for the new incident on the server.
 
 A deployed API (Railway) only answers on HTTPS, port 443. In `secrets.h` put the host name only (no `https://`, no slash), `SERVER_PORT 443` and `SERVER_TLS 1`. With `SERVER_TLS 1` the device socket uses WSS and the phrase uploads use HTTPS. The connection is encrypted but the server certificate is **not checked** yet (no CA bundle on the device): fine for a pilot, not for production. If the API has `DEMO_TOKEN` set, also define `LISTEN_API_TOKEN` with it, or the phrase uploads get 401. The device socket has no token check yet. `~/OpenBot/Shared/nolie-gravar-pulseira.sh` does this when run with `NOLIE_API_URL=https://...`.
 
+The board has memory for only one encrypted connection at a time. With `SERVER_TLS 1`, each phrase upload closes the device socket, sends the phrase and reopens the socket (`netPauseSocket` in `net.h`). Events raised meanwhile wait in the outbox, and the screen does not show "offline" during the pause. Without this every upload failed at once with `HTTP -1`. An upload takes about 4 to 7 s, so a phrase spoken while two others are still uploading is dropped.
+
 ## Secrets
 
 `secrets.h` is git-ignored. Never commit it, and never paste its contents in chat.

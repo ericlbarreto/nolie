@@ -195,7 +195,7 @@ static void drawHome() {
   if (millis() - lastDraw < 400) return;
   lastDraw = millis();
   const int battery = (int)M5.Power.getBatteryLevel();
-  const bool online = serverOk && netConnected();
+  const bool online = serverOk && netLooksOnline();  // an upload closes the socket on purpose: not "offline"
   if (millis() < bootUntil) {
     struct tm t;
     const char* greeting = "Olá,";
