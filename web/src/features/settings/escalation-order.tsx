@@ -10,7 +10,7 @@ import { Note, SaveBar, secondaryButton, type NoteValue } from "./ui";
  */
 
 const DEFAULT_WAIT = 120;
-const select = "min-w-0 rounded-[10px] border border-rule bg-white px-2.5 py-1.5 text-[13px] leading-5 text-ink outline-none focus:border-ink";
+const select = "min-w-0 rounded-[10px] border border-rule bg-white py-1.5 pr-9 pl-3 text-[13px] leading-5 text-ink outline-none focus:border-ink";
 const iconButton = "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-rule text-[14px] text-ink hover:bg-[#F2F1F4] disabled:cursor-not-allowed disabled:opacity-40";
 
 /** The options, with the current value kept even when it is not one of the usual ones. */
