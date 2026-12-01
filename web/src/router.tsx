@@ -25,8 +25,6 @@ export const router = createBrowserRouter([
       { path: "/entrada", lazy: page(() => import("./routes/entrada")) },
       { path: "/landing", element: <Navigate to="/" replace /> },
       { path: "/pulseira", lazy: page(() => import("./routes/pulseira")) },
-      { path: "/privacidade", lazy: page(() => import("./routes/privacidade")) },
-      { path: "/termos", lazy: page(() => import("./routes/termos")) },
       {
         element: <FamilyLayout />,
         children: [
