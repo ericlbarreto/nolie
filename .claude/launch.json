@@ -18,6 +18,15 @@
         "cd api && set -a && . ./.env.voice && set +a && exec ./node_modules/.bin/tsx src/server.ts"
       ],
       "port": 4000
+    },
+    {
+      "name": "web-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd web && VITE_API_URL= exec ./node_modules/.bin/vite --port 5174 --strictPort"
+      ],
+      "port": 5174
     }
   ]
 }

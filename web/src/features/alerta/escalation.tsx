@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import type { EscalationRow, RowState } from "./data";
-import { card, h2 } from "./ui";
+import { useCard } from "./ui";
 
 const rowBg: Record<RowState, string> = {
   done: "rgba(253, 237, 235, 0)",
@@ -116,6 +116,7 @@ function Row({ row, index, entering, large }: { row: EscalationRow; index: numbe
  * The family's fall detail uses the default, the same scale as the recado and task detail pages.
  */
 export function Escalation({ rows, large = false }: { rows: EscalationRow[]; large?: boolean }) {
+  const { card, h2 } = useCard();
   // Rows present on first render come in one after another; later ones just expand.
   const mounted = useRef(false);
   useEffect(() => {

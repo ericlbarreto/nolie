@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
-import { card, h2 } from "./ui";
+import { useCard } from "./ui";
 import { formatG, traceRangeLabel, tracePhases, traceSamples, traceTicks, traceWindow } from "./data";
 
 /* Chart space is the design's 760×230 viewBox. */
@@ -93,6 +93,7 @@ export function MotionChart({
   /** With the server's data: the real numbers, no invented times (the API sends the peak, not the samples). */
   live?: { freeFallMs?: number; calm?: boolean };
 }) {
+  const { card, h2 } = useCard();
   const reduce = !!useReducedMotion();
   if (live) {
     // Only what the wristband measured: the API sends the peak, not the samples, so nothing is drawn.
