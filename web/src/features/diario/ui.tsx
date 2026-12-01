@@ -312,7 +312,8 @@ function RecadoFooter({ e, onClaim }: { e: RecadoEntry; onClaim?: (taskId: strin
 function RecadoCard({ e, onClaim }: { e: RecadoEntry; onClaim?: (taskId: string) => void }) {
   return (
     <article className={`flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-white ${e.urgent ? "border-[#E6A79F]" : "border-rule"}`}>
-      <Link to={e.taskId ? taskPath(e.taskId) : recadoPath(e.id)} className="group flex flex-col gap-2.5 px-5 py-[18px] transition-colors hover:bg-[#FCFBFD]">
+      {/* Always the recado page (the agent scene); its task, owner and pharmacies are one click away there, under "Tarefa criada". */}
+      <Link to={recadoPath(e.id)} className="group flex flex-col gap-2.5 px-5 py-[18px] transition-colors hover:bg-[#FCFBFD]">
         <span className="flex flex-wrap items-center gap-2">
           <DiaryChip category={e.category} />
           {e.urgent && <span className="rounded-full bg-urgent-soft px-2.5 py-[3px] text-[13px] leading-4 font-medium text-urgent">Urgente</span>}

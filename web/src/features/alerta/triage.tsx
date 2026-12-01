@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useMotionValue, useTransform } from "motion/react";
-import { card, h2 } from "./ui";
+import { useCard } from "./ui";
 import { barHeight, barLevels, envelope, isVoiced } from "./waveform";
 
 /** The design pattern: drawn for the demo (no real clip) and while the real clip loads. [height px, voiced]. */
@@ -277,6 +277,7 @@ export function Triage({
   /** No clip yet, but the wristband may still be recording it. */
   pending?: boolean;
 }) {
+  const { card, h2 } = useCard();
   return (
     <section className={card}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -313,6 +314,7 @@ export function Triage({
 
 /** The fall's audio on its own, for an incident that has a clip but no triage. */
 export function ClipCard({ seconds, clip, pending = false }: { seconds: number; clip: { src: string } | null; pending?: boolean }) {
+  const { card, h2 } = useCard();
   return (
     <section className={card}>
       <h2 className={h2}>Gravação</h2>
