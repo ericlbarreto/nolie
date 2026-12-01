@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiCodeError, apiPutCoded } from "../../lib/api";
-import { allowedChannels, channelLabel, familyError, invalidateFamily, isDirty, MAX_STEPS, moveStep, newStepId, nextOrderState, orderFrom, policyPath, SAMU_OPTIONS, stepLine, validatePolicy, WAIT_OPTIONS, waitLabel, type Channel, type FamilyMember, type OrderState, type OrderStep, type PolicyView } from "./family";
+import { allowedChannels, channelLabel, familyError, invalidateFamily, isDirty, MAX_STEPS, moveStep, newStepId, nextOrderState, orderFrom, policyPath, SAMU_OPTIONS, validatePolicy, WAIT_OPTIONS, waitLabel, type Channel, type FamilyMember, type OrderState, type OrderStep, type PolicyView } from "./family";
 import { Note, SaveBar, secondaryButton, type NoteValue } from "./ui";
 
 /**
@@ -69,31 +69,31 @@ export function EscalationOrder({ members, policy }: { members: FamilyMember[]; 
       {form.steps.length === 0 ? (
         <p className="rounded-[10px] border border-dashed border-rule p-4 text-[13px] leading-5 text-ink-muted">Ninguém na ordem ainda. Adicione um passo.</p>
       ) : (
-        <ol className="flex flex-col gap-3">
+        <ol className="flex flex-col gap-2">
           {form.steps.map((s, i) => {
             const m = members.find((x) => x.caregiver_id === s.caregiver_id);
             const channels: Channel[] = m ? allowedChannels(m) : [];
             const people = m && !reachable.includes(m) ? [...reachable, m] : reachable;
             return (
-              <li key={s.id} className="flex flex-col gap-2.5 rounded-[14px] border border-rule p-3.5">
-                <div className="flex items-start gap-2">
-                  <span className="min-w-0 flex-1 pt-1 text-[14px] leading-6 font-medium break-words text-ink">{stepLine(i + 1, nameOf(s.caregiver_id), s.channel, s.wait_s)}</span>
-                  <button type="button" aria-label={`Subir o passo ${i + 1}`} disabled={i === 0} onClick={() => edit(moveStep(form.steps, i, -1))} className={iconButton}>↑</button>
-                  <button type="button" aria-label={`Descer o passo ${i + 1}`} disabled={i === form.steps.length - 1} onClick={() => edit(moveStep(form.steps, i, 1))} className={iconButton}>↓</button>
-                  <button type="button" aria-label={`Remover o passo ${i + 1}`} onClick={() => edit(form.steps.filter((_, j) => j !== i))} className={iconButton}>×</button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <select aria-label={`Quem, no passo ${i + 1}`} className={select} value={s.caregiver_id} onChange={(e) => choosePerson(i, e.target.value)}>
+              <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-2.5 rounded-[14px] border border-rule p-3">
+                <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#F2F1F4] text-[13px] leading-5 font-semibold text-ink">{i + 1}</span>
+                <div className="order-last grid min-w-0 flex-1 basis-full grid-cols-1 gap-2 sm:order-none sm:basis-0 sm:grid-cols-3">
+                  <select aria-label={`Quem, no passo ${i + 1}`} className={`${select} w-full`} value={s.caregiver_id} onChange={(e) => choosePerson(i, e.target.value)}>
                     {!m && <option value={s.caregiver_id}>{nameOf(s.caregiver_id)} (saiu)</option>}
                     {people.map((p) => <option key={p.caregiver_id} value={p.caregiver_id}>{p.name}</option>)}
                   </select>
-                  <select aria-label={`Canal, no passo ${i + 1}`} className={select} value={s.channel} onChange={(e) => patch(i, { channel: e.target.value as Channel })}>
+                  <select aria-label={`Canal, no passo ${i + 1}`} className={`${select} w-full`} value={s.channel} onChange={(e) => patch(i, { channel: e.target.value as Channel })}>
                     {!channels.includes(s.channel) && <option value={s.channel}>{channelLabel(s.channel)} (desligado)</option>}
                     {channels.map((c) => <option key={c} value={c}>{channelLabel(c)}</option>)}
                   </select>
-                  <select aria-label={`Espera, no passo ${i + 1}`} className={select} value={s.wait_s} onChange={(e) => patch(i, { wait_s: Number(e.target.value) })}>
+                  <select aria-label={`Espera, no passo ${i + 1}`} className={`${select} w-full`} value={s.wait_s} onChange={(e) => patch(i, { wait_s: Number(e.target.value) })}>
                     {withCurrent(WAIT_OPTIONS, s.wait_s).map((w) => <option key={w} value={w}>espera {waitLabel(w)}</option>)}
                   </select>
+                </div>
+                <div className="ml-auto flex shrink-0 gap-1.5">
+                  <button type="button" aria-label={`Subir o passo ${i + 1}`} disabled={i === 0} onClick={() => edit(moveStep(form.steps, i, -1))} className={iconButton}>↑</button>
+                  <button type="button" aria-label={`Descer o passo ${i + 1}`} disabled={i === form.steps.length - 1} onClick={() => edit(moveStep(form.steps, i, 1))} className={iconButton}>↓</button>
+                  <button type="button" aria-label={`Remover o passo ${i + 1}`} onClick={() => edit(form.steps.filter((_, j) => j !== i))} className={iconButton}>×</button>
                 </div>
               </li>
             );
