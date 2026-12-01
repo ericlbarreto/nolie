@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Política de privacidade | Nolie</title>
+<meta name="description" content="Como a Nolie usa e protege seus dados, incluindo o acesso ao Google Agenda." />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<style>
+body{margin:0;background:#fff;color:#1a1a1f;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:720px;margin:0 auto;padding:40px 16px}
+h1{font-size:28px;line-height:1.3;margin:16px 0 4px}h2{font-size:18px;margin:28px 0 6px;border-top:1px solid #e4e2e8;padding-top:20px}
+p{margin:8px 0}a{color:#5b3fd1}small{color:#6b6872}code{background:#f2f1f4;padding:1px 4px;border-radius:4px}
+@media(prefers-color-scheme:dark){body{background:#121214;color:#ececf0}h2{border-color:#33323a}code{background:#222228}a{color:#a99bff}small{color:#a09ea8}}
+</style>
+</head>
+<body><main>
+<p><a href="/">← Nolie</a></p>
+<h1>Política de privacidade</h1>
+<p><small>Atualizada em 30 de novembro de 2026.</small></p>
+<p>A Nolie (https://nolieai.vercel.app) é uma pulseira com inteligência artificial que ouve, percebe quedas e avisa a família pelo WhatsApp e por ligação. Este texto explica quais dados coletamos, para quê, com quem compartilhamos e como apagá-los. O projeto está em fase de demonstração.</p>
+
+<h2>1. Quais dados coletamos</h2>
+<p><strong>Cadastro:</strong> nome, número de WhatsApp (confirmado por uma mensagem que a própria pessoa envia), número de quem recebe a ligação, endereço e cidade do idoso.</p>
+<p><strong>Uso da pulseira:</strong> áudio e transcrição do que o idoso fala perto do aparelho, sinais de queda, recados (saúde, remédio, consulta), compromissos e tarefas.</p>
+<p><strong>Mensagens:</strong> o que você troca com a Nolie no WhatsApp e no painel.</p>
+<p><strong>Localização:</strong> somente se você tocar em “Usar minha localização atual”, para achar farmácias e mostrar o mapa.</p>
+<p><strong>Dados da sua Conta Google</strong> (somente se você conectar o Google Agenda): seu endereço de e-mail e os eventos que a própria Nolie cria na agenda dela. Detalhes na seção 4.</p>
+
+<h2>2. Como usamos os dados</h2>
+<p>Para avisar a família numa queda, organizar recados e compromissos, responder às suas perguntas, mostrar o diário no painel e criar eventos de consulta e lembretes na sua agenda. Não vendemos dados, não os usamos para publicidade e não os usamos para treinar modelos de inteligência artificial de terceiros.</p>
+
+<h2>3. Com quem compartilhamos</h2>
+<p>Somente com os prestadores que fazem o produto funcionar: WhatsApp (Meta) e Twilio, para mensagens e ligações; serviços de fala e de linguagem (inteligência artificial), para transcrever e responder; hospedagem (Vercel e Railway) e banco de dados (MongoDB). Cada um recebe só o necessário para sua função. Também podemos divulgar dados se a lei exigir.</p>
+
+<h2>4. Google Agenda</h2>
+<p>Se você conectar o Google Agenda, a Nolie pede estes acessos:</p>
+<p>• <code>openid</code> e <code>userinfo.email</code>: identificar a conta Google conectada (seu e-mail).<br>
+• <code>https://www.googleapis.com/auth/calendar.app.created</code>: criar uma agenda própria chamada “Nolie” na sua conta e criar, alterar e apagar eventos somente nela.</p>
+<p><strong>O que fazemos:</strong> criamos eventos (por exemplo, a consulta que o idoso mencionou) apenas na agenda “Nolie”. Cada evento leva só um título e um horário. <strong>O que não fazemos:</strong> não lemos, não alteramos e não apagamos suas outras agendas ou eventos, e não compartilhamos dados do Google com terceiros.</p>
+<p><strong>Armazenamento:</strong> guardamos somente o token de renovação, criptografado, e o seu e-mail, enquanto a conexão existir. Ao desconectar, o token é apagado e a autorização é revogada no Google.</p>
+<p><strong>Uso Limitado:</strong> o uso e a transferência, para qualquer outro app, de informações recebidas das APIs do Google seguem a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Dados do Usuário dos Serviços de API do Google</a>, incluindo os requisitos de Uso Limitado. Os dados do Google são usados apenas para fornecer a função de agenda ao usuário.</p>
+<p><strong>Como desconectar:</strong> no painel, em Google Agenda, toque em “Desconectar”, ou revogue o acesso em <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
+
+<h2>5. Por quanto tempo guardamos</h2>
+<p>Na demonstração, os dados de cada avaliador são apagados quando ele toca em “Sair”, quando passam 14 dias sem uso ou numa limpeza geral. Ao desconectar o Google, o token e o e-mail da conta são apagados. Você também pode pedir a exclusão a qualquer momento.</p>
+
+<h2>6. Seus direitos</h2>
+<p>Você pode pedir confirmação do tratamento, acesso, correção, anonimização, portabilidade e exclusão dos seus dados, e retirar o consentimento quando quiser (LGPD, Lei 13.709/2018). Quem cadastra um idoso declara ter a autorização dele ou do responsável legal.</p>
+
+<h2>7. Segurança</h2>
+<p>Usamos conexão criptografada (HTTPS), acesso restrito por código e criptografia das autorizações do Google. Nenhum sistema é totalmente seguro. Se houver incidente que afete você, avisaremos.</p>
+
+<h2>8. Crianças</h2>
+<p>A Nolie não é destinada a menores de 18 anos como usuários titulares do cadastro.</p>
+
+<h2>9. Importante</h2>
+<p>A Nolie não é dispositivo médico nem serviço de emergência e não dá orientação médica. Em emergência, ligue 192 (SAMU).</p>
+
+<h2>10. Mudanças e contato</h2>
+<p>Podemos atualizar esta política; a data no topo mostra a versão atual. Dúvidas ou pedidos sobre seus dados: fale com a equipe do projeto pelo canal em que recebeu o convite de teste. Veja também os <a href="/termos">Termos de serviço</a>.</p>
+</main></body></html>
