@@ -115,7 +115,10 @@ export default function Landing() {
         <FinalCta onOpenQr={openQr} />
       </main>
       <footer className="border-t border-rule bg-paper px-4 py-5 md:px-16">
-        <p className="text-[13px] leading-[18px] text-ink-muted">Dados sintéticos. Imagens geradas por IA. Não substitui o 192.</p>
+        <p className="text-[13px] leading-[18px] text-ink-muted">
+          Dados sintéticos. Imagens geradas por IA. Não substitui o 192.{" "}
+          <a href="/privacidade" className="underline">Política de privacidade</a> · <a href="/termos" className="underline">Termos de serviço</a>
+        </p>
       </footer>
       <QrModal open={qrOpen} onClose={() => setQrOpen(false)} />
     </div>
