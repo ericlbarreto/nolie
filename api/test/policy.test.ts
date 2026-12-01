@@ -78,7 +78,8 @@ describe("changing the policy", () => {
     const before = await repo.getPolicy(DEMO_PERSON_ID);
     const step = { caregiver_id: DEMO_CAREGIVERS.maria, channel: "whatsapp_message", wait_s: 60 };
     expect((await put({ steps: Array(7).fill(step) })).statusCode).toBe(400);
-    expect((await put({ steps: [{ ...step, wait_s: 1 }] })).statusCode).toBe(400);
+    expect((await put({ steps: [{ ...step, wait_s: -1 }] })).statusCode).toBe(400);
+    expect((await put({ steps: [{ ...step, wait_s: 901 }] })).statusCode).toBe(400);
     expect((await put({ steps: [{ ...step, channel: "carrier_pigeon" }] })).statusCode).toBe(400);
     expect((await put({ steps: [{ ...step, caregiver_id: "cg_stranger" }] })).statusCode).toBe(400);
     expect((await put({})).statusCode).toBe(400);

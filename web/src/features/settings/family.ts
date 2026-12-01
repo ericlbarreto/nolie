@@ -28,13 +28,16 @@ export const CHANNEL_LABEL: Record<EditableChannel, string> = { whatsapp_message
 export const channelLabel = (c: Channel) => (c === "whatsapp_call" ? "Ligação pelo WhatsApp" : CHANNEL_LABEL[c]);
 
 /** How long to wait for an answer before the next step. */
-export const WAIT_OPTIONS = [30, 60, 120, 180, 300];
+/** Seconds to wait after a step before the next one; 0 = the next one goes right away (message and call together). */
+export const WAIT_OPTIONS = [0, 30, 60, 120, 180, 300];
 /** When to tell the family to call SAMU. */
 export const SAMU_OPTIONS = [60, 120, 180, 300];
 export const MAX_STEPS = 6;
 
 export const waitLabel = (s: number) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
-export const stepLine = (n: number, name: string, channel: Channel, wait_s: number) => `${n}. ${name} · ${channelLabel(channel)} · espera ${waitLabel(wait_s)}`;
+/** The wait select's option: "sem espera", "espera 2 min". */
+export const waitOptionLabel = (s: number) => (s === 0 ? "sem espera" : `espera ${waitLabel(s)}`);
+export const stepLine = (n: number, name: string, channel: Channel, wait_s: number) => `${n}. ${name} · ${channelLabel(channel)} · ${waitOptionLabel(wait_s)}`;
 
 /** The list with the item at `index` moved one place up (-1) or down (1). At the edges it stays as it is. */
 export function moveStep<T>(steps: readonly T[], index: number, dir: -1 | 1): T[] {

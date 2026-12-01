@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiCodeError, apiPutCoded } from "../../lib/api";
-import { allowedChannels, channelLabel, familyError, invalidateFamily, isDirty, MAX_STEPS, moveStep, newStepId, nextOrderState, orderFrom, policyPath, SAMU_OPTIONS, validatePolicy, WAIT_OPTIONS, waitLabel, type Channel, type FamilyMember, type OrderState, type OrderStep, type PolicyView } from "./family";
+import { allowedChannels, channelLabel, familyError, invalidateFamily, isDirty, MAX_STEPS, moveStep, newStepId, nextOrderState, orderFrom, policyPath, SAMU_OPTIONS, validatePolicy, WAIT_OPTIONS, waitLabel, waitOptionLabel, type Channel, type FamilyMember, type OrderState, type OrderStep, type PolicyView } from "./family";
 import { Note, SaveBar, secondaryButton, type NoteValue } from "./ui";
 
 /**
@@ -9,7 +9,8 @@ import { Note, SaveBar, secondaryButton, type NoteValue } from "./ui";
  * next one, and when it tells the family to call SAMU. Saved with one PUT; applies to the next incident.
  */
 
-const DEFAULT_WAIT = 120;
+/** A new step: the next one goes right away. */
+const DEFAULT_WAIT = 0;
 const select = "min-w-0 rounded-[10px] border border-rule bg-white py-1.5 pr-9 pl-3 text-[13px] leading-5 text-ink outline-none focus:border-ink";
 const iconButton = "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-rule text-[14px] text-ink hover:bg-[#F2F1F4] disabled:cursor-not-allowed disabled:opacity-40";
 
@@ -87,7 +88,7 @@ export function EscalationOrder({ members, policy }: { members: FamilyMember[]; 
                     {channels.map((c) => <option key={c} value={c}>{channelLabel(c)}</option>)}
                   </select>
                   <select aria-label={`Espera, no passo ${i + 1}`} className={`${select} w-full`} value={s.wait_s} onChange={(e) => patch(i, { wait_s: Number(e.target.value) })}>
-                    {withCurrent(WAIT_OPTIONS, s.wait_s).map((w) => <option key={w} value={w}>espera {waitLabel(w)}</option>)}
+                    {withCurrent(WAIT_OPTIONS, s.wait_s).map((w) => <option key={w} value={w}>{waitOptionLabel(w)}</option>)}
                   </select>
                 </div>
                 <div className="ml-auto flex shrink-0 gap-1.5">

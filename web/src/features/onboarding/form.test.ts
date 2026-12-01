@@ -51,7 +51,7 @@ describe("toStartBody", () => {
     expect(toStartBody({ ...filled, calleeName: "Pedro", calleePhone: "11912345678" })).toEqual({
       name: "Ana Ribeiro",
       callee: null,
-      wait_s: 120,
+      wait_s: 0,
       address: "Rua Harmonia, 250 - Vila Madalena",
       city: "São Paulo",
     });
@@ -68,8 +68,8 @@ describe("toStartBody", () => {
 
 describe("waitLabel and formatCode", () => {
   it("names each wait as the screen shows it", () => {
-    expect(WAIT_OPTIONS.map(waitLabel)).toEqual(["30 s", "1 min", "2 min", "3 min", "5 min"]);
-    expect(emptySignup.waitS).toBe(120);
+    expect(WAIT_OPTIONS.map(waitLabel)).toEqual(["na hora", "30 s", "1 min", "2 min", "3 min", "5 min"]);
+    expect(emptySignup.waitS).toBe(0); // message and call together by default
   });
 
   it("splits the code in two groups of three", () => {
