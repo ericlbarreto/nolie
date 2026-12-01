@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { apiGet, apiPostCoded } from "../../lib/api";
 import { saveSession, type Session } from "../../lib/session";
 import { formatCode, pendingOutcome, type StartAnswer } from "./form";
+import { AGENDA_STEP } from "./gate";
 import { darkButton, linkButton, SlotsFullCard, StateCard, WHATSAPP_GREEN, WhatsAppIcon } from "./ui";
 
 /**
  * "Último passo": the code to send from the evaluator's own WhatsApp, the button that opens WhatsApp with the
  * message ready, and the wait. The screen polls `GET /api/onboarding/pending/:id` every 2 s for the code's 10
- * minutes; once the message arrives it keeps the session and opens "Pronto" with a full page load (the app's
+ * minutes; once the message arrives it keeps the session and opens the agenda step (then "Pronto") with a full page load (the app's
  * modules read the session once, at load).
  */
 
@@ -16,12 +17,12 @@ const MAX_WAIT_MS = 10 * 60_000;
 
 let finishing = false;
 
-/** Keeps the session and opens "Pronto", once. */
+/** Keeps the session and opens the Google Agenda step, once. */
 function finish(session: Session): void {
   if (finishing) return;
   finishing = true;
   saveSession(session);
-  window.location.replace("/pronto");
+  window.location.replace(AGENDA_STEP);
 }
 
 type View = "wait" | "phone_in_use" | "expired" | "lost" | "slots_full";
@@ -109,7 +110,7 @@ export function ConfirmStep({
   return (
     <div className="flex flex-col gap-7 md:gap-8">
       <header className="flex flex-col gap-[14px]">
-        <p className="text-xs leading-4 font-semibold tracking-[0.08em] text-primary-strong uppercase">Último passo</p>
+        <p className="text-xs leading-4 font-semibold tracking-[0.08em] text-primary-strong uppercase">Quase lá</p>
         <h1 className="text-xl leading-[34px] font-bold tracking-[-0.035em] text-ink md:text-3xl md:leading-[44px]">Confirme que este WhatsApp é seu.</h1>
         <p className="text-[16px] leading-6 text-ink-muted md:text-base md:leading-[26px]">
           Mande o código abaixo para a Nolie. A mensagem já vai pronta: é só tocar em enviar.

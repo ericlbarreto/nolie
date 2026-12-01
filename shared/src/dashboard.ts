@@ -38,7 +38,7 @@ export type PolicyView = z.infer<typeof policyViewSchema>;
 /** What a caregiver may change: who is told, by which channel, and how long to wait. It applies to the next incident. */
 export const policyUpdateSchema = z.object({
   steps: z
-    .array(z.object({ caregiver_id: z.string().min(1), channel: channelSchema, wait_s: z.number().int().min(10).max(900) }))
+    .array(z.object({ caregiver_id: z.string().min(1), channel: channelSchema, wait_s: z.number().int().min(0).max(900) }))
     .min(1)
     .max(6),
   failure_retry_s: z.number().int().min(5).max(300).optional(),

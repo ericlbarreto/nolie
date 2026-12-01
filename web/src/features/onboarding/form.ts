@@ -8,7 +8,8 @@ import { isSendablePhone, phoneDigits } from "../settings/phone";
  */
 
 /** The waits between the WhatsApp message and the call the API accepts, in seconds. */
-export const WAIT_OPTIONS = [30, 60, 120, 180, 300] as const;
+/** Seconds between the WhatsApp message and the call; 0 = both at once (the default). */
+export const WAIT_OPTIONS = [0, 30, 60, 120, 180, 300] as const;
 
 export interface SignupForm {
   name: string;
@@ -21,7 +22,7 @@ export interface SignupForm {
   city: string;
 }
 
-export const emptySignup: SignupForm = { name: "", other: false, calleeName: "", calleePhone: "", waitS: 120, address: "", city: "" };
+export const emptySignup: SignupForm = { name: "", other: false, calleeName: "", calleePhone: "", waitS: 0, address: "", city: "" };
 
 export type SignupErrors = Partial<Record<"name" | "calleeName" | "calleePhone" | "waitS" | "address" | "city", string>>;
 
@@ -70,8 +71,9 @@ export function toStartBody(form: SignupForm): StartBody {
   };
 }
 
-/** "30 s", "1 min", "2 min"… */
+/** "na hora", "30 s", "1 min", "2 min"… */
 export function waitLabel(seconds: number): string {
+  if (seconds === 0) return "na hora";
   return seconds < 60 ? `${seconds} s` : `${seconds / 60} min`;
 }
 

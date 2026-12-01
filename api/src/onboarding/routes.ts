@@ -9,7 +9,7 @@ const name = z.string().trim().min(1).max(80);
 const signupSchema = z.object({
   name,
   callee: z.object({ name, phone: phoneFieldSchema }).nullable(),
-  wait_s: z.union([z.literal(30), z.literal(60), z.literal(120), z.literal(180), z.literal(300)]),
+  wait_s: z.union([z.literal(0), z.literal(30), z.literal(60), z.literal(120), z.literal(180), z.literal(300)]),
   address: z.string().trim().min(3).max(200),
   city: z.string().trim().min(2).max(80),
 });

@@ -169,6 +169,17 @@ describe("the chain", () => {
     expect(incident.timeline.find((t) => t.text === "Ligando para Pedro (simulado)")).toBeDefined();
   });
 
+  it("with no wait after the message, the call goes on the next tick, at the same time", async () => {
+    const policy = (await repo.getPolicy(DEMO_PERSON_ID))!;
+    await repo.upsertPolicy({ ...policy, steps: policy.steps.map((st) => (st.order === 1 ? { ...st, wait_s: 0 } : st)) });
+    await confirmFall();
+    await conductor.tick();
+    expect((await current()).escalation!.next_due_at).toEqual(t0);
+    expect(await conductor.tick()).toBe(1);
+    expect(stepStatuses(await current())).toEqual(["sent", "sent"]);
+    expect(calls.map((c) => c.channel)).toEqual(["whatsapp_message", "phone_call"]);
+  });
+
   it("after the last step it shows the SAMU guidance once the wait and the extra delay passed", async () => {
     await confirmFall();
     await conductor.tick();

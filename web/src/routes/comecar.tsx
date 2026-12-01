@@ -152,7 +152,7 @@ function SignupFormView({ form, setForm, errors, sending, sendError, onSubmit }:
         </div>
       </Block>
 
-      <Block n={2} title="Numa queda, quem é avisado?" lead="Primeiro vai uma mensagem no WhatsApp. Se ninguém responder, a Nolie liga.">
+      <Block n={2} title="Numa queda, quem é avisado?" lead={form.waitS === 0 ? "A Nolie manda uma mensagem no WhatsApp e liga na mesma hora." : `Primeiro vai uma mensagem no WhatsApp. Se ninguém responder em ${waitLabel(form.waitS)}, a Nolie liga.`}>
         <fieldset className="flex flex-col gap-4">
           <legend className="sr-only">Quem recebe a ligação</legend>
           <Choice name={`${uid}-who`} checked={!form.other} onSelect={() => setForm({ ...form, other: false })} title="Você recebe a mensagem e a ligação" hint="Mais simples para testar sozinho." />
@@ -259,7 +259,7 @@ function SignupFormView({ form, setForm, errors, sending, sendError, onSubmit }:
           >
             {sending ? "Enviando…" : "Continuar"}
           </button>
-          <p className="text-[14px] leading-5 text-ink-muted">Depois, você confirma o seu WhatsApp com uma mensagem.</p>
+          <p className="text-[14px] leading-5 text-ink-muted">Depois, você confirma o seu WhatsApp e conecta o Google Agenda.</p>
         </div>
       </div>
     </form>

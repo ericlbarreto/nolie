@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation } from "react-router";
 import { getBoot } from "../../lib/session";
-import { gateTarget, platformHref } from "./gate";
+import { isGoogleConnected, useGoogleStatus } from "../google/status";
+import { agendaTarget, gateTarget, platformHref } from "./gate";
 
 /**
  * The lock of evaluator mode, above every route (and so above the Agente provider and every screen): a page
@@ -15,6 +16,12 @@ export function platformEntry(): "/painel" | "/comecar" {
 export function SessionGate() {
   const { pathname, search } = useLocation();
   const boot = getBoot();
-  const to = gateTarget(boot.required, boot.session !== null, pathname + search, boot.expired);
-  return to ? <Navigate to={to} replace /> : <Outlet />;
+  const hasSession = boot.session !== null;
+  const to = gateTarget(boot.required, hasSession, pathname + search, boot.expired);
+  // Evaluator mode: the Google Agenda is part of the signup, not optional (see AGENDA_STEP).
+  const google = useGoogleStatus({ enabled: boot.required && hasSession });
+  if (to) return <Navigate to={to} replace />;
+  const agenda = agendaTarget(boot.required, hasSession, pathname, google.data ? isGoogleConnected(google.data) : undefined, google.isError);
+  if (agenda === "wait") return null;
+  return agenda ? <Navigate to={agenda} replace /> : <Outlet />;
 }
