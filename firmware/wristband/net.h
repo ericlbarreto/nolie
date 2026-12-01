@@ -16,6 +16,15 @@ void netBegin(const char* boot_id);
 /// True while the WebSocket to the server is open.
 bool netConnected();
 
+/// HTTPS uploads (SERVER_TLS): the board has memory for ONE encrypted connection at a time, so the device socket is
+/// closed while a phrase is uploaded (pause=true waits up to 3 s for it to close) and reopened after (pause=false).
+/// Events raised meanwhile wait in the outbox and go out when the socket is back.
+void netPauseSocket(bool pause);
+
+/// For the screen only: connected, or the socket is closed on purpose for an upload (and reopening, up to 10 s).
+/// The rest of the code keeps using netConnected().
+bool netLooksOnline();
+
 /// True once per (re)connect of the WebSocket, then false until the next one. The main loop uses it to send a
 /// heartbeat at once, so the server learns which wristband this socket belongs to.
 bool netTakeJustConnected();
