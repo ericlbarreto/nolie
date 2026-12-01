@@ -56,15 +56,12 @@ suite("doctors of a person", () => {
     await app.close();
   });
 
-  it("a doctor makes message_doctor wait for a caregiver", async () => {
+  it("a doctor is never messaged (message_doctor is retired)", async () => {
     const { app, say, post, voice, sent } = await docs();
-    const { item } = (await post({ name: "Dra. Ana", specialty: "cardiologista", phone: "81999990009" })).json();
+    await post({ name: "Dra. Ana", specialty: "cardiologista", phone: "81999990009" });
     await say("preciso marcar o cardiologista");
     const actions = await voice.store.actionsOfElder(PERSON);
-    const step = actions.find((a) => a.kind === "message_doctor");
-    expect(step).toBeTruthy();
-    expect(step!.params).toMatchObject({ doctor_id: item.id });
-    expect(step!.status).toBe("needs_confirmation");
+    expect(actions.some((a) => a.kind === "message_doctor")).toBe(false);
     expect(sent.some((s) => s.to === "Dra. Ana")).toBe(false);
     await app.close();
   });

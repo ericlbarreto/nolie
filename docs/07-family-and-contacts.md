@@ -38,7 +38,7 @@ Settings page `/config/:userId`, tab **Família** (`web/src/features/settings/`)
 - Removing someone drops their steps and unassigns their open tasks.
 - **Refusals (409):** `cannot_remove_owner`, `last_whatsapp` (someone must still receive WhatsApp), `last_step` (the order cannot become empty), `phone_in_use` (one phone per family, with or without the extra 9).
 - "Editar família" on **Quem cuida** opens this tab.
-- The same settings page has **Remédios** (name, dose, what it is for) and **Médicos** (name, specialty from a fixed list, phone); see `27-active-listening-api.md`.
+- The same settings page has **Remédios** (name, dose, what it is for); see `27-active-listening-api.md`. There is no Médicos tab: the Nolie does not message doctors to book a visit (`message_doctor` was retired on 2026-11-30; old actions of that kind still read).
 
 ## Open
 

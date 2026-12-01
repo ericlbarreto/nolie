@@ -14,29 +14,12 @@ const freshStore = async () => {
   return Store.fromDb(mongoose.connection.db!);
 };
 
-suite("seedVoiceDemo: doctors and medicines of an evaluator's Seu José", () => {
-  it("with a doctor phone: two doctors with canonical specialties, seeded once", async () => {
-    const store = await freshStore();
-    await store.updateElder(PERSON, { name: "Seu José" });
-    await seedVoiceDemo(store, PERSON, { address: false, doctorPhone: "+5581988887777" });
-    const elder = await store.getElder(PERSON);
-    expect(elder?.doctors?.map((d) => [d.name, d.specialty, d.phone])).toEqual([
-      ["Dra. Helena Costa", "cardiologista", "+5581988887777"],
-      ["Dr. Carlos Lima", "clinico geral", "+5581988887777"],
-    ]);
-    expect(elder?.doctors_seeded).toBe(true);
-    expect(await store.medsOf(PERSON)).toHaveLength(2);
-
-    // Running again, or after the family removed one, seeds nothing back.
-    await store.removeDoctor(PERSON, elder!.doctors![0]!.id);
-    await seedVoiceDemo(store, PERSON, { address: false, doctorPhone: "+5581988887777" });
-    expect((await store.getElder(PERSON))?.doctors).toHaveLength(1);
-  });
-
-  it("without a doctor phone: no doctors", async () => {
+suite("seedVoiceDemo: medicines of an evaluator's Seu José", () => {
+  it("seeds the medicines and no doctors (the Nolie no longer messages doctors)", async () => {
     const store = await freshStore();
     await store.updateElder(PERSON, { name: "Seu José" });
     await seedVoiceDemo(store, PERSON, { address: false });
+    expect(await store.medsOf(PERSON)).toHaveLength(2);
     expect((await store.getElder(PERSON))?.doctors ?? []).toEqual([]);
   });
 });

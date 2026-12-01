@@ -106,7 +106,7 @@ function voiceSide(voice: VoiceHandle): VoiceSide {
   return {
     async seed(personId, o) {
       await seedVoiceHome(voice.store, personId, { address: o.address, city: o.city });
-      await seedVoiceDemo(voice.store, personId, { address: false, doctorPhone: o.doctorPhone });
+      await seedVoiceDemo(voice.store, personId, { address: false });
       if (o.history) await seedVoiceHistory(voice.store, personId, o.history);
     },
     retire: (personId, caregiverIds) => voice.retireElder(personId, caregiverIds),

@@ -131,7 +131,7 @@ function SignupFormView({ form, setForm, errors, sending, sendError, onSubmit }:
         <p className="text-xs leading-4 font-semibold tracking-[0.08em] text-primary-strong uppercase">Antes de testar</p>
         <h1 className="text-2xl leading-9 font-bold tracking-[-0.035em] text-ink md:text-[44px] md:leading-[48px]">Três coisas rápidas e a Nolie passa a avisar você.</h1>
         <p className="text-[16px] leading-6 text-ink-muted md:text-base md:leading-[26px]">
-          Você vai testar como alguém da família do Seu José, um idoso que já vem pronto, com remédios e médicos cadastrados. No dia a dia, é a pulseira que ouve e percebe a queda; neste teste, o seu celular simula a pulseira.
+          Você vai testar como alguém da família do Seu José, um idoso que já vem pronto, com os remédios cadastrados. No dia a dia, é a pulseira que ouve e percebe a queda; neste teste, o seu celular simula a pulseira.
         </p>
       </header>
 

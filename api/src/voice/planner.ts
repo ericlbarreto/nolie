@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { EventType } from "./contract.js";
 import { ACTIONABLE, availableTools, DEFAULT_PLAN, MANDATORY_FAMILY_NOTICE, TOOLS, type PlannableKind, type ToolContext } from "./tools.js";
-import { norm } from "./text.js";
 
 export interface PlanStep {
   tool: PlannableKind;
@@ -28,23 +27,12 @@ export type Planner = (i: PlanInput) => Promise<Plan>;
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-interface RawStep { tool: string; reason?: string; stop_on_failure?: boolean; doctor_id?: string }
-
-/** Escolhe o medico: o indicado pelo agente, senao um cuja especialidade aparece na fala, senao o unico cadastrado. */
-function pickDoctor(i: PlanInput, wanted?: string): string | null {
-  const ds = i.ctx.doctors;
-  if (wanted && ds.some((d) => d.id === wanted)) return wanted;
-  const q = norm(i.quote);
-  const bySpecialty = ds.filter((d) => d.specialty && q.includes(norm(d.specialty)));
-  if (bySpecialty.length === 1) return bySpecialty[0]!.id;
-  if (ds.length === 1) return ds[0]!.id;
-  return null;
-}
+interface RawStep { tool: string; reason?: string; stop_on_failure?: boolean }
 
 /**
  * Valida e normaliza o plano (venha do agente ou das regras). O CODIGO decide o que e permitido:
  * ferramenta desconhecida/indisponivel/que nao se aplica e descartada; sem repeticao; ordem canonica;
- * aviso a familia obrigatorio para remedio; medico ambiguo nao e contatado.
+ * aviso a familia obrigatorio para remedio.
  */
 export function finalizePlan(i: PlanInput, raw: RawStep[], source: Plan["source"], model?: string): Plan {
   const avail = new Map(availableTools(i.type, i.ctx).map((t) => [t.kind as string, t]));
@@ -57,11 +45,6 @@ export function finalizePlan(i: PlanInput, raw: RawStep[], source: Plan["source"
     if (seen.has(r.tool)) continue;
     seen.add(r.tool);
     const step: PlanStep = { tool: meta.kind, reason: clip((r.reason ?? "").trim() || "Passo padrão.", 160), stop_on_failure: !!r.stop_on_failure };
-    if (meta.kind === "message_doctor") {
-      const id = pickDoctor(i, r.doctor_id);
-      if (!id) { notes.push("médico ambíguo: a mensagem ao médico não foi planejada (o cuidador precisa escolher)"); seen.delete(r.tool); continue; }
-      step.params = { doctor_id: id };
-    }
     steps.push(step);
   }
   if (MANDATORY_FAMILY_NOTICE.includes(i.type) && avail.has("whatsapp") && !seen.has("whatsapp")) {
@@ -84,7 +67,7 @@ export function rulesPlan(i: PlanInput, source: Plan["source"] = "rules"): Plan 
 }
 
 const AgentOutput = z.object({
-  steps: z.array(z.object({ tool: z.string(), reason: z.string().max(240), stop_on_failure: z.boolean().optional(), doctor_id: z.string().optional() })).max(10),
+  steps: z.array(z.object({ tool: z.string(), reason: z.string().max(240), stop_on_failure: z.boolean().optional() })).max(10),
 });
 
 const SYSTEM = `Você é o planejador de ações da Nolie, um assistente de família de idosos. Recebe UM relato do idoso e a lista de FERRAMENTAS DISPONÍVEIS agora (já filtrada pelo que está configurado). Decida quais ferramentas usar para ajudar a família.
@@ -94,7 +77,6 @@ Regras:
 - Ferramentas de busca podem falhar ou não achar nada; isso não deve impedir os passos seguintes (stop_on_failure=false), a menos que o passo seguinte dependa dele.
 - Se o relato vai para a agenda (calendar) e google_calendar está disponível, use os dois.
 - Para remédio, avisar a família é obrigatório. O aviso à família (whatsapp) vai sempre por último.
-- Se o relato citar uma especialidade ou médico, escolha em message_doctor o doctor_id certo da lista; se houver dúvida, não use message_doctor.
 - Não há ferramenta para comprar ou pagar. Não aconselhe dose nem diagnostique.
 - reason: uma frase curta em português dizendo por que escolheu o passo.
 Responda chamando submit_plan.`;
@@ -107,7 +89,7 @@ export function makeAgentPlanner(o: { apiKey: string; model: string; timeoutMs?:
     const payload = {
       event: { type: i.type, quote: i.quote, confidence: i.confidence, awaiting_caregiver_confirmation: i.hold },
       available_tools: tools,
-      configured: { google_calendar: i.ctx.googleCalendar, doctors: i.ctx.doctors.map((d) => ({ doctor_id: d.id, specialty: d.specialty ?? "não informada" })) },
+      configured: { google_calendar: i.ctx.googleCalendar },
     };
     const res = await f("https://api.anthropic.com/v1/messages", {
       method: "POST",

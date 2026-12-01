@@ -95,10 +95,10 @@ suite("onboarding: signup confirmed by a WhatsApp message to Nolie", () => {
     ]);
     expect((await b.repository.listDevicesByPerson(done.person_id)).map((d) => d.device_id)).toEqual([done.device_id]);
 
-    // Voice side: medicines, the doctors with the evaluator's own number, the home address and city.
+    // Voice side: medicines, the home address and city.
     const elder = await b.voice.store.getElder(done.person_id);
     expect(elder).toMatchObject({ address: FORM.address, city: FORM.city });
-    expect(elder?.doctors?.map((d) => d.phone)).toEqual([EVAL_PHONE, EVAL_PHONE]);
+    expect(elder?.doctors ?? []).toEqual([]); // no doctors: the Nolie no longer messages them
     expect((await b.voice.store.medsOf(done.person_id)).map((m) => m.name).sort()).toEqual(["Losartana", "Metformina"]);
 
     // The session route opens with the access code and moves "last used" forward.

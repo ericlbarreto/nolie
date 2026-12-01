@@ -41,7 +41,7 @@ suite("catalogo e plano de regras: so o que esta disponivel", () => {
   });
   it("com Google Agenda e medico configurados, as ferramentas aparecem", () => {
     expect(tools(rulesPlan(input("appointment", ctx({ googleCalendar: true }))))).toEqual(["calendar", "google_calendar", "whatsapp"]);
-    expect(tools(rulesPlan(input("appointment_to_schedule", ctx({ doctors: [DOC] }))))).toEqual(["todo", "reminder", "message_doctor", "whatsapp"]);
+    expect(tools(rulesPlan(input("appointment_to_schedule", ctx({ doctors: [DOC] }))))).toEqual(["todo", "reminder", "whatsapp"]); // message_doctor is retired
   });
   it("Google Agenda so se a data e hora forem conhecidas", () => {
     expect(tools(rulesPlan(input("appointment", ctx({ googleCalendar: true, dateResolved: false }))))).toEqual(["calendar", "whatsapp"]);
@@ -71,17 +71,10 @@ suite("validacao do plano: o CODIGO decide o que e permitido", () => {
     const p = finalizePlan(input("medication_out"), [{ tool: "price_quote" }, { tool: "whatsapp" }], "agent");
     expect(tools(p)).toEqual(["price_quote", "whatsapp"]);
   });
-  it("medico: usa o doctor_id do agente; senao a especialidade citada; senao o unico; ambiguo nao e contatado", () => {
-    const d2: Doctor = { id: "doc_2", name: "Dr. Paulo", specialty: "cardiologista", phone: "+5511999990002" };
-    const c2 = ctx({ doctors: [DOC, d2] });
-    const doctorOf = (p: ReturnType<typeof finalizePlan>) => p.steps.find((s) => s.tool === "message_doctor")?.params?.doctor_id;
-    expect(doctorOf(finalizePlan(input("appointment_to_schedule", c2), [{ tool: "message_doctor", doctor_id: "doc_2" }], "agent"))).toBe("doc_2");
-    expect(doctorOf(finalizePlan(input("appointment_to_schedule", c2, "esqueci de marcar o dermatologista"), [{ tool: "message_doctor" }], "agent"))).toBe("doc_1");
-    expect(doctorOf(finalizePlan(input("appointment_to_schedule", ctx({ doctors: [DOC] })), [{ tool: "message_doctor" }], "agent"))).toBe("doc_1");
-    const amb = finalizePlan(input("appointment_to_schedule", c2, "preciso marcar o médico"), [{ tool: "message_doctor" }], "agent");
-    expect(doctorOf(amb)).toBeUndefined();
-    expect(amb.notes.join(" ")).toContain("médico ambíguo");
-    expect(doctorOf(finalizePlan(input("appointment_to_schedule", c2), [{ tool: "message_doctor", doctor_id: "inventado" }], "agent"))).toBeUndefined();
+  it("message_doctor is retired: never planned, even with a doctor and the agent asking for it", () => {
+    const p = finalizePlan(input("appointment_to_schedule", ctx({ doctors: [DOC] })), [{ tool: "message_doctor" }, { tool: "todo" }], "agent");
+    expect(tools(p)).toEqual(["todo"]);
+    expect(p.notes.join(" ")).toContain('"message_doctor" ignorada');
   });
   it("stop_on_failure e preservado", () => {
     const p = finalizePlan(input("medication_out"), [{ tool: "price_quote", stop_on_failure: true }, { tool: "whatsapp" }], "agent");
@@ -100,8 +93,8 @@ suite("agente (Claude) com fetch simulado; API real testada a parte", () => {
     const agent = makeAgentPlanner({ apiKey: "k", model: "m", fetchImpl: fake([{ tool: "todo", reason: "x" }], cap) });
     await agent(input("appointment_to_schedule", ctx({ doctors: [DOC] }), "esqueci de marcar o dermatologista"));
     const sent = JSON.parse(cap.body.messages[0].content);
-    expect(sent.available_tools.map((t: any) => t.name)).toEqual(["todo", "reminder", "message_doctor", "whatsapp"]); // sem google_calendar
-    expect(sent.configured.doctors).toEqual([{ doctor_id: "doc_1", specialty: "dermatologista" }]);
+    expect(sent.available_tools.map((t: any) => t.name)).toEqual(["todo", "reminder", "whatsapp"]); // sem google_calendar nem message_doctor
+    expect(sent.configured).toEqual({ google_calendar: false });
     expect(JSON.stringify(cap.body)).not.toMatch(/5511999990001|Lúcia|Seu José/);
     expect(cap.body.tool_choice).toEqual({ type: "tool", name: "submit_plan" });
     expect(cap.body.system).toMatch(/Nunca invente ferramenta/);
@@ -141,54 +134,15 @@ async function setup(o: { doctors?: Doctor[]; planner?: Planner; google?: Google
   return { app, deps, store, sent, say, adv: (s: number) => { clock = new Date(clock.getTime() + s * 1000); } };
 }
 
-suite("politica de seguranca: mensagem a terceiro (medico) espera o cuidador", () => {
-  it("marcar medico, com medico configurado: o passo fica retido; o 'Certo' do IDOSO nao o libera; o do CUIDADOR libera", async () => {
-    const { app, deps, store, sent, say, adv } = await setup({ doctors: [DOC] });
+suite("politica de seguranca: autonomia e terceiros", () => {
+  it("marcar medico, com medico configurado: nada vai ao medico, a familia e avisada", async () => {
+    const { deps, store, sent, say, adv } = await setup({ doctors: [DOC] });
     const b = await say("esqueci de marcar o dermatologista");
     expect(b.events[0].type).toBe("appointment_to_schedule");
-    const byKind = Object.fromEntries(b.actions.map((a: any) => [a.kind, a.status]));
-    expect(byKind).toMatchObject({ todo: "pending", reminder: "pending", message_doctor: "needs_confirmation", whatsapp: "pending" });
-    expect(b.needs_confirmation).toBe(false); // o relato em si esta claro; so o contato externo espera
-
-    await runDueActions(deps); // pedido ao cuidador sai ja (checker_request)
-    const pedido = sent.find((s) => s.text.includes("Se você confirmar, eu vou:"))!;
-    expect(pedido.text).toContain("preciso da sua confirmação");
-    expect(pedido.text).not.toContain("não tenho certeza");
-    expect(pedido.text).toContain("enviar WhatsApp para Dra. Lúcia");
-    expect(pedido.text).toContain("Quais horários estão disponíveis?");
-    expect(sent.some((s) => s.to === "Dra. Lúcia")).toBe(false); // nada foi ao medico
-
+    expect(b.actions.map((a: any) => a.kind)).not.toContain("message_doctor");
     adv(11); await runDueActions(deps);
-    const familia = sent.find((s) => s.text.includes("precisa marcar consulta"))!;
-    expect(familia.text).toContain("Mensagem ao médico: aguardando a confirmação do cuidador.");
-
-    // "Certo" do idoso (relogio): NAO libera o contato com terceiro
-    await app.inject({ method: "POST", url: `/api/voice/v1/events/${b.events[0].id}/confirm` });
-    await settle(store);
     expect(sent.some((s) => s.to === "Dra. Lúcia")).toBe(false);
-    expect((await one(store, "actions", { kind: "message_doctor" }))!.status).toBe("needs_confirmation");
-
-    // o cuidador confirma pelo link: agora vai
-    const token = pedido.text.match(/\/c\/(chk_[a-f0-9]+)/)![1]!;
-    expect((await app.inject({ method: "GET", url: `/api/voice/c/${token}` })).body).toContain("enviar WhatsApp para Dra. Lúcia");
-    await app.inject({ method: "POST", url: `/api/voice/v1/check/${token}/confirm` });
-    await settle(store);
-    const paraMedico = sent.find((s) => s.to === "Dra. Lúcia")!;
-    expect(paraMedico.text).toContain("em nome da família de Seu José");
-    expect(paraMedico.text).toContain("consulta de dermatologista");
-    expect(paraMedico.text).not.toContain("esqueci de marcar"); // nada do que ele disse, nenhum dado de saude
-  });
-
-  it("autonomia third_party=auto: a mensagem ao medico sai sem confirmar", async () => {
-    const { app, deps, sent, say, adv, store } = await setup({ doctors: [DOC] });
-    expect((await app.inject({ method: "PUT", url: `/api/voice/v1/elders/${DEMO_ELDER_ID}/settings`, payload: { autonomy: { third_party: "auto" } } })).statusCode).toBe(200);
-    const b = await say("preciso marcar o dermatologista");
-    expect(b.actions.find((a: any) => a.kind === "message_doctor").status).toBe("pending");
-    adv(11); await runDueActions(deps);
-    expect(sent.some((s) => s.to === "Dra. Lúcia")).toBe(true);
-    const fam = sent.find((s) => s.text.includes("precisa marcar consulta"))!;
-    expect(fam.text).toContain("Enviei mensagem a Dra. Lúcia pedindo horários.");
-    expect(await store.count("actions", { kind: "checker_request" })).toBe(0);
+    expect(await store.count("actions", { kind: "message_doctor" })).toBe(0);
   });
 
   it("autonomia family_messages=confirm: ate o aviso a familia espera o cuidador", async () => {
