@@ -6,7 +6,7 @@ import type { Boot } from "../../lib/session";
  * once there is one. `null` means "stay". Signup not required → always `null` (today's app).
  */
 
-const OPEN = ["/", "/entrada", "/landing", "/pronto", "/pulseira", "/privacidade", "/termos"];
+const OPEN = ["/", "/entrada", "/landing", "/pronto", "/pulseira"];
 
 function isOpen(pathname: string): boolean {
   return OPEN.includes(pathname) || pathname === "/entrar" || pathname.startsWith("/entrar/");

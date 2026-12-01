@@ -2,5 +2,8 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm --filter @nolie/web build",
   "outputDirectory": "web/dist",
-  "rewrites": [{ "source": "/((?!api/|ws|assets/).*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/privacidade", "destination": "/privacidade.html" },
+    { "source": "/termos", "destination": "/termos.html" },
+    { "source": "/((?!api/|ws|assets/).*)", "destination": "/index.html" }]
 }
