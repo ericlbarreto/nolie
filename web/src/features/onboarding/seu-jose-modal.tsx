@@ -3,24 +3,16 @@ import { AnimatePresence, motion } from "motion/react";
 import { Link } from "react-router";
 import { easeOutSoft } from "../../components/motion";
 import { useMedications } from "../settings/meds-form";
-import { useDoctors } from "../settings/doctors-form";
-import { specialtyLabel } from "../settings/doctors";
 import { useProfile } from "../settings/profile";
 import { useOverview } from "../painel/live";
 
 /**
  * Paper "3 Modal Seu José": the first thing "Pronto" shows after the signup. Who the evaluator is testing with,
- * read from the server (the medicines and doctors are the ones the settings tabs edit; nothing is made up here),
+ * read from the server (the medicines are the ones the settings tab edits; nothing is made up here),
  * a way to edit them, and "Continuar" to the ready screen.
  */
 
 const firstName = (name: string | undefined) => name?.trim().split(/\s+/)[0] ?? "";
-
-/** "cardiologista", "clínico geral": the settings' label, lower case like the rest of the line. */
-const specialtyText = (value: string) => {
-  const label = specialtyLabel(value);
-  return label.charAt(0).toLowerCase() + label.slice(1);
-};
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -46,7 +38,6 @@ function Quiet({ children }: { children: ReactNode }) {
 
 export function SeuJoseModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const meds = useMedications();
-  const doctors = useDoctors();
   const profile = useProfile();
   const overview = useOverview();
   const continueRef = useRef<HTMLButtonElement>(null);
@@ -69,7 +60,6 @@ export function SeuJoseModal({ open, onClose }: { open: boolean; onClose: () => 
   const name = firstName(profile.data?.name);
   const age = overview.data?.person.age;
   const medItems = meds.data?.items ?? [];
-  const doctorItems = doctors.data?.items ?? [];
 
   return (
     <AnimatePresence>
@@ -102,7 +92,7 @@ export function SeuJoseModal({ open, onClose }: { open: boolean; onClose: () => 
                 {name ? `Pronto, ${name}.` : "Pronto."} O idoso integrado para você é o Seu José.
               </h2>
               <p id="seu-jose-desc" className="text-[16px] leading-6 text-ink-muted">
-                {typeof age === "number" ? `Ele tem ${age} anos e já vem` : "Ele já vem"} com remédios e médicos, para você testar sem cadastrar nada agora.
+                {typeof age === "number" ? `Ele tem ${age} anos e já vem` : "Ele já vem"} com os remédios cadastrados, para você testar sem cadastrar nada agora.
               </p>
             </header>
 
@@ -122,31 +112,13 @@ export function SeuJoseModal({ open, onClose }: { open: boolean; onClose: () => 
               )}
             </Section>
 
-            <Section title="Médicos">
-              {doctors.isError ? (
-                <Quiet>Não deu para carregar os médicos agora. Eles estão em Configurações.</Quiet>
-              ) : !doctors.data ? (
-                <Quiet>Carregando…</Quiet>
-              ) : doctorItems.length === 0 ? (
-                <Quiet>Nenhum médico cadastrado.</Quiet>
-              ) : (
-                <>
-                  <ul>
-                    {doctorItems.map((d) => (
-                      <Row key={d.id} main={d.name} side={d.specialty ? specialtyText(d.specialty) : null} />
-                    ))}
-                  </ul>
-                  <p className="text-[14px] leading-5 text-ink-muted">Os médicos usam o seu número, para a mensagem ao médico chegar em você durante o teste.</p>
-                </>
-              )}
-            </Section>
 
             <div className="flex flex-col-reverse items-stretch gap-4 pt-1 sm:flex-row sm:items-center sm:justify-between">
               <Link
                 to="/config?tab=remedios"
                 className="w-fit self-center text-sm leading-[18px] font-semibold text-primary-strong underline decoration-1 underline-offset-[3px] hover:text-ink sm:self-auto"
               >
-                Editar remédios e médicos
+                Editar remédios
               </Link>
               <button
                 ref={continueRef}

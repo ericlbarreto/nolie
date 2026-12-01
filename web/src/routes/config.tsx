@@ -3,27 +3,27 @@ import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-r
 import { ApiError, API_URL, CAREGIVER_ID } from "../lib/api";
 import { GoogleCard } from "../features/google/google-card";
 import { FamilyTab } from "../features/settings/family-form";
-import { DoctorsTab } from "../features/settings/doctors-form";
 import { MedsTab } from "../features/settings/meds-form";
+import { WristbandPanel } from "../features/pulseira/access-panel";
 import { HomeForm } from "../features/settings/home-form";
 import { ProfileForm } from "../features/settings/profile-form";
 import { useProfile } from "../features/settings/profile";
 import { canLeave, LeaveConfirm } from "../features/onboarding/leave";
 
-type Tab = "perfil" | "familia" | "remedios" | "medicos" | "casa" | "apps";
+type Tab = "perfil" | "familia" | "remedios" | "casa" | "pulseira" | "apps";
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "perfil", label: "Perfil", hint: "Nome, e-mail e telefone" },
   { id: "familia", label: "Família", hint: "Quem recebe os avisos" },
   { id: "remedios", label: "Remédios", hint: "O que toma e para que serve" },
-  { id: "medicos", label: "Médicos", hint: "Quem cuida da saúde" },
   { id: "casa", label: "Endereço", hint: "Casa de quem você cuida" },
+  { id: "pulseira", label: "Pulseira", hint: "Status e simular no celular" },
   { id: "apps", label: "Apps", hint: "Google Agenda" },
 ];
 
 /**
  * `/config/:userId`: the caregiver's settings. Tabs: Perfil (edit the profile), Família (the people, their channels and the
- * order of alerts), Remédios (the medicines and what each is for), Médicos (the doctors), Endereço (`casa`, the home
- * address) and Apps (the Google Agenda card). `?tab=<id>` opens a tab. On a phone the tabs are one row that scrolls
+ * order of alerts), Remédios (the medicines and what each is for), Endereço (`casa`, the home
+ * address), Pulseira (the wristband status and the phone that stands in for it) and Apps (the Google Agenda card). `?tab=<id>` opens a tab. On a phone the tabs are one row that scrolls
  * sideways; the chosen one is always scrolled into view.
  */
 export default function Config() {
@@ -115,14 +115,6 @@ function ConfigFor({ userId }: { userId: string }) {
                 </div>
                 <MedsTab />
               </>
-            ) : tab === "medicos" ? (
-              <>
-                <div className="flex flex-col gap-0.5">
-                  <h2 className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-ink">Médicos</h2>
-                  <p className="text-[14px] leading-5 text-ink-muted">Com um médico cadastrado, a Nolie pode pedir horário por mensagem, sempre com a confirmação de alguém da família.</p>
-                </div>
-                <DoctorsTab />
-              </>
             ) : tab === "casa" ? (
               <>
                 <div className="flex flex-col gap-0.5">
@@ -130,6 +122,14 @@ function ConfigFor({ userId }: { userId: string }) {
                   <p className="text-[14px] leading-5 text-ink-muted">A casa de quem você cuida. É um só: vale para as farmácias perto e para o aviso de queda.</p>
                 </div>
                 <HomeForm />
+              </>
+            ) : tab === "pulseira" ? (
+              <>
+                <div className="flex flex-col gap-0.5">
+                  <h2 className="text-xl leading-[34px] font-semibold tracking-[-0.02em] text-ink">Pulseira</h2>
+                  <p className="text-[14px] leading-5 text-ink-muted">A pulseira do {profile.data?.person.name ?? "Seu José"} e como testar a Nolie com o celular no lugar dela.</p>
+                </div>
+                <WristbandPanel />
               </>
             ) : (
               <>

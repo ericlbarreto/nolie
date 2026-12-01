@@ -6,7 +6,7 @@ import type { Store } from "./store.js";
  * medications (so "o remédio da pressão" resolves) and the address used to look for nearby pharmacies.
  * Fictional address. Safe to run on every start: it only fills what is missing.
  */
-export async function seedVoiceDemo(store: Store, personId: string, opts: { address?: boolean; doctorPhone?: string } = {}): Promise<void> {
+export async function seedVoiceDemo(store: Store, personId: string, opts: { address?: boolean } = {}): Promise<void> {
   // Seeded once: after the family deletes a medicine it must not come back on restart. A person that already
   // has medicines is marked too, without inserting anything.
   if (!(await store.getElder(personId))?.meds_seeded) {
@@ -19,12 +19,6 @@ export async function seedVoiceDemo(store: Store, personId: string, opts: { addr
   // Medicines seeded before the purpose existed get it, but never over a purpose the family set or cleared.
   await store.fillMedPurpose(personId, `md_pressao_${personId}`, "pressão");
   await store.fillMedPurpose(personId, `md_diabetes_${personId}`, "diabetes");
-  // Doctors (evaluator mode): once, and only when the evaluator gave a phone to receive their messages.
-  if (opts.doctorPhone && !(await store.getElder(personId))?.doctors_seeded) {
-    await store.addDoctor(personId, { id: `dr_helena_${personId}`, name: "Dra. Helena Costa", specialty: "cardiologista", phone: opts.doctorPhone });
-    await store.addDoctor(personId, { id: `dr_carlos_${personId}`, name: "Dr. Carlos Lima", specialty: "clinico geral", phone: opts.doctorPhone });
-    await store.setDoctorsSeeded(personId);
-  }
   const elder = await store.getElder(personId);
   // The person's address comes from the incident seed (the same demo address); only the city is the module's own.
   // A real address (not the demo one) is never touched; it still needs a city to look for pharmacies.

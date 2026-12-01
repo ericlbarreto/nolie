@@ -162,7 +162,7 @@ Goal: show what happened and what the system already did.
 
 ### 6. Settings
 
-`/config/:userId` (click the caregiver's name). Tabs: **Perfil**, **Família** (people, "Receber WhatsApp" and "Receber ligação automática", the order of alerts), **Remédios** (name, dose, what it is for), **Médicos** (name, specialty, phone), **Endereço** and **Apps** (Google Agenda). `?tab=` opens one. "Editar família" on Quem cuida opens Família. The settings screens work at 375 px (the tabs are one row that scrolls); the API is in `27-active-listening-api.md`. Categories are only Remédio, Consulta and Saúde.
+`/config/:userId` (click the caregiver's name). Tabs: **Perfil**, **Família** (people, "Receber WhatsApp" and "Receber ligação automática", the order of alerts), **Remédios** (name, dose, what it is for), **Endereço**, **Pulseira** (the wristband status and the QR / "Simular neste celular" that makes a phone stand in for it; the same panel opens from the "Pulseira" button of the top bar on every platform screen) and **Apps** (Google Agenda). `?tab=` opens one. "Editar família" on Quem cuida opens Família. The settings screens work at 375 px (the tabs are one row that scrolls); the API is in `27-active-listening-api.md`. Categories are only Remédio, Consulta and Saúde.
 
 ### Visual rules for every screen
 

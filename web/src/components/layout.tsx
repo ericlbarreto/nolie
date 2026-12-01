@@ -4,6 +4,7 @@ import { Avatar, Logo } from "./brand";
 import { PageTransition, easeOutSoft } from "./motion";
 import { ProfileLink } from "../features/settings/profile-link";
 import { AgenteProvider } from "../features/agente/provider";
+import { WristbandButton } from "../features/pulseira/access-panel";
 
 const tabs = [
   { to: "/painel", label: "Painel" },
@@ -16,7 +17,7 @@ function isActive(pathname: string, to: string) {
   return pathname.startsWith(to);
 }
 
-/** Desktop top bar: logo, Painel/Insights tabs (active = dark pill), Maria's profile. */
+/** Desktop top bar: logo, Painel/Insights tabs (active = dark pill), the wristband (status + simulate on a phone), Maria's profile. */
 export function TopNav() {
   const { pathname } = useLocation();
   return (
@@ -47,20 +48,26 @@ export function TopNav() {
           );
         })}
       </nav>
-      {/* The name opens the settings page (/config/:userId) when the API is on. */}
-      <ProfileLink />
+      <div className="flex items-center gap-3">
+        <WristbandButton />
+        {/* The name opens the settings page (/config/:userId) when the API is on. */}
+        <ProfileLink />
+      </div>
     </header>
   );
 }
 
-/** Phone top bar: logo and avatar. */
+/** Phone top bar: logo, the wristband button and the avatar. */
 export function MobileTopBar() {
   return (
     <header className="flex items-center justify-between border-b border-rule px-5 pt-2 pb-4">
       <NavLink to="/" aria-label="Início">
         <Logo size={24} textSize={19} />
       </NavLink>
-      <ProfileLink compact />
+      <div className="flex items-center gap-2">
+        <WristbandButton compact />
+        <ProfileLink compact />
+      </div>
     </header>
   );
 }

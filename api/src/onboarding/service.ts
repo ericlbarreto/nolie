@@ -60,10 +60,10 @@ export const maskLast4 = (phone: string): string => `•••${phone.replace(/\
 /** What the onboarding needs of the voice module (absent when it is not running). */
 export interface VoiceSide {
   /**
-   * Medicines, the doctors (with the evaluator's number) and the home address of a new demo person, and the week of
+   * Medicines and the home address of a new demo person, and the week of
    * recados it already lived (`history`: the evaluator's caregiver id and the signup time; seed-history.ts).
    */
-  seed(personId: string, o: { doctorPhone: string; address: string; city: string; history?: { ownerId: string; now: Date } }): Promise<void>;
+  seed(personId: string, o: { address: string; city: string; history?: { ownerId: string; now: Date } }): Promise<void>;
   /** Erases everything the voice module and the agent keep about this elder. */
   retire(personId: string, caregiverIds: string[]): Promise<void>;
 }
@@ -394,7 +394,7 @@ export class Onboarding {
       await seedDemoPersonFamily(this.o.repo, { personId, owner: { caregiverId, name: form.name, phone }, callee, waitS: form.wait_s, address: form.address, deviceId, now, demo });
       // A week already lived (seed-history.ts): yesterday's fall, resolved by the evaluator before anyone was told, and the recados.
       await seedFallHistory(this.o.repo, { personId, deviceId, owner: { caregiverId }, now });
-      await this.o.voice()?.seed(personId, { doctorPhone: phone, address: form.address, city: form.city, history: { ownerId: caregiverId, now } });
+      await this.o.voice()?.seed(personId, { address: form.address, city: form.city, history: { ownerId: caregiverId, now } });
     } catch (error) {
       // No half signup: whatever was written is removed (a no-op when the person was never written).
       await this.retire(personId).catch(() => {});
