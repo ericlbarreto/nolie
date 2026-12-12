@@ -16,6 +16,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Brasília time is UTC-3 all year (no daylight saving since 2019). */
 const BRASILIA_OFFSET_MS = 3 * 60 * 60 * 1000;
 
+/** The answer window the screens get, whatever is stored: 5 s for the final demo. Remove to honour each policy again. */
+export const DEMO_MAX_TRIAGE_WAIT_S = 5;
+
 export async function policyView(repo: Repository, policy: EscalationPolicy): Promise<PolicyView> {
   const steps = [];
   for (const step of [...policy.steps].sort((a, b) => a.order - b.order)) {
@@ -29,7 +32,8 @@ export async function policyView(repo: Repository, policy: EscalationPolicy): Pr
     });
   }
   return {
-    triage_wait_s: policy.triage_wait_s,
+    // Hack Brasil final demo: at most DEMO_MAX_TRIAGE_WAIT_S, also for policies stored before the change (they kept 20).
+    triage_wait_s: Math.min(policy.triage_wait_s, DEMO_MAX_TRIAGE_WAIT_S),
     failure_retry_s: policy.failure_retry_s,
     samu_guidance_after_s: policy.samu_guidance_after_s,
     steps,

@@ -6,8 +6,8 @@ import type { Channel, Membership } from "../db/types.js";
 import { bearerAuthorizer } from "./authorize.js";
 import { policyView } from "./dashboard.js";
 
-/** Used when a person has no policy yet: the wristband's window to answer. */
-export const DEFAULT_TRIAGE_WAIT_S = 20;
+/** Used when a person has no policy yet: the wristband's window to answer. 5 s for the Hack Brasil final demo (was 20). */
+export const DEFAULT_TRIAGE_WAIT_S = 5;
 
 /**
  * Whether a step on this channel can reach this caregiver: the channel is listed and, for an automated call,

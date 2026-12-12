@@ -16,7 +16,7 @@ export const RECORDING_MS = 3000;
 /** How long the "Anotei" confirmation stays before going back to listening (local demo). */
 export const NOTED_MS = 4000;
 /** Used when the escalation policy cannot be read (same default as the server, `api/src/routes/policy.ts`). */
-export const DEFAULT_TRIAGE_WAIT_S = 20;
+export const DEFAULT_TRIAGE_WAIT_S = 5;
 /** "Ajuda acionada" without any update from the server for this long shows the waiting line. */
 export const AJUDA_WAIT_MS = 10_000;
 /** The check arrives about 3 s after the impact; past this, the page stops waiting for it. */
@@ -135,7 +135,7 @@ export function pulseiraReducer(state: PulseiraState, action: PulseiraAction): P
 
 /* ------------------------------------------------------------------ page decisions */
 
-/** The answer window: `triage_wait_s` from the escalation policy, 20 s when it is missing (404, no API). */
+/** The answer window: `triage_wait_s` from the escalation policy, 5 s when it is missing (404, no API). */
 export function countdownSeconds(policy: { triage_wait_s?: number } | undefined): number {
   const s = policy?.triage_wait_s;
   return typeof s === "number" && Number.isFinite(s) && s > 0 ? s : DEFAULT_TRIAGE_WAIT_S;

@@ -108,7 +108,7 @@ export async function seedDemoData(
 
   await repo.upsertPolicy(fillMissing({
     person_id: DEMO_PERSON_ID,
-    triage_wait_s: 20,
+    triage_wait_s: 5, // the answer window after a fall: 5 s for the final demo (was 20)
     failure_retry_s: 10,
     samu_guidance_after_s: 120,
     steps: DEMO_STEPS,
@@ -253,7 +253,7 @@ export async function seedDemoPersonFamily(repo: Repository, p: DemoPersonFamily
   await repo.upsertDevice({ device_id: p.deviceId, person_id: p.personId, token_hash: randomBytes(32).toString("hex") });
   await repo.upsertPolicy({
     person_id: p.personId,
-    triage_wait_s: 20,
+    triage_wait_s: 5, // the answer window after a fall: 5 s for the final demo (was 20)
     failure_retry_s: 10,
     samu_guidance_after_s: 120,
     steps: [

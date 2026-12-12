@@ -167,11 +167,11 @@ describe("pulseiraReducer: local demo stays as before", () => {
 });
 
 describe("page helpers", () => {
-  it("countdownSeconds: the policy's triage_wait_s, 20 when missing", () => {
+  it("countdownSeconds: the policy's triage_wait_s, 5 when missing", () => {
     expect(countdownSeconds({ triage_wait_s: 35 })).toBe(35);
-    expect(countdownSeconds(undefined)).toBe(20);
-    expect(countdownSeconds({ triage_wait_s: 0 })).toBe(20);
-    expect(countdownSeconds({})).toBe(20);
+    expect(countdownSeconds(undefined)).toBe(5);
+    expect(countdownSeconds({ triage_wait_s: 0 })).toBe(5);
+    expect(countdownSeconds({})).toBe(5);
   });
 
   it("statusLabel", () => {

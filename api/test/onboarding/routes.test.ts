@@ -23,7 +23,7 @@ const INVALID_REPLY = "Esse código não vale mais. Gere um novo na tela.";
 const FORM = {
   name: "Avaliador Teste",
   callee: null,
-  wait_s: 60,
+  wait_s: 5, // the signup default for the final demo
   address: "Rua do Teste, 10, Boa Viagem",
   city: "Recife",
 };
@@ -90,8 +90,8 @@ suite("onboarding: signup confirmed by a WhatsApp message to Nolie", () => {
     const members = await b.repository.listMemberships(done.person_id);
     expect(members.map((m) => [m.caregiver_id, m.role, m.channels])).toEqual([[done.caregiver_id, "owner", ["whatsapp_message", "phone_call"]]]);
     expect((await b.repository.getPolicy(done.person_id))?.steps.map((x) => [x.caregiver_id, x.channel, x.wait_s])).toEqual([
-      [done.caregiver_id, "whatsapp_message", 60],
-      [done.caregiver_id, "phone_call", 60],
+      [done.caregiver_id, "whatsapp_message", 5],
+      [done.caregiver_id, "phone_call", 5],
     ]);
     expect((await b.repository.listDevicesByPerson(done.person_id)).map((d) => d.device_id)).toEqual([done.device_id]);
 

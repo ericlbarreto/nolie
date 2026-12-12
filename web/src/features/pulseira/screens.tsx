@@ -208,7 +208,7 @@ export function QuedaBody({ startedAt, deadline, onOk, who = "a Maria" }: { star
           </div>
         </div>
         <p className="m-0 max-w-[300px] text-center text-base leading-normal text-ink" aria-live="polite">
-          segundos para avisar {who}
+          {left === 1 ? "segundo" : "segundos"} para avisar {who}
         </p>
       </div>
       <button

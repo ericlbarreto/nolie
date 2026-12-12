@@ -119,8 +119,8 @@ function Shell({ headerKey, header, status, banners, stateKey, children }: { hea
 
 /* ============================================================== local demo (no API) */
 
-/** The answer window of the local demo, as before the API existed. */
-const DEMO_COUNTDOWN_SECONDS = 30;
+/** The answer window of the local demo: 5 s for the Hack Brasil final demo (was 30). */
+const DEMO_COUNTDOWN_SECONDS = 5;
 
 const demoStatus: Record<PulseiraState["kind"], { label: string; tone: "primary" | "urgent" }> = {
   pronta: { label: "Conectada ao painel", tone: "primary" },
@@ -463,7 +463,7 @@ function LivePulseira() {
         setSeconds(countdownSeconds(p));
         setNames(Object.fromEntries((p.steps ?? []).map((s) => [s.caregiver_id, s.caregiver_name ?? s.caregiver_id])));
       })
-      .catch(() => {}); // 404 or offline: 20 s
+      .catch(() => {}); // 404 or offline: DEFAULT_TRIAGE_WAIT_S (5 s)
     const stop = connectDashboard((ev) => {
       if (ev.type !== "incident_updated" || !isFallKind(machine.current.kind)) return;
       const inc = (ev as { incident?: IncidentView }).incident;

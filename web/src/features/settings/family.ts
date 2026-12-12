@@ -29,7 +29,7 @@ export const channelLabel = (c: Channel) => (c === "whatsapp_call" ? "Ligação 
 
 /** How long to wait for an answer before the next step. */
 /** Seconds to wait after a step before the next one; 0 = the next one goes right away (message and call together). */
-export const WAIT_OPTIONS = [0, 30, 60, 120, 180, 300];
+export const WAIT_OPTIONS = [0, 5, 30, 60, 120, 180, 300];
 /** When to tell the family to call SAMU. */
 export const SAMU_OPTIONS = [60, 120, 180, 300];
 export const MAX_STEPS = 6;
