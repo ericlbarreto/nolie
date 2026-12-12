@@ -1,18 +1,17 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence, motion } from "motion/react";
 import type { IncidentView } from "@nolie/shared";
 import { demoActions, useDemo } from "../../lib/demo-store";
 import { ApiError, API_URL, apiPost, CAREGIVER_ID } from "../../lib/api";
 import { isFinal, actionError, placeFrom, type Place } from "../painel/map";
 import { useIncident, useOverview, usePainelLive } from "../painel/live";
-import { easeOutSoft } from "../../components/motion";
 import { AlertHeader } from "./header";
 import { Escalation } from "./escalation";
 import { MotionChart } from "./motion-chart";
 import { ClipCard, Triage } from "./triage";
-import { caregiverNames, CLIP_SECONDS, clipWaitLeft, audioPlacement, clipSource, escalationRows, getIncident, hhmm, resolvedSummary } from "./data";
+import { FallScene, type Stage, type StageState } from "./fall-scene";
+import { caregiverNames, CLIP_SECONDS, clipWaitLeft, audioPlacement, clipSource, escalationRows, getIncident, hhmm, formatG, resolvedSummary } from "./data";
 
 const MD = "(min-width: 768px)";
 function useIsDesktop(): boolean {
@@ -38,26 +37,6 @@ function useAgo(startedAt: string) {
   if (min < 60) return { long: `há ${min} ${min === 1 ? "minuto" : "minutos"}`, short: `há ${min} min` };
   const h = Math.round(min / 60);
   return { long: `há ${h} ${h === 1 ? "hora" : "horas"}`, short: `há ${h} h` };
-}
-
-function SamuCard() {
-  return (
-    <motion.section
-      key="samu"
-      initial={false}
-      exit={{ opacity: 0, height: 0 }}
-      transition={{ duration: 0.4, ease: easeOutSoft }}
-      className="flex flex-col gap-3 overflow-hidden rounded-lg border border-urgent-soft bg-white p-5 md:p-7"
-    >
-      <p className="text-[15px] leading-6 text-ink">Se você acha que é grave, não espere a Nolie.</p>
-      <a
-        href="tel:192"
-        className="flex min-h-11 shrink-0 items-center justify-center rounded-md bg-urgent px-[18px] text-[15px] leading-5 font-semibold text-white transition-opacity duration-200 hover:opacity-90"
-      >
-        Ligar para o SAMU 192
-      </a>
-    </motion.section>
-  );
 }
 
 interface DetailProps {
@@ -121,35 +100,54 @@ function DetailView(p: DetailProps) {
       pending={p.clipPending}
     />
   );
-  const samu = <AnimatePresence initial={false}>{!resolved && <SamuCard />}</AnimatePresence>;
+  const triageVerdict = p.triage?.verdict;
+  const status = incident.status;
+  const asking = !triageCard && (status === "detected" || status === "alarm");
+  const anyCurrent = rows.some((r) => r.state === "current");
+  const familyState: StageState = resolved ? "done" : anyCurrent || status === "escalating" || status === "acknowledged" ? "working" : rows.length > 0 && rows.every((r) => r.state === "done") ? "done" : "queued";
+  const current = rows.find((r) => r.state === "current");
 
-  if (desktop) {
-    return (
-      <>
-        {header}
-        <div className="flex max-w-[1228px] items-start gap-6 px-16 pt-7 pb-14">
-          <div className="flex min-w-0 grow-[2] basis-0 flex-col gap-6">
-            {chart}
-            {triageCard}
-          </div>
-          <div className="flex min-w-0 grow basis-0 flex-col gap-6">
-            {escalation}
-            {samu}
-          </div>
-        </div>
-      </>
-    );
-  }
+  const stages: Stage[] = [
+    {
+      id: "sensor",
+      title: incident.type === "sos" ? "Ele pediu ajuda na pulseira" : "A pulseira percebeu",
+      sub: incident.sensor_trace.impact_g !== undefined ? `Impacto de ${formatG(incident.sensor_trace.impact_g)}` : undefined,
+      state: "done",
+      body: chart,
+    },
+    ...(triageCard || asking
+      ? [{
+          id: "triage",
+          title: clipOnly ? "A pulseira gravou o momento" : "A Nolie perguntou se ele está bem",
+          sub: asking ? "Esperando a resposta dele" : triageVerdict?.label,
+          state: (asking ? "working" : triageVerdict?.urgent ? "alert" : "done") as StageState,
+          body: triageCard || null,
+        }]
+      : []),
+    {
+      id: "family",
+      title: "Avisando a família",
+      sub: resolved ? undefined : current ? current.title : undefined,
+      state: familyState,
+      body: escalation,
+    },
+  ];
+  const pillLine = resolved ? "alerta encerrado" : status === "acknowledged" ? "alguém está indo até ele" : asking ? "perguntando ao Seu José" : "avisando a família";
+
+  const scene = (
+    <FallScene
+      stages={stages}
+      open={!resolved}
+      pillLine={pillLine}
+      resolvedTitle={incident.closed_at ? `Resolvido às ${hhmm(incident.closed_at)}` : "Resolvido"}
+      resolvedSummary={resolvedSummary(incident, p.names, !!p.live)}
+    />
+  );
 
   return (
     <>
       {header}
-      <div className="flex flex-col gap-6 px-5 pt-6 pb-14">
-        {escalation}
-        {chart}
-        {triageCard}
-        {samu}
-      </div>
+      <div className={desktop ? "mx-auto w-full max-w-[1228px] px-16 pt-7 pb-14" : "px-4 pt-5 pb-14"}>{scene}</div>
     </>
   );
 }

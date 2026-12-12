@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Stagger, StaggerItem, easeOutSoft } from "../components/motion";
 import { ApiCodeError, ApiError, apiPost, apiPostCoded, CAREGIVER_ID, PERSON_ID } from "../lib/api";
 import { demoActions } from "../lib/demo-store";
-import { recadoPath, taskPath } from "../features/agente/home-cards";
+import { recadoPath } from "../features/agente/home-cards";
 import { failureMessage } from "../features/agente/notice";
 import { useAgenteUi } from "../features/agente/provider";
 import { HomeTimeline } from "../features/painel/home-timeline";
@@ -74,7 +74,7 @@ function ago(iso: string, now: Date): string {
 function timelineItems(day: DiaryEntry[]): TimelineItem[] {
   return day.map((e): TimelineItem =>
     e.kind === "recado"
-      ? { id: e.id, at: e.at, kind: "recado", time: e.time, text: e.quote.length > 34 ? `${e.quote.slice(0, 33).trimEnd()}…` : e.quote, category: e.category, href: e.taskId ? taskPath(e.taskId) : recadoPath(e.id) }
+      ? { id: e.id, at: e.at, kind: "recado", time: e.time, text: e.quote.length > 34 ? `${e.quote.slice(0, 33).trimEnd()}…` : e.quote, category: e.category, href: recadoPath(e.id) }
       : { id: e.id, at: e.at, kind: "alerta", time: e.time, text: e.open ? `${e.title} · ${Date.now() - Date.parse(e.at) > 6 * 3_600_000 ? "em aberto" : "agora"}` : e.title, open: e.open, href: `/alerta/${e.id}` },
   );
 }
