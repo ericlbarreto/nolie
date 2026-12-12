@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { motion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import { FAQ_QUESTIONS as QUESTIONS } from "./faq-questions";
 
 function Item({ q, a }: { q: string; a: string }) {
   const [open, setOpen] = useState(false);
+  const panel = useId();
   return (
     <div className="border-b border-rule">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center justify-between gap-6 py-[22px] text-left">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls={panel} className="flex w-full items-center justify-between gap-6 py-[22px] text-left">
         <span className="text-[19px] leading-[26px] font-medium text-ink">{q}</span>
         <motion.span animate={{ rotate: open ? 45 : 0 }} transition={{ duration: 0.25, ease: easeOutSoft }} className="text-[26px] leading-6 text-[#8E879B]">
           +
@@ -15,7 +16,8 @@ function Item({ q, a }: { q: string; a: string }) {
       </button>
       {/* The answer is always in the page (crawlers and AI readers get it); closed, it is collapsed to 0 height. */}
       <div
-        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out-soft ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
+        id={panel}
+        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out-soft motion-reduce:transition-none ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
         inert={!open}
       >
         <p className="overflow-hidden pr-10 text-[17px] leading-[26px] text-ink-muted">

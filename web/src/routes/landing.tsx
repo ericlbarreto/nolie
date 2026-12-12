@@ -73,8 +73,8 @@ const finalButton =
 const LIMITS = [
   { t: "Não substitui o SAMU.", d: "Se ninguém da família confirmar, ela orienta a ligar para o 192. Em emergência, ligue para o 192." },
   { t: "Só funciona em casa.", d: "A pulseira usa o Wi-Fi de casa. Fora de casa, ela ainda não consegue avisar ninguém." },
-  { t: "Carrega todo dia.", d: "A bateria é pequena e ainda estamos medindo nos testes. Por enquanto, o combinado é carregar todo dia." },
-  { t: "Escuta, mas não grava.", d: "Ela ouve enquanto está ligada para entender remédios, consultas e como ele está. O áudio não fica guardado; a família vê só o que virou recado." },
+  { t: "Ainda não dura vários dias.", d: "A bateria é pequena e ainda estamos medindo nos testes. Por enquanto, o combinado é carregar todo dia." },
+  { t: "Escuta, mas não guarda o áudio.", d: "Ela ouve enquanto está ligada para entender remédios, consultas e como ele está. O áudio não fica guardado; a família vê só o que virou recado." },
 ];
 
 function Limits() {
