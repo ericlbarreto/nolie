@@ -159,8 +159,9 @@
         The nav and hero are the same markup and Tailwind classes as web/src/routes/landing.tsx (Nav) and
         web/src/features/landing/hero.tsx, so the swap to React does not show; the hero then skips its intro
         animation (features/landing/handoff.ts). The CTA reads "Entrar na plataforma" as in evaluator mode
-        (on in production); with the mode off, React shows "Simular no celular" instead. The rest of the copy (.seo-more, off screen) mirrors
-        use-cases, bracelet-scroll and faq: keep both in sync when that copy changes, and add no new claims.
+        (on in production); with the mode off, React shows "Simular no celular" instead. The rest of the copy (.seo-more, off screen) has the same
+        sections, headings and order as the landing (use-cases, bracelet-scroll, family, faq, Limits and FinalCta in
+        landing.tsx): keep both in sync when that copy changes, and add no new claims.
         Hidden on every other route by the path guard in <head>.
       -->
       <div id="seo-static" class="min-h-screen overflow-x-clip bg-paper text-ink">
@@ -210,8 +211,22 @@
             </section>
           </div>
           <div class="seo-more">
-            <h2>Como funciona</h2>
-            <p>Da queda ao primeiro aviso, sem ninguém apertar nada.</p>
+            <h2>Ele fala. A Nolie cuida do resto.</h2>
+            <p>Seu José toca na pulseira e fala do jeito dele. A Nolie entende, anota e avisa quem precisa saber.</p>
+            <h3>Caiu e não respondeu.</h3>
+            <p>A pulseira pergunta se está tudo bem. Sem resposta, chama a família, um por vez, até alguém atender.</p>
+            <h3>“O remédio da pressão tá acabando.”</h3>
+            <p>A Nolie manda no WhatsApp de cada um da família e vira tarefa, com quem vai comprar.</p>
+            <h3>“Tô meio tonto hoje.”</h3>
+            <p>Um recado solto vira um padrão que a família consegue enxergar.</p>
+            <h3>“A consulta mudou pra quinta.”</h3>
+            <p>Vira evento no Google Calendar da família, com quem vai levar.</p>
+            <h3>“Tô bem, foi só o sofá.”</h3>
+            <p>Se ele responder, a Nolie para na hora e avisa a família no WhatsApp que está tudo bem.</p>
+            <h3>Uma semana tranquila.</h3>
+            <p>Quem mora longe abre o painel e sabe como ele está, sem precisar ligar toda hora.</p>
+
+            <h2>Da queda ao primeiro aviso, sem ninguém apertar nada.</h2>
             <ol>
               <li><strong>Fica no pulso, sem incomodar.</strong> Mostra a hora e fica atenta ao movimento. Ele não precisa fazer nada.</li>
               <li><strong>Percebe a queda.</strong> Queda livre, impacto e nenhum movimento depois. Os três juntos, não um susto qualquer.</li>
@@ -219,18 +234,14 @@
               <li><strong>Chama até alguém responder.</strong> WhatsApp para a filha, ligação para o filho e, por fim, a orientação de ligar para o SAMU 192. Um por vez, até alguém confirmar.</li>
             </ol>
 
-            <h2>Ele fala. A Nolie cuida do resto.</h2>
-            <p>Seu José toca na pulseira e fala do jeito dele. A Nolie entende, anota e avisa quem precisa saber.</p>
-            <ul>
-              <li><strong>Remédio: “O remédio da pressão tá acabando.”</strong> A Nolie manda no WhatsApp de cada um da família e vira tarefa, com quem vai comprar.</li>
-              <li><strong>Sintoma: “Tô meio tonto hoje.”</strong> Um recado solto vira um padrão que a família consegue enxergar.</li>
-              <li><strong>Consulta: “A consulta mudou pra quinta.”</strong> Vira evento no Google Calendar da família, com quem vai levar.</li>
-              <li><strong>Rotina: Uma semana tranquila.</strong> Quem mora longe abre o painel e sabe como ele está, sem precisar ligar toda hora.</li>
-            </ul>
+            <h2>Quem mora longe fica perto.</h2>
+            <p>Os avisos chegam no WhatsApp que a família já usa. Consultas vão direto para o Google Calendar. E na hora da queda, a Nolie liga.</p>
 
             <h2>Perguntas, respondidas.</h2>
             <h3>Preciso da pulseira para testar?</h3>
             <p>A Nolie foi feita para a pulseira, e tudo funciona nela: a escuta, a detecção de queda e o botão para dizer que está tudo bem. Para testar sem ela, o seu celular simula a pulseira com o microfone e os sensores de movimento dele.</p>
+            <h3>Ela fica ouvindo o tempo todo?</h3>
+            <p>Sim, ela escuta enquanto está ligada, para entender quando ele fala de um remédio, de uma consulta ou de como está se sentindo. O áudio não fica guardado; a família vê o que virou recado.</p>
             <h3>E se for alarme falso?</h3>
             <p>A pulseira apita e pergunta na tela se está tudo bem. Se ele apertar o botão ou disser “tô bem”, o alerta para e ninguém é incomodado.</p>
             <h3>Precisa de celular por perto?</h3>
@@ -249,10 +260,11 @@
               <li><strong>Ainda não dura vários dias.</strong> A bateria é pequena e ainda estamos medindo nos testes. Por enquanto, o combinado é carregar todo dia.</li>
               <li><strong>Escuta, mas não guarda o áudio.</strong> Ela ouve enquanto está ligada para entender remédios, consultas e como ele está. O áudio não fica guardado; a família vê só o que virou recado.</li>
             </ul>
+            <p>Dados sintéticos e imagens geradas por IA nesta demonstração. Leia a <a href="/privacidade">Política de privacidade</a> e os <a href="/termos">Termos de serviço</a>.</p>
 
-            <h2>Privacidade</h2>
-            <p>Ela fica ouvindo o tempo todo? Sim, ela escuta enquanto está ligada, para entender quando ele fala de um remédio, de uma consulta ou de como está se sentindo. O áudio não fica guardado; a família vê o que virou recado.</p>
-            <p><a href="/privacidade">Política de privacidade</a> · <a href="/termos">Termos de serviço</a></p>
+            <h2>Sem a pulseira na mão? Simule no celular.</h2>
+            <p>Tudo aqui funciona na pulseira de verdade, e é nela que a Nolie deve ser usada. Para testar agora, o celular simula a pulseira: jogue no sofá e veja o alerta chegar no painel.</p>
+            <p><a href="/comecar">Entrar na plataforma</a></p>
             <p>Dados sintéticos. Imagens geradas por IA. Não substitui o 192.</p>
           </div>
         </main>

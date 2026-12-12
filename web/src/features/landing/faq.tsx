@@ -8,12 +8,15 @@ function Item({ q, a }: { q: string; a: string }) {
   const panel = useId();
   return (
     <div className="border-b border-rule">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls={panel} className="flex w-full items-center justify-between gap-6 py-[22px] text-left">
-        <span className="text-[19px] leading-[26px] font-medium text-ink">{q}</span>
-        <motion.span animate={{ rotate: open ? 45 : 0 }} transition={{ duration: 0.25, ease: easeOutSoft }} className="text-[26px] leading-6 text-[#8E879B]">
-          +
-        </motion.span>
-      </button>
+      {/* Question as a heading (accordion pattern): AI readers and the static text in index.html see the same h3s. */}
+      <h3>
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls={panel} className="flex w-full items-center justify-between gap-6 py-[22px] text-left">
+          <span className="text-[19px] leading-[26px] font-medium text-ink">{q}</span>
+          <motion.span animate={{ rotate: open ? 45 : 0 }} transition={{ duration: 0.25, ease: easeOutSoft }} className="text-[26px] leading-6 text-[#8E879B]">
+            +
+          </motion.span>
+        </button>
+      </h3>
       {/* The answer is always in the page (crawlers and AI readers get it); closed, it is collapsed to 0 height. */}
       <div
         id={panel}
