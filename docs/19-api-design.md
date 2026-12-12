@@ -55,7 +55,7 @@ REST covers create / read / update / delete and reports; **anything that must ar
 
 **Fall**
 ```
-wristband: fall_detected → (20 s to cancel) → fall_confirmed ─► server
+wristband: fall_detected → (5 s to cancel) → fall_confirmed ─► server
 server: store event → publish to dashboards → notify family → (optional) phone call
         → command wristband: record_audio, ask the phone: request_location
 ```

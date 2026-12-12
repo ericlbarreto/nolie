@@ -13,7 +13,7 @@ The jury has no real wristband (D12). They open the link on their phone and the 
 1. Open `/pulseira` in Safari or Chrome (not inside WhatsApp or Instagram) and tap "Começar": motion, microphone and wake lock in one tap. Keep the screen on and the page open.
 2. Speak a message, for example "O remédio da pressão tá acabando": a recado and a tarefa appear on `/agente`. The phone is always listening; there is no button to talk.
 3. Optional: "Compartilhar localização". Without it, and without an address (`SEED_ADDRESS=0` on a fresh database: an existing one keeps its address), the alert says "Local não informado".
-4. Drop the phone on something soft, or tap "Simular queda". The screen asks "Você está bem?" with the countdown from the person's policy (20 s when missing).
+4. Drop the phone on something soft, or tap "Simular queda". The screen asks "Você está bem?" with the countdown from the person's policy (5 s when missing).
 5. Answer "Estou bem" (the incident is cancelled), "Preciso de ajuda agora" (escalation), or do nothing: when the countdown ends the phone confirms the fall and escalation starts. The 30 s clip is recorded from the detection and plays on `/alerta/:id`.
 6. On a laptop, `/painel` shows the alert with the phone's last location ("Ver no mapa") or "Local não informado".
 

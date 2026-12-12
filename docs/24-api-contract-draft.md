@@ -14,7 +14,7 @@ The firmware (`fall_detector`, `03-fall-detection.md`) already computes everythi
 | Alarm countdown ends without cancel | `fall_confirmed { impact_g }` | Starts the escalation |
 | Button A during the alarm | `triage_answer { incident_ref, answer: "ok" }` | "Estou bem" (the alarm stops) |
 | Button B during the alarm | `triage_answer { incident_ref, answer: "help" }` | "Preciso de ajuda" (escalates at once) |
-| 20 s without an answer | `fall_confirmed` | Starts the escalation |
+| 5 s without an answer | `fall_confirmed` | Starts the escalation |
 | Button A held 1.5 s | `sos` | SOS incident |
 | Battery | `heartbeat { battery?, wifi_rssi? }` | Battery and "pulseira online" (the virtual wristband sends no battery, D22) |
 
