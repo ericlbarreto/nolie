@@ -175,7 +175,7 @@ export function BraceletScroll() {
                     transition={{ duration: 0.4, ease: easeOutSoft }}
                     className={`flex flex-col gap-2 ${on ? "" : "max-md:hidden"}`}
                   >
-                    <span className="font-serif text-[28px] leading-7 text-primary italic">{s.tag}</span>
+                    <span className="font-serif text-[28px] leading-7 text-primary-strong italic">{s.tag}</span>
                     <span className={`font-semibold tracking-[-0.02em] text-ink transition-[font-size] ${on ? "text-[30px] leading-9" : "text-[22px] leading-7"}`}>{s.title}</span>
                     <AnimatePresence initial={false}>
                       {on && (
