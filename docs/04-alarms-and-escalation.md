@@ -6,16 +6,16 @@
 
 | Event | What happens |
 |---|---|
-| Fall detected and person still | Beeps, red flashing screen, **20 s countdown** |
+| Fall detected and person still | Beeps, red flashing screen, **5 s countdown** |
 | Button **A** during the alarm | Cancels ("I'm fine") and returns to monitoring |
 | Hold button **A** for 1.5 s | **SOS**: sends the alert immediately |
 | Button **B** | Simulates a fall (demo and tests) |
-| 20 s pass without cancel | Alert state: "ALERT SENT". **Today it only shows on the screen and the serial port**: it is not sent anywhere yet |
+| 5 s pass without cancel | Alert state: "ALERT SENT". **Today it only shows on the screen and the serial port**: it is not sent anywhere yet |
 
 ## Escalation chain *[Proposal]*
 
 ```
-Fall detected → local alarm (20 s to cancel)
+Fall detected → local alarm (5 s to cancel)
    → not cancelled → event to the server
         → dashboard alert (live)
         → message to the family (channel to decide)
@@ -28,7 +28,7 @@ The team's reasoning: **a message may go unseen, a phone call is the most active
 
 ## Rules *[Proposal]*
 
-- **False alarms must be cheap.** The 20 s cancel window is a safeguard; the family should not be called for every knock.
+- **False alarms must be cheap.** The 5 s cancel window is a safeguard; the family should not be called for every knock.
 - **Every alert has a lifecycle**: `detected → confirmed → notified → acknowledged / cancelled`, with timestamps, so the dashboard can show what happened.
 - **Do not repeat the same alert** to the same person endlessly: define retry and quiet periods.
 - **The system alerts; people decide.** Nolie does not call emergency services by itself *[Open: confirm]*.
@@ -51,7 +51,7 @@ The UI replaces the simple cancel window with a **triage** (`20-ui-to-api-map.md
 
 On WhatsApp (D28) the fall message carries three reply buttons, *Estou indo*, *Alarme falso* and *Já foi resolvido*, and a link to the alert page. A tap does what the Painel buttons do and the other caregivers who got the alert by WhatsApp are told who answered. Buttons go only to a caregiver who wrote to the Nolie number in the last 23 h 30 (Meta's 24 h window); otherwise the approved template goes and the caregiver answers in the Painel. If Meta refuses the buttons later for the window (131047), the step is resent as the template and the timeline says so. The timeline marks answers that came from WhatsApp (`data.via = "whatsapp"`).
 
-The incident data model and the lifecycle are in `21-accounts-caregivers-incidents.md`; the work plan is in `22-fall-and-incident-plan.md`. Until the team decides (Q16), the firmware keeps the 20 s cancel window.
+The incident data model and the lifecycle are in `21-accounts-caregivers-incidents.md`; the work plan is in `22-fall-and-incident-plan.md`. Until the team decides (Q16), the firmware keeps the cancel window (5 s since the final demo; 20 s before).
 
 ## Open
 

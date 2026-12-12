@@ -9,7 +9,7 @@
 | Done | Status |
 |---|---|
 | Fall detector v2 on the wristband (impact + free fall + stillness), calibrated on one recording | ✅ `03-fall-detection.md` |
-| Local alarm, 20 s cancel, SOS (hold A), simulate (B) | ✅ on the device |
+| Local alarm, 5 s cancel, SOS (hold A), simulate (B) | ✅ on the device |
 | API skeleton: `/ws/device`, `/ws/dashboard`, `/ws/phone`, in-memory bus, draft contracts | ✅ `19-api-design.md` |
 | Wristband sends nothing to the server yet | ⬜ |
 

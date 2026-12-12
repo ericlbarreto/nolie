@@ -20,7 +20,7 @@ Status of each item: ✅ done on the device, 🟡 partly done, ⬜ not started.
 | # | Item | Area | Status |
 |---|---|---|---|
 | M1 | Wristband **detects a fall** (impact + stillness check) | Eric | ✅ firmware v2 calibrated on one recording; live test positive (see `03-fall-detection.md`) |
-| M2 | **Alarm** with 20 s cancel window and an **SOS** button | Eric | ✅ on the device |
+| M2 | **Alarm** with 5 s cancel window and an **SOS** button | Eric | ✅ on the device |
 | M3 | Wristband sends events to the server over Wi-Fi (fall, SOS, cancel, heartbeat) | Eric | ⬜ (today the alert only shows on the device screen and the serial port) |
 | M4 | Dashboard shows a **live fall alert**, history, and wristband status (online, battery) | Robério | ⬜ |
 | M5 | **Simulate fall** backup, on the wristband (button B) and on the dashboard | Eric / Robério | 🟡 device done, dashboard not |

@@ -20,7 +20,7 @@
 pnpm install && pnpm dev
 ```
 
-Abre a API em http://localhost:4000 e o painel em http://localhost:5173, com dados em memória e **todos os canais simulados** (WhatsApp, ligação, voz e IA). Nenhuma variável de ambiente é obrigatória: cada integração externa é um adaptador que só liga quando a chave dela existe ([seção 6](#6-rodar-localmente-do-zero)).
+Abre a API em http://localhost:4000 e o painel em http://localhost:5173, com dados em memória, o WhatsApp e a ligação **simulados** e a detecção de queda com a escalada completas. A escuta ativa e o agente pedem MongoDB (nível 2). Nenhuma variável de ambiente é obrigatória: cada integração externa é um adaptador que só liga quando a chave dela existe ([seção 6](#6-rodar-localmente-do-zero)).
 
 ---
 
@@ -235,7 +235,7 @@ Sobe a API e o painel com dados em memória. Os canais (WhatsApp e ligação) fi
 pnpm dev
 ```
 
-O script `dev` da raiz só define quatro variáveis de ensaio (`DEV_ENDPOINTS=1`, `ESCALATION_TIME_SCALE=0.05`, `WEB_ORIGIN` e `VITE_API_URL`) e sobe os dois pacotes em paralelo. Abra http://localhost:5173. Para disparar uma queda sem a wristband, em outro terminal:
+O script `dev` da raiz (macOS, Linux ou WSL; no Windows, pelo shell do pnpm) só define quatro variáveis de ensaio (`DEV_ENDPOINTS=1`, `ESCALATION_TIME_SCALE=0.05`, `WEB_ORIGIN` e `VITE_API_URL`) e sobe os dois pacotes em paralelo. Abra http://localhost:5173. Para disparar uma queda sem a wristband, em outro terminal:
 
 ```bash
 pnpm --filter @nolie/api fake confirmed
@@ -276,7 +276,7 @@ docker run -d --name nolie-mongo -p 27017:27017 mongo:8
 ```
 
 ```bash
-MONGODB_URI=mongodb://127.0.0.1:27017/nolie WEB_ORIGIN=http://localhost:5173 pnpm dev:api
+MONGODB_URI=mongodb://127.0.0.1:27017/nolie pnpm dev
 ```
 
 O log deve mostrar `storage: mongodb` e `active listening: on`. Para dados de teste do Seu José (relatos, consultas e tarefas), rode o seed de demonstração:
@@ -292,7 +292,7 @@ MONGODB_URI=mongodb://127.0.0.1:27017/nolie pnpm --filter @nolie/api exec tsx to
 
    ```bash
    set -a; source api/.env.real; set +a
-   pnpm dev:api
+   pnpm dev
    ```
 
 3. WhatsApp e Twilio **chamam a sua API de volta**, então ela precisa de um endereço https público (um túnel como `ngrok` ou `cloudflared`). Defina `PUBLIC_BASE_URL` com esse endereço e cadastre `https://<endereço>/api/webhooks/whatsapp` como webhook do app da Meta, com o campo `messages`.

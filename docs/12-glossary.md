@@ -13,7 +13,7 @@
 | **Impact** | A sharp spike in acceleration (hitting something) |
 | **MAD** | Mean absolute deviation of `|a|` from 1 g over a window; low = still, high = moving |
 | **Gyro** | Rotation rate in degrees per second (°/s) |
-| **Cancel window** | The 20 s after a detected fall in which the person can press "I'm fine" |
+| **Cancel window** | The 5 s after a detected fall in which the person can press "I'm fine" |
 | **SOS** | Manual alert: hold button A for 1.5 s |
 | **Heartbeat** | A periodic "I'm alive" message from the wristband with battery and signal |
 | **Event** | A message from the wristband to the server (fall, SOS, heartbeat...) |

@@ -14,7 +14,7 @@ At the time of writing the firmware lives in `pulseira-queda/` on Eric's machine
    - a **medium** impact: `|a|` ≥ **5.0 g** preceded by **free fall** (`|a|` < 0.6 g for at least 150 ms within the previous 600 ms).
 3. **Wait 1 s**, then **observe 2 s**. Measure the mean of `|a| − 1` (call it MAD) and the median gyroscope rate.
 4. If the person is **not vigorously active** (MAD < 0.30 g **and** median gyro < 250 °/s) → **alarm**. Otherwise → false alarm, back to monitoring. Small movements (breathing, adjusting the body) are tolerated.
-5. **Alarm**: beeps, red flashing screen, 20 s countdown. Button A cancels; if nobody cancels, the alert is sent (`04-alarms-and-escalation.md`).
+5. **Alarm**: beeps, red flashing screen, 5 s countdown. Button A cancels; if nobody cancels, the alert is sent (`04-alarms-and-escalation.md`).
 
 Buttons: **A** cancels the alarm (hold 1.5 s = SOS); **B** simulates a fall for demos and tests.
 
