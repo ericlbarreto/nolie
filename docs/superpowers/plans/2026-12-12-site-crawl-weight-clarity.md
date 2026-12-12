@@ -117,7 +117,7 @@ Vercel serves files from the output folder before applying rewrites *[Verify aft
 
 - `robots.txt` (`text/plain`):
   - `User-agent: *` / `Allow: /`.
-  - `Disallow:` the app routes that hold personal or session state: `/painel`, `/insights`, `/alerta/`, `/agente/`, `/config`, `/entrar`, `/comecar`, `/pronto`. Keep `/`, `/privacidade`, `/termos`, `/video`, `/pulseira` (the jury's test page) allowed.
+  - `Disallow:` the app routes that hold personal or session state: `/painel`, `/insights`, `/alerta/`, `/agente/`, `/config`, `/entrar`, `/comecar`, `/pronto`. Keep `/`, `/privacidade`, `/termos`, `/pulseira` (the jury's test page) allowed. Update (PR #38): `/entrada` (old intro, ~4.4 MB of video) and `/video` (a bare player, no text) are disallowed too; neither is linked from the landing or the sitemap.
   - No special block for AI bots (they fall under `*` and are allowed). Explicit `User-agent: GPTBot`, `ClaudeBot`, `PerplexityBot`, `Google-Extended` with `Allow: /` is optional.
   - `Sitemap: https://nolieai.vercel.app/sitemap.xml`.
 - `sitemap.xml`: `/`, `/privacidade`, `/termos` (and `/pulseira`, `/video` if allowed above), each with `lastmod` 2026-12-12.
