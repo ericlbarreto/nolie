@@ -12,7 +12,9 @@
 | **WhatsApp da Nolie** | +1 472 238 8508 |
 | **Vídeo (pitch e demo)** | no formulário de submissão |
 | **Licença** | MIT ([`LICENSE`](LICENSE)) |
-| **Status** | Protótipo de hackathon. Não é um produto em produção nem um dispositivo médico. Sem clientes e sem estudo de eficácia |
+| **Status** | Protótipo de hackathon. Não é um produto em produção nem um dispositivo médico. Sem clientes e sem estudo clínico |
+| **Testes do time** | 50+ quedas testadas, 95%+ detectadas, 20–30% de alarmes falsos, com 5 idosos de 3 famílias (protótipo, em casa) |
+| **Preço previsto** | R$ 299 a pulseira + R$ 59,90/mês por idoso (ILPIs: R$ 39,90/mês por residente). Ainda não vendemos |
 
 **Início rápido, sem nenhuma chave nem banco** (Node 22+ e pnpm 10):
 

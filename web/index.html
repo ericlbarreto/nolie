@@ -160,7 +160,7 @@
         web/src/features/landing/hero.tsx, so the swap to React does not show; the hero then skips its intro
         animation (features/landing/handoff.ts). The CTA reads "Entrar na plataforma" as in evaluator mode
         (on in production); with the mode off, React shows "Simular no celular" instead. The rest of the copy (.seo-more, off screen) has the same
-        sections, headings and order as the landing (use-cases, bracelet-scroll, family, faq, Limits and FinalCta in
+        sections, headings and order as the landing (use-cases, bracelet-scroll, facts, family, faq, Limits and FinalCta in
         landing.tsx): keep both in sync when that copy changes, and add no new claims.
         Hidden on every other route by the path guard in <head>.
       -->
@@ -234,8 +234,35 @@
               <li><strong>Chama até alguém responder.</strong> WhatsApp para a filha, ligação para o filho e, por fim, a orientação de ligar para o SAMU 192. Um por vez, até alguém confirmar.</li>
             </ol>
 
+            <h2>Testada em casa, com idosos de verdade.</h2>
+            <ul>
+              <li><strong>50+</strong> quedas testadas</li>
+              <li><strong>95%+</strong> detectadas</li>
+              <li><strong>5</strong> idosos de 3 famílias diferentes</li>
+              <li><strong>20–30%</strong> alarmes falsos</li>
+            </ul>
+            <p>Testes do time com o protótipo. Por isso a pulseira pergunta antes de avisar: um alarme falso se cancela no pulso, e a família não é incomodada.</p>
+
             <h2>Quem mora longe fica perto.</h2>
             <p>Os avisos chegam no WhatsApp que a família já usa. Consultas vão direto para o Google Calendar. E na hora da queda, a Nolie liga.</p>
+
+            <h2>Pulseira acessível, preço previsto.</h2>
+            <ul>
+              <li><strong>R$ 299</strong> a pulseira, uma vez (ou 12× R$ 24,90)</li>
+              <li><strong>R$ 59,90/mês</strong> por idoso: detecção, alertas, ligações e o agente no WhatsApp</li>
+              <li><strong>R$ 39,90/mês</strong> por residente em casas de repouso (ILPIs), em volume</li>
+            </ul>
+            <p><strong>Ainda não vendemos:</strong> a Nolie é um protótipo. O próximo passo é um piloto com famílias, começando pela nossa.</p>
+            <h2>A pulseira de hoje.</h2>
+            <dl>
+              <dt>Placa</dt><dd>M5StickC Plus2 (ESP32), um protótipo que cabe no pulso</dd>
+              <dt>Sensores</dt><dd>Acelerômetro e giroscópio (MPU6886) e microfone</dd>
+              <dt>No pulso</dt><dd>Tela colorida, apito e 3 botões</dd>
+              <dt>Detecção</dt><dd>No próprio aparelho: queda livre, impacto e nenhum movimento depois</dd>
+              <dt>Resposta</dt><dd>5 segundos para dizer que está tudo bem antes de avisar a família</dd>
+              <dt>Conexão</dt><dd>Wi-Fi de casa (2,4 GHz). Sem GPS e sem chip de celular</dd>
+              <dt>Bateria</dt><dd>200 mAh. Por enquanto, carregar todo dia</dd>
+            </dl>
 
             <h2>Perguntas, respondidas.</h2>
             <h3>Preciso da pulseira para testar?</h3>
