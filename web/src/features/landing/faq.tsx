@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import { FAQ_QUESTIONS as QUESTIONS } from "./faq-questions";
 
@@ -13,19 +13,15 @@ function Item({ q, a }: { q: string; a: string }) {
           +
         </motion.span>
       </button>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.p
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.3, ease: easeOutSoft }}
-            className="overflow-hidden pr-10 text-[17px] leading-[26px] text-ink-muted"
-          >
-            <span className="block pb-6">{a}</span>
-          </motion.p>
-        )}
-      </AnimatePresence>
+      {/* The answer is always in the page (crawlers and AI readers get it); closed, it is collapsed to 0 height. */}
+      <div
+        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out-soft ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
+        inert={!open}
+      >
+        <p className="overflow-hidden pr-10 text-[17px] leading-[26px] text-ink-muted">
+          <span className="block pb-6">{a}</span>
+        </p>
+      </div>
     </div>
   );
 }
