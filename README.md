@@ -7,7 +7,7 @@
 | | |
 |---|---|
 | **Track** | Saúde |
-| **Demo ao vivo** | https://nolieai.vercel.app (entre pelo cadastro: [`/comecar`](https://nolieai.vercel.app/comecar)) |
+| **Demo ao vivo** | https://www.usenolie.com (entre pelo cadastro: [`/comecar`](https://www.usenolie.com/comecar)) |
 | **API em produção** | https://api-production-8662ea28.up.railway.app/health |
 | **WhatsApp da Nolie** | +1 472 238 8508 |
 | **Vídeo (pitch e demo)** | no formulário de submissão |
@@ -84,7 +84,7 @@ A Nolie tem **dois fluxos principais de teste**. Os dois falam com a mesma API e
 
 Tudo já está no ar. Você faz um cadastro de avaliador e ganha **o seu próprio Seu José**, isolado dos outros avaliadores.
 
-1. **Cadastro.** No computador, abra https://nolieai.vercel.app/comecar. Informe seu nome, o endereço do Seu José (pode ser o seu), se você mesmo recebe a ligação ou outra pessoa, e o tempo entre o WhatsApp e a ligação (de 30 s a 5 min; use **30 s** para ver rápido).
+1. **Cadastro.** No computador, abra https://www.usenolie.com/comecar. Informe seu nome, o endereço do Seu José (pode ser o seu), se você mesmo recebe a ligação ou outra pessoa, e o tempo entre o WhatsApp e a ligação (de 30 s a 5 min; use **30 s** para ver rápido).
 2. **Prove o seu WhatsApp.** A tela mostra um código de 6 dígitos. Do seu WhatsApp, mande `NOLIE <código>` para **+1 472 238 8508**. A tela avança sozinha. O número que mandou a mensagem passa a receber os avisos, e a Nolie nunca pede o número digitado.
 3. **Conecte o celular de teste.** Na tela "Pronto" aparece um QR code. Abra o link no **Safari ou Chrome do celular** (não dentro do WhatsApp ou Instagram), toque em **Começar** e deixe a tela ligada. O celular passa a ser a wristband do seu Seu José.
 4. **Teste tudo, nesta ordem:**
