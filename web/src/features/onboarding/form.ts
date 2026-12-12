@@ -9,7 +9,7 @@ import { isSendablePhone, phoneDigits } from "../settings/phone";
 
 /** The waits between the WhatsApp message and the call the API accepts, in seconds. */
 /** Seconds between the WhatsApp message and the call; 0 = both at once (the default). */
-export const WAIT_OPTIONS = [0, 30, 60, 120, 180, 300] as const;
+export const WAIT_OPTIONS = [0, 5, 30, 60, 120, 180, 300] as const;
 
 export interface SignupForm {
   name: string;
@@ -22,7 +22,7 @@ export interface SignupForm {
   city: string;
 }
 
-export const emptySignup: SignupForm = { name: "", other: false, calleeName: "", calleePhone: "", waitS: 0, address: "", city: "" };
+export const emptySignup: SignupForm = { name: "", other: false, calleeName: "", calleePhone: "", waitS: 5, address: "", city: "" };
 
 export type SignupErrors = Partial<Record<"name" | "calleeName" | "calleePhone" | "waitS" | "address" | "city", string>>;
 

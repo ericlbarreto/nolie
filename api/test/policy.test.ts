@@ -31,6 +31,11 @@ describe("reading the policy", () => {
     expect(body).toMatchObject({ failure_retry_s: 10, samu_guidance_after_s: 120 });
   });
 
+  it("serves at most 5 s to answer, also for a policy stored with 20 s before the demo change", async () => {
+    await repo.upsertPolicy({ ...(await repo.getPolicy(DEMO_PERSON_ID))!, triage_wait_s: 20 });
+    expect((await app.inject({ method: "GET", url })).json().triage_wait_s).toBe(5);
+  });
+
   it("answers 404 when there is no policy, or no person", async () => {
     await repo.upsertPerson({ person_id: "p2", display_name: "Outra pessoa" });
     expect((await app.inject({ method: "GET", url: "/api/persons/p2/escalation-policy" })).statusCode).toBe(404);
