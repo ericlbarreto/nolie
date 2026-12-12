@@ -21,7 +21,7 @@
 - Não substitui o SAMU. Se ninguém da família confirmar, ela orienta a ligar para o 192. Em emergência, ligue para o 192.
 - A pulseira usa o Wi-Fi de casa. Fora de casa, ela ainda não consegue avisar ninguém.
 - Bateria: ainda estamos medindo nos testes. A bateria é pequena, então por enquanto o combinado é carregar todo dia.
-- Privacidade: o áudio não fica guardado; a família vê o que virou recado.
+- Escuta: ela fica ouvindo o tempo todo, enquanto está ligada, para entender quando ele fala de um remédio, de uma consulta ou de como está se sentindo. O áudio não fica guardado; a família vê o que virou recado.
 - Dados sintéticos. Imagens geradas por IA.
 
 ## Links
