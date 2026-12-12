@@ -12,7 +12,9 @@
 | **WhatsApp da Nolie** | +1 472 238 8508 |
 | **Vídeo (pitch e demo)** | no formulário de submissão |
 | **Licença** | MIT ([`LICENSE`](LICENSE)) |
-| **Status** | Protótipo de hackathon. Não é um produto em produção nem um dispositivo médico. Sem clientes e sem estudo de eficácia |
+| **Status** | Protótipo de hackathon. Não é um produto em produção nem um dispositivo médico. Sem clientes e sem estudo clínico |
+| **Testes do time** | 50+ quedas testadas, 95%+ detectadas, 20–30% de alarmes falsos, com 5 idosos de 3 famílias (protótipo, em casa) |
+| **Preço previsto** | R$ 299 a pulseira + R$ 59,90/mês por idoso (ILPIs: R$ 39,90/mês por residente). Ainda não vendemos |
 
 **Início rápido, sem nenhuma chave nem banco** (Node 22+ e pnpm 10):
 
@@ -410,9 +412,9 @@ O `MONGO_MEMORY=1` baixa um `mongod` temporário na primeira execução (precisa
 **O que é guardado:** o clipe de 30 s depois de uma queda é guardado para o cuidador ouvir no alerta (é opcional e feito em melhor esforço; o alarme nunca depende dele).
 
 **Limites que dizemos de frente**
-- **Não é um dispositivo médico.** Não há clientes, estudo de eficácia nem aprovação regulatória.
+- **Não é um dispositivo médico.** Não há clientes, estudo clínico nem aprovação regulatória; os números de detecção são testes do time com o protótipo.
 - **Só temos uma wristband física.** Por isso o Fluxo A (celular) existe e é o que os avaliadores devem usar.
-- **O detector de queda foi calibrado e verificado na mesma gravação** (uma pessoa, quatro quedas simuladas, superfície macia). Reproduziu as quatro quedas e nenhum movimento do dia a dia, mas isso **não é validação independente**. Uma queda mais suave que 5 g, sem fase de queda livre, ou uma pessoa que se mexe muito depois de cair, pode não disparar. Detalhes e próximos passos em [`docs/03-fall-detection.md`](docs/03-fall-detection.md).
+- **O detector de queda foi calibrado e verificado na mesma gravação** (uma pessoa, quatro quedas simuladas, superfície macia). Reproduziu as quatro quedas e nenhum movimento do dia a dia, mas isso **não é validação independente**. Depois, o time testou o protótipo em casa (50+ quedas, 95%+ detectadas, 20–30% de alarmes falsos, 5 idosos de 3 famílias; ver a tabela no topo), também sem estudo independente. Uma queda mais suave que 5 g, sem fase de queda livre, ou uma pessoa que se mexe muito depois de cair, pode não disparar. Detalhes e próximos passos em [`docs/03-fall-detection.md`](docs/03-fall-detection.md).
 - **Hardware:** bateria de 200 mAh (não medimos a autonomia), Wi-Fi de 2,4 GHz apenas, sem GPS, sem chip celular e sem alto-falante (só bipes). Fora do Wi-Fi a wristband toca o alarme local, mas não consegue avisar ninguém.
 - **A escuta da wristband é por botão (B)** e o microfone tem ruído constante: o teste mais confiável é com a voz de 10 a 30 cm. No celular, a escuta é contínua enquanto a página está aberta.
 - **A ligação** sai de um número internacional (+1). O número que aparece para quem recebe pode variar e a operadora pode tratá-la como desconhecida. O WhatsApp chega primeiro justamente por isso.

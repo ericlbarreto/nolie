@@ -6,6 +6,7 @@ import { easeOutSoft } from "../components/motion";
 import { QrModal } from "../features/entrada/qr-modal";
 import { BraceletScroll } from "../features/landing/bracelet-scroll";
 import { Faq } from "../features/landing/faq";
+import { PriceAndSpecs, Validation } from "../features/landing/facts";
 import { Family } from "../features/landing/family";
 import { Hero } from "../features/landing/hero";
 import { UseCases } from "../features/landing/use-cases";
@@ -146,7 +147,9 @@ export default function Landing() {
         </div>
         <UseCases />
         <BraceletScroll />
+        <Validation />
         <Family onOpenPanel={() => navigate(platformEntry())} />
+        <PriceAndSpecs />
         <Faq />
         <Limits />
         <FinalCta onOpenQr={openQr} />
