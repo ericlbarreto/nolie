@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "motion/react";
 import { API_URL } from "./lib/api-url";
 import { loadBoot, setBoot, watchSession } from "./lib/session";
+import { applyPageMeta } from "./lib/page-meta";
 import "./index.css";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: true } } });
@@ -28,6 +29,9 @@ async function start() {
   }
   setBoot(await loadBoot(API_URL, (...a) => fetch(...a)));
   const { router } = await import("./router");
+  // Each screen gets its own tab title and description (index.html only has the landing's).
+  applyPageMeta(router.state.location.pathname);
+  router.subscribe((state) => applyPageMeta(state.location.pathname));
   // The routes are lazy and have no HydrateFallback: rendering before the first match is loaded would commit
   // nothing and blank the static text (or the "Carregando…"). Wait until the router has loaded the route.
   if (!router.state.initialized) {

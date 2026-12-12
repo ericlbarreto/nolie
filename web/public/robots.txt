@@ -7,5 +7,8 @@ Disallow: /agente/
 Disallow: /config
 Disallow: /entrar
 Disallow: /pronto
+# Old intro (heavy videos) and the bare video player: the landing at / says the same.
+Disallow: /entrada
+Disallow: /video
 
 Sitemap: https://nolieai.vercel.app/sitemap.xml
