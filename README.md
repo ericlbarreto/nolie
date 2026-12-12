@@ -14,6 +14,14 @@
 | **Licença** | MIT ([`LICENSE`](LICENSE)) |
 | **Status** | Protótipo de hackathon. Não é um produto em produção nem um dispositivo médico. Sem clientes e sem estudo de eficácia |
 
+**Início rápido, sem nenhuma chave nem banco** (Node 22+ e pnpm 10):
+
+```bash
+pnpm install && pnpm dev
+```
+
+Abre a API em http://localhost:4000 e o painel em http://localhost:5173, com dados em memória e **todos os canais simulados** (WhatsApp, ligação, voz e IA). Nenhuma variável de ambiente é obrigatória: cada integração externa é um adaptador que só liga quando a chave dela existe ([seção 6](#6-rodar-localmente-do-zero)).
+
 ---
 
 ## Sumário
@@ -45,7 +53,7 @@
 
 **A solução.** Uma wristband no pulso que faz três coisas:
 
-1. **Percebe a queda e escala.** A detecção roda no próprio aparelho, então funciona mesmo se a internet cair. Se a pessoa não cancela em 20 segundos, a Nolie manda um WhatsApp para a família e, se ninguém responde, **liga**. Quem atende e aperta 1 encerra a escalada. Se ninguém atende, mostra a orientação para ligar para o SAMU (192).
+1. **Percebe a queda e escala.** A detecção roda no próprio aparelho, então funciona mesmo se a internet cair. Se a pessoa não cancela em 5 segundos, a Nolie manda um WhatsApp para a família e, se ninguém responde, **liga**. Quem atende e aperta 1 encerra a escalada. Se ninguém atende, mostra a orientação para ligar para o SAMU (192).
 2. **Escuta e organiza.** "O remédio da pressão tá acabando": a Nolie registra a frase literal, cria a tarefa de comprar, pesquisa o preço com link verificado e as farmácias perto, e avisa a família. Consulta marcada vira evento na agenda. Dor, tontura e tosse entram no resumo da semana.
 3. **Dá um agente à família, no painel e no WhatsApp.** "Como foi a semana?", "quantas vezes ele sentiu dor na barriga? mostre um gráfico", "eu fico com a tarefa do remédio". É o **mesmo agente e as mesmas ferramentas** nos dois canais, e ele responde só com o que foi registrado.
 
@@ -80,7 +88,7 @@ Tudo já está no ar. Você faz um cadastro de avaliador e ganha **o seu própri
 4. **Teste tudo, nesta ordem:**
    1. Perto do celular, diga: *"O remédio da pressão tá acabando."* Em segundos aparece um recado e uma tarefa no painel.
    2. Mande um oi para a Nolie no WhatsApp e pergunte **"como foi a semana?"** ou **"me mostra um gráfico das dores"**. O agente responde e pode propor uma ação (você confirma com "sim").
-   3. Jogue o celular em algo macio (ou toque em **Simular queda**) e **não toque em nada** por 20 segundos.
+   3. Jogue o celular em algo macio (ou toque em **Simular queda**) e **não toque em nada** por 5 segundos.
    4. Você recebe o **WhatsApp de alerta** e, depois do tempo escolhido, a **ligação**. Atenda e aperte **1**.
    5. Abra o **Painel** e veja a linha do tempo do alerta, os recados, as tarefas e o histórico.
 
@@ -99,7 +107,7 @@ A wristband é uma **M5StickC Plus2** com o firmware desta pasta (`firmware/wris
 2. **Configure a wristband.** Copie `firmware/wristband/secrets.example.h` para `firmware/wristband/secrets.h` (ignorado pelo git) e preencha o Wi-Fi **de 2,4 GHz**, o servidor (`api-production-8662ea28.up.railway.app`, porta `443`, TLS ligado) e as linhas do modo avaliador: `DEVICE_ID`, `LISTEN_PERSON_ID`, `LISTEN_API_TOKEN` e `DEVICE_ACCESS_CODE`. As ids saem do cadastro (`POST /api/onboarding/session`, com o código).
 3. **Compile e grave** (passos completos em [A wristband](#7-a-wristband-firmware)).
 4. **Ligue.** A wristband conecta no Wi-Fi e na Nolie, autentica com o código e passa a falar pelo Seu José do seu cadastro.
-5. **Na demonstração:** simule a queda e não cancele. O alarme toca e a tela pergunta **"Você está bem?"** com 20 s de contagem (A = estou bem, B = preciso de ajuda). Sem resposta, o WhatsApp e a ligação saem como no Fluxo A. O botão B (clique) liga a escuta de voz.
+5. **Na demonstração:** simule a queda e não cancele. O alarme toca e a tela pergunta **"Você está bem?"** com 5 s de contagem (A = estou bem, B = preciso de ajuda). Sem resposta, o WhatsApp e a ligação saem como no Fluxo A. O botão B (clique) liga a escuta de voz.
 
 Também é possível rodar o Fluxo B **sem Wi-Fi de produção**: aponte a wristband para a API no seu computador (veja [seção 6](#6-rodar-localmente-do-zero)); nesse modo ela usa o Seu José fixo do seed (`wristband-001`).
 
@@ -137,7 +145,7 @@ flowchart LR
 
 **O caminho da queda** (`api/src/alerts`):
 1. A wristband detecta o impacto, confere se a pessoa ficou imóvel e toca o alarme local. O detector (v2) dispara com impacto forte (≥ 7,5 g) ou médio (≥ 5,0 g) precedido de queda livre, e só alarma se a pessoa **não** está ativa depois (movimento < 0,30 g e giro < 250 °/s). Ele foi calibrado em **uma gravação** (veja os limites na seção 11).
-2. A tela pergunta "Você está bem?". Cancelar leva 20 segundos; o aparelho funciona **sem rede** para isso.
+2. A tela pergunta "Você está bem?". A pessoa tem 5 segundos para cancelar; o aparelho funciona **sem rede** para isso.
 3. Confirmada a queda, a API abre um **incidente** (uma máquina de estados: detectada, verificada, alarme, confirmada, escalando, reconhecida, resolvida) com linha do tempo, e a **escalada** começa: um cuidador por vez, WhatsApp, espera, ligação, orientação do SAMU. Tudo é guardado, então reiniciar o servidor continua de onde parou.
 4. A ligação (Twilio) toca uma mensagem em português e pede **apertar 1**. A tecla 1 reconhece o alerta e para a cadeia.
 
@@ -223,16 +231,11 @@ pnpm install
 Sobe a API e o painel com dados em memória. Os canais (WhatsApp e ligação) ficam **simulados**: a escalada acontece e aparece na linha do tempo, mas nada é enviado a ninguém.
 
 ```bash
-# terminal 1: API (a espera entre os passos da escalada fica 20x menor, para ensaiar)
-DEV_ENDPOINTS=1 ESCALATION_TIME_SCALE=0.05 WEB_ORIGIN=http://localhost:5173 pnpm dev:api
+# API e painel juntos (a espera entre os passos da escalada fica 20x menor, para ensaiar)
+pnpm dev
 ```
 
-```bash
-# terminal 2: painel
-cd web && VITE_API_URL=http://localhost:4000 ./node_modules/.bin/vite
-```
-
-Abra http://localhost:5173. Para disparar uma queda sem a wristband, em um terceiro terminal:
+O script `dev` da raiz só define quatro variáveis de ensaio (`DEV_ENDPOINTS=1`, `ESCALATION_TIME_SCALE=0.05`, `WEB_ORIGIN` e `VITE_API_URL`) e sobe os dois pacotes em paralelo. Abra http://localhost:5173. Para disparar uma queda sem a wristband, em outro terminal:
 
 ```bash
 pnpm --filter @nolie/api fake confirmed
@@ -251,6 +254,18 @@ curl -s -X POST http://127.0.0.1:4000/api/dev/incidents/<id>/simulate-reply -H '
 ```
 
 Páginas: `/painel` (cuidador), `/pulseira` (celular como wristband), `/alerta/:id` (detalhe), `/agente/tarefas` e `/agente/recados`, `/config`, `/comecar` (cadastro de avaliador, só no modo avaliador).
+
+### Cada integração é um adaptador trocável
+
+Nenhum fornecedor é obrigatório. O núcleo (detecção, escalada, escuta, agente) fala só com interfaces pequenas; o adaptador real liga quando a chave dele existe, e sem ela entra o simulado. Trocar de fornecedor é escrever outra implementação da mesma interface.
+
+| O quê | Interface | Simulado (sem chave) | Reais hoje |
+|---|---|---|---|
+| Aviso e ligação da queda | `ChannelAdapter` em [`alerts/escalation/types.ts`](api/src/alerts/escalation/types.ts) | [`adapters/simulated.ts`](api/src/alerts/escalation/adapters/simulated.ts) | WhatsApp Cloud API, Twilio WhatsApp e Twilio Voice em [`providers/`](api/src/alerts/escalation/providers), escolhidos em `registry.ts` |
+| Voz para texto | `Transcriber` em [`voice/providers.ts`](api/src/voice/providers.ts) | `mockTranscriber` | Deepgram, ElevenLabs, OpenAI |
+| Mensagens da escuta ativa | `Notifier` em [`voice/providers.ts`](api/src/voice/providers.ts) | `mockNotifier` (fica no outbox) | Meta WhatsApp ([`whatsapp-notifier.ts`](api/src/voice/whatsapp-notifier.ts)) |
+| Entender a fala | extrator em [`voice/extract/`](api/src/voice/extract) | regras (`rules.ts`) | Claude (`llm.ts`) |
+| Preço de remédio | `PriceProvider` em [`voice/providers.ts`](api/src/voice/providers.ts) | `demoPrices` | Claude ou Gemini com busca na web ([`prices-web.ts`](api/src/voice/prices-web.ts)) |
 
 ### Nível 2: com MongoDB (liga a escuta ativa e o agente)
 
@@ -295,7 +310,7 @@ Sensores e microfone só funcionam em https. Para testar `/pulseira` num celular
 
 ## 7. A wristband (firmware)
 
-**O que ela faz** (`firmware/wristband`): detector de queda v2, alarme local (som e tela) com 20 s para cancelar, pergunta "Você está bem?", botão SOS, escuta de voz (cada frase vai como WAV para a API) e a resposta na tela ("Anotei: ..."). Os eventos têm fila de reenvio até a API confirmar, então não se perdem se a rede cair.
+**O que ela faz** (`firmware/wristband`): detector de queda v2, alarme local (som e tela) com 5 s para cancelar, pergunta "Você está bem?", botão SOS, escuta de voz (cada frase vai como WAV para a API) e a resposta na tela ("Anotei: ..."). Os eventos têm fila de reenvio até a API confirmar, então não se perdem se a rede cair.
 
 **Botões**
 
