@@ -12,7 +12,7 @@
 //   Resting:          A click = Falar; A held 1.5 s = SOS; B held 2 s = simulate a fall (test, no label).
 //   Listening:        A = Parar (sends what was said); B = Cancelar (nothing is sent).
 //   Answer:           A = Ok; B = Corrigir while the 10 s line runs. "Não entendi": A = Falar, B = Sair.
-//   "Tudo bem?" (20 s, a fall or a spoken "socorro"): A = Tô bem; B = Ajuda; no answer = the family is alerted.
+//   "Tudo bem?" (5 s, a fall or a spoken "socorro"): A = Tô bem; B = Ajuda; no answer = the family is alerted.
 //   Alert running:    A = Tô bem (ends the alert on the server); the screen follows the escalation the server reports.
 //   Battery low, no connection: A = Ok.
 // A real or simulated fall always wins: it stops the listening and records its clip.

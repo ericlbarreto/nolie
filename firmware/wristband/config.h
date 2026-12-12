@@ -7,7 +7,7 @@
 
 constexpr uint32_t CLIP_SECONDS = 30;          // audio recorded after an impact (docs/24, decision D11)
 constexpr uint32_t CLIP_SAMPLE_RATE = 16000;   // 16-bit mono: about 960 KB for 30 s
-constexpr uint32_t CANCEL_MS = 20000;          // time the person has to cancel the alarm
+constexpr uint32_t CANCEL_MS = 5000;           // time the person has to cancel the alarm: 5 s for the final demo (was 20 s)
 constexpr uint32_t SOS_HOLD_MS = 1500;         // hold button A this long for SOS
 constexpr uint32_t HEARTBEAT_MS = 60000;       // battery and Wi-Fi report
 constexpr uint32_t ACK_RETRY_MS = 3000;        // resend an event if the server has not acknowledged it
