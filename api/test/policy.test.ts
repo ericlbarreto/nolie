@@ -51,7 +51,7 @@ describe("changing the policy", () => {
       [1, "Pedro", 60],
       [2, "Ana", 90],
     ]);
-    expect(response.json()).toMatchObject({ triage_wait_s: 20, failure_retry_s: 10, samu_guidance_after_s: 120 });
+    expect(response.json()).toMatchObject({ triage_wait_s: 5, failure_retry_s: 10, samu_guidance_after_s: 120 });
   });
 
   it("changes the retry and SAMU delays when asked", async () => {
