@@ -412,7 +412,7 @@ O `MONGO_MEMORY=1` baixa um `mongod` temporário na primeira execução (precisa
 **O que é guardado:** o clipe de 30 s depois de uma queda é guardado para o cuidador ouvir no alerta (é opcional e feito em melhor esforço; o alarme nunca depende dele).
 
 **Limites que dizemos de frente**
-- **Não é um dispositivo médico.** Não há clientes, estudo de eficácia nem aprovação regulatória.
+- **Não é um dispositivo médico.** Não há clientes, estudo clínico nem aprovação regulatória; os números de detecção são testes do time com o protótipo.
 - **Só temos uma wristband física.** Por isso o Fluxo A (celular) existe e é o que os avaliadores devem usar.
 - **O detector de queda foi calibrado e verificado na mesma gravação** (uma pessoa, quatro quedas simuladas, superfície macia). Reproduziu as quatro quedas e nenhum movimento do dia a dia, mas isso **não é validação independente**. Uma queda mais suave que 5 g, sem fase de queda livre, ou uma pessoa que se mexe muito depois de cair, pode não disparar. Detalhes e próximos passos em [`docs/03-fall-detection.md`](docs/03-fall-detection.md).
 - **Hardware:** bateria de 200 mAh (não medimos a autonomia), Wi-Fi de 2,4 GHz apenas, sem GPS, sem chip celular e sem alto-falante (só bipes). Fora do Wi-Fi a wristband toca o alarme local, mas não consegue avisar ninguém.

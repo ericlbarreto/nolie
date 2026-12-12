@@ -1,7 +1,7 @@
 /**
  * The landing's facts: the team's own tests with the prototype, the planned price and today's hardware.
  * Same numbers as the pitch deck (slides "Validação" and "Modelo de negócio") and docs/02-wristband-hardware.md.
- * `web/index.html` (.seo-more) and `web/public/llms.txt` repeat this copy: keep the three in sync.
+ * `web/index.html` (.seo-more), `web/public/llms.txt` and the README summary table repeat this copy: keep them in sync.
  */
 
 export const VALIDATION = [
@@ -21,7 +21,7 @@ export const SPECS = [
   { k: "Placa", v: "M5StickC Plus2 (ESP32), um protótipo que cabe no pulso" },
   { k: "Sensores", v: "Acelerômetro e giroscópio (MPU6886) e microfone" },
   { k: "No pulso", v: "Tela colorida, apito e 3 botões" },
-  { k: "Detecção", v: "No próprio aparelho: queda livre, impacto e nenhum movimento depois" },
+  { k: "Detecção", v: "No próprio aparelho, pelo movimento do pulso: a queda, o impacto e o que vem depois" },
   { k: "Resposta", v: "5 segundos para dizer que está tudo bem antes de avisar a família" },
   { k: "Conexão", v: "Wi-Fi de casa (2,4 GHz). Sem GPS e sem chip de celular" },
   { k: "Bateria", v: "200 mAh. Por enquanto, carregar todo dia" },
@@ -47,7 +47,7 @@ export function Validation() {
       <div className="mx-auto max-w-[1312px]">
         <p className={eyebrow}>Validação</p>
         <h2 className={`mt-4 max-w-[900px] ${h2}`}>
-          Testada em casa, <span className={accent}>com idosos de verdade.</span>
+          Testada em casa, <span className={accent}>com famílias de verdade.</span>
         </h2>
         <ul className="mt-12 grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-4">
           {VALIDATION.map((s) => (

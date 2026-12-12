@@ -20,6 +20,8 @@ Buttons: **A** cancels the alarm (hold 1.5 s = SOS); **B** simulates a fall for 
 
 ## The recorded data (basis of the thresholds)
 
+> **Later tests.** After this first session the team tested the prototype at home: 50+ falls tested, 95%+ detected, 20–30% false alarms, with 5 elderly people of 3 families (the numbers on the landing and in the pitch deck). Team tests, not an independent study.
+
 > **The raw recording was not kept** (it was saved in a temporary folder that was later cleaned). The numbers below come from the analysis made at the time. The detector is now covered by host tests on synthetic scenarios (`docs/superpowers/specs/2026-11-19-fall-incident-system-design.md`, section 11); recording a new session with the recorder sketch (`pulseira-queda/recorder`) is a later task.
 
 One session, one person, 9 marked phases, about 230 s at about 110 Hz. The sensor was in the hand or on the wrist *[Open: not recorded which]*; falls were simulated onto a mattress or cushions.

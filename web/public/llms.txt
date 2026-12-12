@@ -29,12 +29,12 @@ Testes do time com o protótipo, em casa:
 
 - Preço previsto: R$ 299 a pulseira, uma vez (ou 12× R$ 24,90), mais R$ 59,90/mês por idoso (detecção, alertas, ligações e o agente no WhatsApp).
 - Casas de repouso (ILPIs): R$ 39,90/mês por residente, em volume.
-- Ainda não vendemos: a Nolie é um protótipo. O próximo passo é um piloto com famílias.
+- Ainda não vendemos: a Nolie é um protótipo. O próximo passo é um piloto com famílias, começando pela nossa.
 
 ## Especificações (pulseira de hoje)
 
 - Placa M5StickC Plus2 (ESP32), acelerômetro e giroscópio (MPU6886), microfone, tela colorida, apito e 3 botões.
-- Detecção no próprio aparelho: queda livre, impacto e nenhum movimento depois. 5 segundos para dizer que está tudo bem antes de avisar a família.
+- Detecção no próprio aparelho, pelo movimento do pulso: a queda, o impacto e o que vem depois. 5 segundos para dizer que está tudo bem antes de avisar a família.
 - Wi-Fi de casa (2,4 GHz). Sem GPS e sem chip de celular. Bateria de 200 mAh.
 
 ## Limites
