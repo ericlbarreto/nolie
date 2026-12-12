@@ -154,3 +154,18 @@ describe("evaluator mode startup warnings", () => {
     expect(evaluatorModeWarnings(loadConfig({}))).toEqual([]);
   });
 });
+
+describe("api/.env.example", () => {
+  it("loads on the defaults when every variable is present and empty", async () => {
+    const { readFileSync } = await import("node:fs");
+    const text = readFileSync(new URL("../.env.example", import.meta.url), "utf8");
+    const names = [...text.matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)];
+    expect(names.length).toBeGreaterThan(60);
+    expect(names.filter((m) => m[2] !== "")).toEqual([]);
+    const config = loadConfig(Object.fromEntries(names.map((m) => [m[1]!, ""])));
+    expect(config.PORT).toBe(4000);
+    expect(config.WEB_ORIGIN).toBe("http://localhost:3000");
+    expect(config.ESCALATION_TIME_SCALE).toBe(1);
+    expect(config.voiceEnabled).toBe(false);
+  });
+});

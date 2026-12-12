@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { motion, useInView, useReducedMotion } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import { CalendarCard, CallCard, NoteCard, WhatsAppNotification } from "./cards";
+import { CARD_WIDTHS, responsive } from "./images";
 
 type Case = {
   key: string;
@@ -9,6 +10,7 @@ type Case = {
   dot: string;
   title: string;
   body: string;
+  /** Base path of the photo, without the `-<width>.webp` suffix (see ./images.ts). */
   image: string;
   alt: string;
   card: (play: boolean) => React.ReactNode;
@@ -21,7 +23,7 @@ const CASES: Case[] = [
     dot: "var(--color-urgent)",
     title: "Caiu e não respondeu.",
     body: "A pulseira pergunta se está tudo bem. Sem resposta, chama a família, um por vez, até alguém atender.",
-    image: "/images/landing/caso-queda.jpg",
+    image: "/images/landing/caso-queda",
     alt: "Seu José caído no chão da sala, ao lado do sofá, com a pulseira no pulso.",
     card: () => <CallCard />,
   },
@@ -31,7 +33,7 @@ const CASES: Case[] = [
     dot: "var(--color-pending)",
     title: "“O remédio da pressão tá acabando.”",
     body: "A Nolie manda no WhatsApp de cada um da família e vira tarefa, com quem vai comprar.",
-    image: "/images/landing/caso-remedio.jpg",
+    image: "/images/landing/caso-remedio",
     alt: "Seu José olha a caixa de remédio quase vazia na cozinha.",
     card: (play) => (
       <WhatsAppNotification sender="Nolie" time="9:12" play={play}>
@@ -45,7 +47,7 @@ const CASES: Case[] = [
     dot: "var(--color-primary-strong)",
     title: "“Tô meio tonto hoje.”",
     body: "Um recado solto vira um padrão que a família consegue enxergar.",
-    image: "/images/landing/caso-sintoma.jpg",
+    image: "/images/landing/caso-sintoma",
     alt: "Seu José sentado na cama, com a mão na testa.",
     card: () => (
       <NoteCard label="Agente · padrão" time="11h05" title="Tontura 3x esta semana" body="Sempre logo depois de levantar. Vale falar com o médico." dot="var(--color-primary-strong)" />
@@ -57,7 +59,7 @@ const CASES: Case[] = [
     dot: "#1A73E8",
     title: "“A consulta mudou pra quinta.”",
     body: "Vira evento no Google Calendar da família, com quem vai levar.",
-    image: "/images/landing/caso-consulta.jpg",
+    image: "/images/landing/caso-consulta",
     alt: "Seu José lê a carta da consulta sentado na poltrona.",
     card: () => <CalendarCard />,
   },
@@ -67,7 +69,7 @@ const CASES: Case[] = [
     dot: "var(--color-resolved)",
     title: "“Tô bem, foi só o sofá.”",
     body: "Se ele responder, a Nolie para na hora e avisa a família no WhatsApp que está tudo bem.",
-    image: "/images/landing/caso-alarme.jpg",
+    image: "/images/landing/caso-alarme",
     alt: "Seu José ri no sofá e faz sinal de positivo.",
     card: (play) => (
       <WhatsAppNotification sender="Nolie" time="16:20" play={play}>
@@ -81,7 +83,7 @@ const CASES: Case[] = [
     dot: "var(--color-primary-strong)",
     title: "Uma semana tranquila.",
     body: "Quem mora longe abre o painel e sabe como ele está, sem precisar ligar toda hora.",
-    image: "/images/landing/caso-rotina.jpg",
+    image: "/images/landing/caso-rotina",
     alt: "Maria e a filha olham o celular em casa, à noite.",
     card: () => (
       <NoteCard label="Painel · semana" time="domingo" title="Acordou no horário 6 de 7 dias" body="Remédio tomado todos os dias. Nenhuma queda." dot="var(--color-primary-strong)" />
@@ -104,7 +106,9 @@ function CaseCard({ c, index }: { c: Case; index: number }) {
     >
       <div className="relative h-[460px] overflow-hidden rounded-3xl bg-primary-soft md:h-[540px]">
         <motion.img
-          src={c.image}
+          {...responsive(c.image, CARD_WIDTHS)}
+          // The box is taller than wide (460 to 540 px) and the photo covers it, so its height decides the width needed.
+          sizes="(min-width: 768px) 540px, 460px"
           alt={c.alt}
           loading="lazy"
           className="size-full object-cover transition-transform duration-[900ms] ease-out-soft group-hover:scale-[1.05]"

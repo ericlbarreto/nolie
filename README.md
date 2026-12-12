@@ -11,6 +11,7 @@
 | **API em produção** | https://api-production-8662ea28.up.railway.app/health |
 | **WhatsApp da Nolie** | +1 472 238 8508 |
 | **Vídeo (pitch e demo)** | no formulário de submissão |
+| **Licença** | MIT ([`LICENSE`](LICENSE)) |
 | **Status** | Protótipo de hackathon. Não é um produto em produção nem um dispositivo médico. Sem clientes e sem estudo de eficácia |
 
 ---
@@ -207,7 +208,7 @@ A IA não é um enfeite: sem ela a Nolie seria só um alarme. Cada uso está dec
 
 Os comandos desta seção foram executados num clone limpo do repositório antes de entrarem aqui. São três níveis; comece pelo primeiro.
 
-**Pré-requisitos:** Node.js **22 ou mais novo** e **pnpm**. Para o nível 2, Docker (ou um MongoDB acessível). Para o Fluxo B local, `arduino-cli`.
+**Pré-requisitos:** Node.js **22 ou mais novo** e **pnpm 10** (a versão exata está em `packageManager`, no `package.json` da raiz; com `corepack enable`, o Corepack usa essa versão sozinho). Para o nível 2, Docker (ou um MongoDB acessível). Para o Fluxo B local, `arduino-cli`.
 
 ```bash
 git clone https://github.com/ericlbarreto/nolie.git
@@ -215,7 +216,7 @@ cd nolie
 pnpm install
 ```
 
-> O `pnpm install` pode avisar `Ignored build scripts: esbuild, mongodb-memory-server`. É esperado: não aprove, as ferramentas funcionam sem isso.
+> O `pnpm-workspace.yaml` já diz quais scripts de instalação rodam (`allowBuilds`): o do `esbuild` roda (o Vite e o Vitest precisam dele) e o do `mongodb-memory-server` não (ele só baixaria um MongoDB; os testes que precisam de banco ficam pulados). Por isso o `pnpm install` não pede aprovação nem falha.
 
 ### Nível 1: tudo simulado, sem chaves e sem banco (1 minuto)
 
@@ -271,7 +272,7 @@ MONGODB_URI=mongodb://127.0.0.1:27017/nolie pnpm --filter @nolie/api exec tsx to
 
 ### Nível 3: tudo real (IA, WhatsApp e ligação)
 
-1. Crie `api/.env.real` (ele fica fora do git) e preencha as chaves que quiser, com a [tabela da seção 8](#8-variáveis-de-ambiente). Quem não tem uma chave continua com aquele serviço simulado.
+1. Copie o modelo: `cp api/.env.example api/.env.real` (o `.env.real` fica fora do git) e preencha as chaves que quiser, com a [tabela da seção 8](#8-variáveis-de-ambiente). Quem não tem uma chave continua com aquele serviço simulado.
 2. Carregue e suba:
 
    ```bash
@@ -334,7 +335,7 @@ O cabo USB precisa carregar **dados** (não só energia), e gravar apaga o progr
 
 ## 8. Variáveis de ambiente
 
-Lidas só em `api/src/config.ts`. Valor vazio conta como não definido. **Nunca** coloque valores no repositório: use `api/.env.real` (ignorado pelo git). Lista completa e padrões: [`api/README.md`](api/README.md) e [`docs/27-active-listening-api.md`](docs/27-active-listening-api.md) (seção 6).
+Lidas só em `api/src/config.ts`. Valor vazio conta como não definido. **Nunca** coloque valores no repositório: copie o modelo [`api/.env.example`](api/.env.example) (todas as variáveis, sem valores, com um comentário em cada) para `api/.env.real` (ignorado pelo git). Lista completa e padrões: [`api/README.md`](api/README.md) e [`docs/27-active-listening-api.md`](docs/27-active-listening-api.md) (seção 6).
 
 | Variável | Para quê | Sem ela |
 |---|---|---|
@@ -364,11 +365,13 @@ Na última verificação (clone limpo, a partir do `main`):
 
 | Suíte | Comando | Resultado |
 |---|---|---|
-| API, com MongoDB temporário | `cd api && MONGO_MEMORY=1 pnpm exec vitest run` | **1155 testes passando** em 105 arquivos |
-| API, sem MongoDB | `pnpm --filter @nolie/api test` | 700 passam e 455 (os que precisam de MongoDB) são pulados |
-| Painel | `pnpm --filter @nolie/web test` | **384 testes passando** |
+| API, com MongoDB temporário | `cd api && MONGO_MEMORY=1 pnpm exec vitest run` | **1158 testes passando** em 105 arquivos |
+| API, sem MongoDB | `pnpm --filter @nolie/api test` | 703 passam e 455 (os que precisam de MongoDB) são pulados |
+| Painel | `pnpm --filter @nolie/web test` | **394 testes passando** |
 | Tipos | `pnpm typecheck` | API e painel sem erros |
 | Firmware (lógica, sem hardware) | `sh firmware/wristband/test/run.sh` | roda no computador |
+
+O CI do GitHub ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda, a cada push e pull request, o install com lockfile congelado, os tipos, os testes (sem MongoDB) e o build do painel.
 
 O `MONGO_MEMORY=1` baixa um `mongod` temporário na primeira execução (precisa de rede). Os testes do agente simulam o modelo e nunca chamam a rede.
 
@@ -455,5 +458,7 @@ Documentos para quem quer entender a fundo (a documentação do repositório est
 | Robério | Painel e a wristband virtual (`web/`) |
 | Eric | Detecção de queda, firmware e escalada (`firmware/`, `api/src/alerts/`), agente da família e canais (`api/src/agent/`), produção |
 | Mateus | Escuta por voz e insights (`api/src/voice/`) |
+
+**Licença do projeto.** MIT, em [`LICENSE`](LICENSE).
 
 **Licenças de terceiros.** O projeto usa bibliotecas de código aberto (Fastify, React, Vite, Tailwind, Mongoose, Leaflet, M5Unified e outras, listadas nos `package.json`) e dados do OpenStreetMap (© colaboradores do OpenStreetMap). Os serviços externos (Anthropic, Deepgram, ElevenLabs, Meta, Twilio, Google) seguem os termos de cada provedor.

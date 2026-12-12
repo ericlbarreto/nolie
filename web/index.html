@@ -11,7 +11,11 @@
           var l = document.createElement("link");
           l.rel = "preload";
           l.as = "image";
-          l.href = "/images/landing/hero-falando.jpg";
+          // Same files and sizes as the hero <img> (web/src/features/landing/images.ts).
+          l.href = "/images/landing/hero-falando-900.webp";
+          l.setAttribute("imagesrcset", "/images/landing/hero-falando-600.webp 600w, /images/landing/hero-falando-900.webp 900w");
+          l.setAttribute("imagesizes", "(min-width: 1024px) 50vw, 100vw");
+          l.type = "image/webp";
           l.setAttribute("fetchpriority", "high");
           document.head.appendChild(l);
         } else {
@@ -86,6 +90,70 @@
             "url": "https://nolieai.vercel.app/",
             "inLanguage": "pt-BR",
             "publisher": { "@id": "https://nolieai.vercel.app/#organization" }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://nolieai.vercel.app/#faq",
+            "url": "https://nolieai.vercel.app/",
+            "inLanguage": "pt-BR",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Preciso da pulseira para testar?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "A Nolie foi feita para a pulseira, e tudo funciona nela: a escuta, a detecção de queda e o botão para dizer que está tudo bem. Para testar sem ela, o seu celular simula a pulseira com o microfone e os sensores de movimento dele."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Ela fica ouvindo o tempo todo?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Sim, ela escuta enquanto está ligada, para entender quando ele fala de um remédio, de uma consulta ou de como está se sentindo. O áudio não fica guardado; a família vê o que virou recado."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "E se for alarme falso?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "A pulseira apita e pergunta na tela se está tudo bem. Se ele apertar o botão ou disser “tô bem”, o alerta para e ninguém é incomodado."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Precisa de celular por perto?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Não. A pulseira usa o Wi-Fi de casa. Fora de casa, ela ainda não consegue avisar ninguém."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Quem recebe os avisos?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Os familiares que vocês cadastrarem, na ordem que vocês montarem: mensagem no WhatsApp, ligação, ou os dois."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "A Nolie substitui o SAMU?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Não. Se ninguém da família confirmar, ela orienta a ligar para o 192. Em emergência, ligue para o 192."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Quanto tempo dura a bateria?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Ainda estamos medindo nos testes. A bateria é pequena, então por enquanto o combinado é carregar todo dia."
+                }
+              }
+            ]
           }
         ]
       }
@@ -129,6 +197,8 @@
           </ul>
 
           <h2>Perguntas, respondidas.</h2>
+          <h3>Preciso da pulseira para testar?</h3>
+          <p>A Nolie foi feita para a pulseira, e tudo funciona nela: a escuta, a detecção de queda e o botão para dizer que está tudo bem. Para testar sem ela, o seu celular simula a pulseira com o microfone e os sensores de movimento dele.</p>
           <h3>E se for alarme falso?</h3>
           <p>A pulseira apita e pergunta na tela se está tudo bem. Se ele apertar o botão ou disser “tô bem”, o alerta para e ninguém é incomodado.</p>
           <h3>Precisa de celular por perto?</h3>
