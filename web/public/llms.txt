@@ -47,7 +47,7 @@ Testes do time com o protótipo, em casa:
 
 ## Links
 
-- [Nolie (página inicial)](https://nolieai.vercel.app/): o que é e como funciona
-- [Política de privacidade](https://nolieai.vercel.app/privacidade)
-- [Termos de serviço](https://nolieai.vercel.app/termos)
+- [Nolie (página inicial)](https://www.usenolie.com/): o que é e como funciona
+- [Política de privacidade](https://www.usenolie.com/privacidade)
+- [Termos de serviço](https://www.usenolie.com/termos)
 - [Código-fonte no GitHub](https://github.com/ericlbarreto/nolie)

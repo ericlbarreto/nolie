@@ -28,4 +28,4 @@ Disallow: /pronto
 Disallow: /entrada
 Disallow: /video
 
-Sitemap: https://nolieai.vercel.app/sitemap.xml
+Sitemap: https://www.usenolie.com/sitemap.xml
