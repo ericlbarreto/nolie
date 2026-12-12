@@ -444,10 +444,16 @@ ${steps.length ? `<p><b>Se você confirmar, eu vou:</b></p><ul>${steps.map((x) =
     if (error || !code) return back(error === "access_denied" ? "denied" : `error&code=${encodeURIComponent(error ?? "no_code")}`);
     try {
       const tokens = await deps.googleOAuth.exchange(code, st.verifier);
-      if (!tokens.refresh_token) return back("error&code=no_refresh_token");
+      if (!tokens.refresh_token) {
+        console.error(`google oauth callback: no_refresh_token mode=${st.mode} granted="${tokens.scope ?? ""}"`);
+        return back("error&code=no_refresh_token");
+      }
       // o usuario pode desmarcar a permissao da agenda na tela do Google: confere o que ele REALMENTE concedeu
       const need = st.mode === "primary" ? "auth/calendar.events" : "auth/calendar.app.created";
-      if (tokens.scope !== undefined && !tokens.scope.split(" ").some((s) => s.endsWith(need))) return back("error&code=missing_permission");
+      if (tokens.scope !== undefined && !tokens.scope.split(" ").some((s) => s.endsWith(need))) {
+        console.error(`google oauth callback: missing_permission mode=${st.mode} need=${need} granted="${tokens.scope}" has_refresh=${!!tokens.refresh_token}`);
+        return back("error&code=missing_permission");
+      }
       const client = deps.googleOAuth.clientFor(tokens.refresh_token);
       let calendarId = "primary";
       let summary = "Agenda principal";
