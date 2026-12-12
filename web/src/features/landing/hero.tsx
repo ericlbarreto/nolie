@@ -97,7 +97,8 @@ export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string
                 animate={{ opacity: 1, y: 0, rotate: 0 }}
                 transition={{ duration: 0.7, ease: easeOutSoft, delay: 0.08 * i }}
               >
-                {w}
+                {/* Trailing space: readers that use textContent need real whitespace between words. It collapses visually at the end of the inline-block, so the gap still comes from the margin. */}
+                {w}{" "}
               </motion.span>
             ))}
             <motion.span
@@ -117,6 +118,15 @@ export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string
             className="max-w-[520px] text-[19px] leading-[29px] text-ink-muted md:text-[21px] md:leading-[31px]"
           >
             Uma pulseira que percebe a queda, pergunta se está tudo bem e chama a família até alguém responder.
+          </motion.p>
+
+          <motion.p
+            initial={reduce ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, ease: easeOutSoft, delay: 0.5 }}
+            className="-mt-3 max-w-[520px] text-[16px] leading-[24px] font-medium text-ink md:text-[17px] md:leading-[26px]"
+          >
+            Para famílias com um idoso que passa o dia sozinho em casa.
           </motion.p>
 
           <motion.div
@@ -147,8 +157,9 @@ export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string
             transition={{ duration: 0.6, delay: 0.7 }}
             className="flex flex-wrap gap-x-6 gap-y-2 pt-3 text-[13px] leading-4 text-ink-muted"
           >
-            <span>✓ Avisos no WhatsApp</span>
-            <span>✓ Consultas no Google Calendar</span>
+            {/* {" "} between items: whitespace-only flex children are not rendered, but text readers stop gluing the items. */}
+            <span>✓ Avisos no WhatsApp</span>{" "}
+            <span>✓ Consultas no Google Calendar</span>{" "}
             <span>✓ “Tô bem” cancela o alarme</span>
           </motion.div>
         </div>

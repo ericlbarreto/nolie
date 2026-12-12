@@ -17,14 +17,29 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30
 async function start() {
   watchSession();
   const root = createRoot(document.getElementById("root")!);
-  // The boot may wait for the API (up to 8 s): never a blank page meanwhile.
-  root.render(
-    <p role="status" className="flex min-h-dvh items-center justify-center bg-white text-[15px] leading-5 text-ink-muted">
-      Carregando…
-    </p>,
-  );
+  // The boot may wait for the API (up to 8 s): never a blank page meanwhile. On "/" the static landing text in
+  // index.html (#seo-static) stays on screen instead, so no "Carregando…" there.
+  if (location.pathname !== "/") {
+    root.render(
+      <p role="status" className="flex min-h-dvh items-center justify-center bg-white text-[15px] leading-5 text-ink-muted">
+        Carregando…
+      </p>,
+    );
+  }
   setBoot(await loadBoot(API_URL, (...a) => fetch(...a)));
   const { router } = await import("./router");
+  // The routes are lazy and have no HydrateFallback: rendering before the first match is loaded would commit
+  // nothing and blank the static text (or the "Carregando…"). Wait until the router has loaded the route.
+  if (!router.state.initialized) {
+    await new Promise<void>((resolve) => {
+      const unsubscribe = router.subscribe((state) => {
+        if (state.initialized) {
+          unsubscribe();
+          resolve();
+        }
+      });
+    });
+  }
   root.render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
