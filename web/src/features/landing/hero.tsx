@@ -3,9 +3,10 @@ import { Link } from "react-router";
 import { motion, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
 import { CalendarCard, VoiceChip, WhatsAppNotification } from "./cards";
+import { HERO_SIZES, HERO_WIDTHS, responsive } from "./images";
 import { onAnchorClick } from "./scroll-to";
 
-const HERO_IMAGE = "/images/landing/hero-falando.jpg";
+const HERO_IMAGE = responsive("/images/landing/hero-falando", HERO_WIDTHS);
 
 /** A card that drops in after `delay`, then floats gently, and leans with the pointer by `depth`. */
 function FloatingCard({
@@ -88,37 +89,20 @@ export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string
             <span className="text-[13px] leading-4 font-medium text-ink-muted">Seu José disse “tô bem” · 14h33</span>
           </motion.div>
 
+          {/* The headline and the lead paint at once, with no entrance animation: they are the page's LCP element. */}
           <h1 className="text-[56px] leading-[54px] font-bold tracking-[-0.045em] text-ink md:text-[88px] md:leading-[86px]">
-            {words.map((w, i) => (
-              <motion.span
-                key={w}
-                className="mr-[0.22em] inline-block"
-                initial={reduce ? false : { opacity: 0, y: 28, rotate: 2 }}
-                animate={{ opacity: 1, y: 0, rotate: 0 }}
-                transition={{ duration: 0.7, ease: easeOutSoft, delay: 0.08 * i }}
-              >
+            {words.map((w) => (
+              <span key={w} className="mr-[0.22em] inline-block">
                 {/* Trailing space: readers that use textContent need real whitespace between words. It collapses visually at the end of the inline-block, so the gap still comes from the margin. */}
                 {w}{" "}
-              </motion.span>
+              </span>
             ))}
-            <motion.span
-              className="inline-block font-serif font-normal text-primary-strong italic"
-              initial={reduce ? false : { opacity: 0, y: 28, filter: "blur(8px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              transition={{ duration: 0.9, ease: easeOutSoft, delay: 0.3 }}
-            >
-              no chão.
-            </motion.span>
+            <span className="inline-block font-serif font-normal text-primary-strong italic">no chão.</span>
           </h1>
 
-          <motion.p
-            initial={reduce ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: easeOutSoft, delay: 0.45 }}
-            className="max-w-[520px] text-[19px] leading-[29px] text-ink-muted md:text-[21px] md:leading-[31px]"
-          >
+          <p className="max-w-[520px] text-[19px] leading-[29px] text-ink-muted md:text-[21px] md:leading-[31px]">
             Uma pulseira que percebe a queda, pergunta se está tudo bem e chama a família até alguém responder.
-          </motion.p>
+          </p>
 
           <motion.p
             initial={reduce ? false : { opacity: 0, y: 12 }}
@@ -167,12 +151,14 @@ export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string
         <div className="relative h-[520px] shrink-0 md:h-[640px] lg:h-[760px] lg:flex-1" onPointerMove={onMove} onPointerLeave={() => (mx.set(0), my.set(0))}>
           <motion.div
             className="absolute inset-0 overflow-hidden rounded-[32px] mx-4 md:mx-10 lg:mx-0 lg:rounded-none lg:rounded-l-[40px]"
-            initial={reduce ? false : { opacity: 0, clipPath: "inset(8% 0 8% 12% round 40px)" }}
-            animate={{ opacity: 1, clipPath: "inset(0% 0 0% 0% round 40px)" }}
+            // No opacity fade: the photo paints at once (it can be the LCP element on wide screens); only the clip opens.
+            initial={reduce ? false : { clipPath: "inset(8% 0 8% 12% round 40px)" }}
+            animate={{ clipPath: "inset(0% 0 0% 0% round 40px)" }}
             transition={{ duration: 1.1, ease: easeOutSoft, delay: 0.15 }}
           >
             <motion.img
-              src={HERO_IMAGE}
+              {...HERO_IMAGE}
+              sizes={HERO_SIZES}
               alt="Seu José levanta o pulso e fala com a pulseira Nolie, na cozinha."
               className="size-full object-cover"
               style={reduce ? undefined : { y: imgY, scale: imgScale }}

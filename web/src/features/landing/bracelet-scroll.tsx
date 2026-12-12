@@ -10,6 +10,7 @@ import {
   type MotionValue,
 } from "motion/react";
 import { easeOutSoft } from "../../components/motion";
+import { CARD_WIDTHS, responsive } from "./images";
 
 /**
  * "Como funciona": the section pins to the screen and the wristband turns in 3D as the page scrolls.
@@ -20,7 +21,7 @@ type Step = { frame: string; alt: string; chip: string; chipTone: "ok" | "alert"
 
 const STEPS: Step[] = [
   {
-    frame: "/images/landing/pulseira-0.jpg",
+    frame: "/images/landing/pulseira-0",
     alt: "Pulseira Nolie em pé, tela mostrando 14h32.",
     chip: "14h32 · tudo normal",
     chipTone: "ok",
@@ -29,7 +30,7 @@ const STEPS: Step[] = [
     body: "Mostra a hora e fica atenta ao movimento. Ele não precisa fazer nada.",
   },
   {
-    frame: "/images/landing/pulseira-1.jpg",
+    frame: "/images/landing/pulseira-1",
     alt: "Pulseira tombando de lado, como numa queda.",
     chip: "Possível queda",
     chipTone: "alert",
@@ -38,7 +39,7 @@ const STEPS: Step[] = [
     body: "Queda livre, impacto e nenhum movimento depois. Os três juntos, não um susto qualquer.",
   },
   {
-    frame: "/images/landing/pulseira-2.jpg",
+    frame: "/images/landing/pulseira-2",
     alt: "Pulseira de frente, tela perguntando “Tudo bem?”.",
     chip: "“Tudo bem?”",
     chipTone: "ask",
@@ -47,7 +48,7 @@ const STEPS: Step[] = [
     body: "A pulseira apita e pergunta na tela. Se ele apertar o botão ou disser “tô bem”, o alarme para. Alarme falso não vira susto.",
   },
   {
-    frame: "/images/landing/pulseira-3.jpg",
+    frame: "/images/landing/pulseira-3",
     alt: "Pulseira deitada, tela mostrando “Chamando Maria”.",
     chip: "Chamando Maria…",
     chipTone: "call",
@@ -81,7 +82,8 @@ function Frame({ step, i, p }: { step: Step; i: number; p: MotionValue<number> }
   const scale = useTransform(opacity, [0, 1], [0.92, 1]);
   return (
     <motion.img
-      src={step.frame}
+      {...responsive(step.frame, CARD_WIDTHS)}
+      sizes="(min-width: 1024px) 560px, 100vw"
       alt={step.alt}
       className="absolute inset-0 size-full rounded-[40px] object-cover"
       style={{ opacity, scale }}

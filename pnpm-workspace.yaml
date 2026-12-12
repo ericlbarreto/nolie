@@ -2,6 +2,9 @@ packages:
   - "api"
   - "shared"
   - "web"
+# Install scripts that may run (pnpm 10.26+ and 11). esbuild needs its postinstall to place the native binary used by
+# Vite and Vitest. mongodb-memory-server would download a MongoDB binary: not needed (the Mongo tests are skipped without
+# MONGODB_URI), so it stays off.
 allowBuilds:
-  esbuild: set this to true or false
-  mongodb-memory-server: set this to true or false
+  esbuild: true
+  mongodb-memory-server: false

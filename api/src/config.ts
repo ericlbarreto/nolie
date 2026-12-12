@@ -103,6 +103,8 @@ export type Config = z.infer<typeof envSchema> & {
 
 /** Environment variables are read only here (docs/16-repo-structure.md). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  // `NAME=` (as in api/.env.example) counts as not set everywhere, so a sourced example file starts on the defaults.
+  env = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== ""));
   const base = envSchema.parse(env);
   return {
     ...base,
