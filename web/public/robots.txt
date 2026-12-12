@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /painel
+Disallow: /insights
+Disallow: /alerta/
+Disallow: /agente/
+Disallow: /config
+Disallow: /entrar
+Disallow: /pronto
+
+Sitemap: https://nolieai.vercel.app/sitemap.xml

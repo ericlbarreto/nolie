@@ -1,0 +1,32 @@
+# Nolie
+
+> Nolie: ninguém fica sozinho no chão. Uma pulseira que percebe a queda, pergunta se está tudo bem e chama a família até alguém responder. Para famílias com um idoso que passa o dia sozinho em casa.
+
+## Como funciona
+
+- Fica no pulso, sem incomodar. Mostra a hora e fica atenta ao movimento. Ele não precisa fazer nada.
+- Percebe a queda. Queda livre, impacto e nenhum movimento depois. Os três juntos, não um susto qualquer.
+- Pergunta se está tudo bem. A pulseira apita e pergunta na tela. Se ele apertar o botão ou disser “tô bem”, o alarme para. Alarme falso não vira susto.
+- Chama até alguém responder. WhatsApp para a filha, ligação para o filho e, por fim, a orientação de ligar para o SAMU 192. Um por vez, até alguém confirmar.
+- No dia a dia, ele fala com a pulseira. A Nolie entende, anota e avisa quem precisa saber: um remédio acabando vira tarefa no WhatsApp da família; uma consulta remarcada vira evento no Google Calendar da família; um recado solto vira um padrão que a família consegue enxergar.
+
+## Para quem é
+
+- Para famílias com um idoso que passa o dia sozinho em casa.
+- Quem mora longe abre o painel e sabe como ele está, sem precisar ligar toda hora.
+- Os avisos vão para os familiares que vocês cadastrarem, na ordem que vocês montarem: mensagem no WhatsApp, ligação, ou os dois.
+
+## Limites
+
+- Não substitui o SAMU. Se ninguém da família confirmar, ela orienta a ligar para o 192. Em emergência, ligue para o 192.
+- A pulseira usa o Wi-Fi de casa. Fora de casa, ela ainda não consegue avisar ninguém.
+- Bateria: ainda estamos medindo nos testes. A bateria é pequena, então por enquanto o combinado é carregar todo dia.
+- Privacidade: o áudio não fica guardado; a família vê o que virou recado.
+- Dados sintéticos. Imagens geradas por IA.
+
+## Links
+
+- [Nolie (página inicial)](https://nolieai.vercel.app/): o que é e como funciona
+- [Política de privacidade](https://nolieai.vercel.app/privacidade)
+- [Termos de serviço](https://nolieai.vercel.app/termos)
+- [Código-fonte no GitHub](https://github.com/ericlbarreto/nolie)

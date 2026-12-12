@@ -4,16 +4,148 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#FFFFFF" />
+    <!-- Path guard: only "/" shows the static landing text and preloads the hero image; app routes hide the block. -->
+    <script>
+      (function () {
+        if (location.pathname === "/") {
+          var l = document.createElement("link");
+          l.rel = "preload";
+          l.as = "image";
+          l.href = "/images/landing/hero-falando.jpg";
+          l.setAttribute("fetchpriority", "high");
+          document.head.appendChild(l);
+        } else {
+          document.documentElement.className += " app-route";
+        }
+      })();
+    </script>
+    <style>
+      .app-route #seo-static { display: none; }
+      #seo-static { margin: 0; min-height: 100vh; background: #f8f6fb; color: #1d1729; font-family: "Onest", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+      #seo-static main { box-sizing: border-box; max-width: 720px; padding: 116px 16px 64px; }
+      #seo-static h1 { margin: 0; font-size: 56px; line-height: 54px; font-weight: 700; letter-spacing: -0.045em; color: #1d1729; }
+      #seo-static h1 em { font-family: "Newsreader", Georgia, serif; font-weight: 400; font-style: italic; color: #4a2c82; }
+      #seo-static .lead { margin: 28px 0 0; max-width: 520px; font-size: 19px; line-height: 29px; color: #5a5466; }
+      #seo-static .who { margin: 12px 0 0; max-width: 520px; font-size: 17px; line-height: 26px; color: #1d1729; font-weight: 500; }
+      #seo-static .cta { display: inline-block; margin-top: 28px; border-radius: 999px; background: #1d1729; color: #fff; padding: 16px 28px; font-size: 17px; line-height: 22px; font-weight: 500; text-decoration: none; }
+      #seo-static h2 { margin: 72px 0 0; font-size: 32px; line-height: 36px; font-weight: 700; letter-spacing: -0.04em; color: #1d1729; }
+      #seo-static h3 { margin: 24px 0 0; font-size: 19px; line-height: 26px; font-weight: 600; color: #1d1729; }
+      #seo-static p, #seo-static li { font-size: 17px; line-height: 26px; color: #5a5466; }
+      #seo-static p { margin: 8px 0 0; }
+      #seo-static ol, #seo-static ul { margin: 16px 0 0; padding-left: 20px; }
+      #seo-static li { margin-top: 10px; }
+      #seo-static li strong { color: #1d1729; font-weight: 600; }
+      #seo-static a { color: #4a2c82; }
+      #seo-static footer { box-sizing: border-box; max-width: 720px; padding: 20px 16px 32px; border-top: 1px solid #e6e2ec; }
+      #seo-static footer p { margin: 0; font-size: 13px; line-height: 18px; }
+      @media (min-width: 768px) {
+        #seo-static main { padding: 156px 40px 96px; }
+        #seo-static h1 { font-size: 88px; line-height: 86px; }
+        #seo-static .lead { font-size: 21px; line-height: 31px; }
+        #seo-static footer { padding: 20px 40px 32px; }
+      }
+      @media (min-width: 1024px) {
+        #seo-static main, #seo-static footer { padding-left: 64px; padding-right: 64px; }
+      }
+    </style>
+    <title>Nolie · pulseira que detecta quedas e chama a família</title>
+    <meta name="description" content="Nolie: uma pulseira que percebe a queda, pergunta se está tudo bem e chama a família até alguém responder." />
+    <link rel="canonical" href="https://nolieai.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:site_name" content="Nolie" />
+    <meta property="og:title" content="Nolie · pulseira que detecta quedas e chama a família" />
+    <meta property="og:description" content="Nolie: uma pulseira que percebe a queda, pergunta se está tudo bem e chama a família até alguém responder." />
+    <meta property="og:url" content="https://nolieai.vercel.app/" />
+    <meta property="og:image" content="https://nolieai.vercel.app/og.jpg" />
+    <meta property="og:image:alt" content="Seu José levanta o pulso e fala com a pulseira Nolie, na cozinha." />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Nolie · pulseira que detecta quedas e chama a família" />
+    <meta name="twitter:description" content="Nolie: uma pulseira que percebe a queda, pergunta se está tudo bem e chama a família até alguém responder." />
+    <meta name="twitter:image" content="https://nolieai.vercel.app/og.jpg" />
+    <meta name="twitter:image:alt" content="Seu José levanta o pulso e fala com a pulseira Nolie, na cozinha." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://nolieai.vercel.app/#organization",
+            "name": "Nolie",
+            "url": "https://nolieai.vercel.app/",
+            "logo": "https://nolieai.vercel.app/favicon.svg"
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://nolieai.vercel.app/#website",
+            "name": "Nolie",
+            "url": "https://nolieai.vercel.app/",
+            "inLanguage": "pt-BR",
+            "publisher": { "@id": "https://nolieai.vercel.app/#organization" }
+          }
+        ]
+      }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@1,6..72,400&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="preload" as="image" href="/images/entrada/intro-desktop.jpg" media="(min-width: 768px)" />
-    <link rel="preload" as="image" href="/images/entrada/intro-mobile.jpg" media="(max-width: 767px)" />
-    <title>Nolie</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!--
+        Static landing text for readers without JavaScript (and for the first paint on "/").
+        The copy mirrors web/src/features/landing/* (hero, bracelet-scroll, use-cases, faq) and
+        web/src/routes/landing.tsx (CTA, footer): keep it in sync when that copy changes, and add no new claims.
+        Hidden on every other route by the path guard in <head>; React replaces it once the landing renders.
+      -->
+      <div id="seo-static">
+        <main>
+          <h1>Ninguém fica sozinho <em>no chão.</em></h1>
+          <p class="lead">Uma pulseira que percebe a queda, pergunta se está tudo bem e chama a família até alguém responder.</p>
+          <p class="who">Para famílias com um idoso que passa o dia sozinho em casa.</p>
+          <a class="cta" href="/comecar">Entrar na plataforma</a>
+
+          <h2>Como funciona</h2>
+          <p>Da queda ao primeiro aviso, sem ninguém apertar nada.</p>
+          <ol>
+            <li><strong>Fica no pulso, sem incomodar.</strong> Mostra a hora e fica atenta ao movimento. Ele não precisa fazer nada.</li>
+            <li><strong>Percebe a queda.</strong> Queda livre, impacto e nenhum movimento depois. Os três juntos, não um susto qualquer.</li>
+            <li><strong>Pergunta se está tudo bem.</strong> A pulseira apita e pergunta na tela. Se ele apertar o botão ou disser “tô bem”, o alarme para. Alarme falso não vira susto.</li>
+            <li><strong>Chama até alguém responder.</strong> WhatsApp para a filha, ligação para o filho e, por fim, a orientação de ligar para o SAMU 192. Um por vez, até alguém confirmar.</li>
+          </ol>
+
+          <h2>Ele fala. A Nolie cuida do resto.</h2>
+          <p>Seu José toca na pulseira e fala do jeito dele. A Nolie entende, anota e avisa quem precisa saber.</p>
+          <ul>
+            <li><strong>Remédio: “O remédio da pressão tá acabando.”</strong> A Nolie manda no WhatsApp de cada um da família e vira tarefa, com quem vai comprar.</li>
+            <li><strong>Sintoma: “Tô meio tonto hoje.”</strong> Um recado solto vira um padrão que a família consegue enxergar.</li>
+            <li><strong>Consulta: “A consulta mudou pra quinta.”</strong> Vira evento no Google Calendar da família, com quem vai levar.</li>
+            <li><strong>Rotina: Uma semana tranquila.</strong> Quem mora longe abre o painel e sabe como ele está, sem precisar ligar toda hora.</li>
+          </ul>
+
+          <h2>Perguntas, respondidas.</h2>
+          <h3>E se for alarme falso?</h3>
+          <p>A pulseira apita e pergunta na tela se está tudo bem. Se ele apertar o botão ou disser “tô bem”, o alerta para e ninguém é incomodado.</p>
+          <h3>Precisa de celular por perto?</h3>
+          <p>Não. A pulseira usa o Wi-Fi de casa. Fora de casa, ela ainda não consegue avisar ninguém.</p>
+          <h3>Quem recebe os avisos?</h3>
+          <p>Os familiares que vocês cadastrarem, na ordem que vocês montarem: mensagem no WhatsApp, ligação, ou os dois.</p>
+          <h3>A Nolie substitui o SAMU?</h3>
+          <p>Não. Se ninguém da família confirmar, ela orienta a ligar para o 192. Em emergência, ligue para o 192.</p>
+          <h3>Quanto tempo dura a bateria?</h3>
+          <p>Ainda estamos medindo nos testes. A bateria é pequena, então por enquanto o combinado é carregar todo dia.</p>
+
+          <h2>Privacidade</h2>
+          <p>O áudio não fica guardado; a família vê o que virou recado. <a href="/privacidade">Política de privacidade</a> · <a href="/termos">Termos de serviço</a></p>
+        </main>
+        <footer>
+          <p>Dados sintéticos. Imagens geradas por IA. Não substitui o 192.</p>
+        </footer>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
