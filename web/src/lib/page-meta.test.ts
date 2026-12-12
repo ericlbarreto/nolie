@@ -11,6 +11,7 @@ describe("pageMeta", () => {
     expect(pageMeta("/config/cg_1").title).toBe("Configurações · Nolie");
     expect(pageMeta("/alerta/x").title).toBe("Alerta de queda · Nolie");
     expect(pageMeta("/painel/quem-cuida").title).toBe("Quem cuida · Nolie");
+    expect(pageMeta("/comecar/").title).toBe("Comece o teste em 2 minutos · Nolie");
     expect(pageMeta("/nao-existe")).toBe(LANDING_META);
   });
 

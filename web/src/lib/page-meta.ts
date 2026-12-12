@@ -36,7 +36,8 @@ const BY_PATH: ReadonlyArray<[RegExp, PageMeta]> = [
 
 /** The title and description for a path; unknown paths get the landing's. */
 export function pageMeta(pathname: string): PageMeta {
-  return BY_PATH.find(([re]) => re.test(pathname))?.[1] ?? LANDING_META;
+  const path = pathname.replace(/\/+$/, "") || "/"; // "/comecar/" is served as "/comecar"
+  return BY_PATH.find(([re]) => re.test(path))?.[1] ?? LANDING_META;
 }
 
 /** Writes the path's title and meta description into the document. */
