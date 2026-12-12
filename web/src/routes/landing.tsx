@@ -30,7 +30,7 @@ function Nav() {
   const [scrolled, setScrolled] = useState(false);
   useMotionValueEvent(scrollY, "change", (v) => setScrolled(v > 24));
   return (
-    <div className="pointer-events-none sticky top-0 z-40 flex justify-center px-4 pt-4 md:pt-6">
+    <header className="pointer-events-none sticky top-0 z-40 flex justify-center px-4 pt-4 md:pt-6">
       <motion.nav
         initial={noIntro ? false : { opacity: 0, y: -16 }}
         animate={{ opacity: 1, y: 0 }}
@@ -56,7 +56,7 @@ function Nav() {
           Entrar na plataforma
         </Link>
       </motion.nav>
-    </div>
+    </header>
   );
 }
 
@@ -68,6 +68,39 @@ const signupFirst = () => getBoot().required;
 
 const finalButton =
   "rounded-full bg-ink px-7 py-4 text-[17px] leading-[22px] font-medium text-white transition-transform duration-200 ease-out-soft hover:-translate-y-0.5 active:scale-[0.98]";
+
+/** What it does not do yet, said plainly in the page (the same facts as llms.txt), with the privacy and terms links. */
+const LIMITS = [
+  { t: "Não substitui o SAMU.", d: "Se ninguém da família confirmar, ela orienta a ligar para o 192. Em emergência, ligue para o 192." },
+  { t: "Só funciona em casa.", d: "A pulseira usa o Wi-Fi de casa. Fora de casa, ela ainda não consegue avisar ninguém." },
+  { t: "Ainda não dura vários dias.", d: "A bateria é pequena e ainda estamos medindo nos testes. Por enquanto, o combinado é carregar todo dia." },
+  { t: "Escuta, mas não guarda o áudio.", d: "Ela ouve enquanto está ligada para entender remédios, consultas e como ele está. O áudio não fica guardado; a família vê só o que virou recado." },
+];
+
+function Limits() {
+  return (
+    <section id="limites" className="bg-white px-4 pb-24 md:px-10 lg:px-16">
+      <div className="mx-auto max-w-[1312px] border-t border-rule pt-16">
+        <h2 className="text-[32px] leading-[36px] font-bold tracking-[-0.03em] text-ink md:text-[40px] md:leading-[44px]">
+          O que ela <span className="font-serif font-normal text-primary-strong italic">ainda não faz.</span>
+        </h2>
+        <ul className="mt-10 grid grid-cols-1 gap-x-12 gap-y-8 md:grid-cols-2">
+          {LIMITS.map((l) => (
+            <li key={l.t}>
+              <p className="text-[19px] leading-[26px] font-semibold text-ink">{l.t}</p>
+              <p className="mt-2 max-w-[560px] text-[17px] leading-[26px] text-ink-muted">{l.d}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-10 text-[15px] leading-[22px] text-ink-muted">
+          Dados sintéticos e imagens geradas por IA nesta demonstração. Leia a{" "}
+          <a href="/privacidade" className="text-ink underline underline-offset-4">Política de privacidade</a> e os{" "}
+          <a href="/termos" className="text-ink underline underline-offset-4">Termos de serviço</a>.
+        </p>
+      </div>
+    </section>
+  );
+}
 
 function FinalCta({ onOpenQr }: { onOpenQr: () => void }) {
   const reduce = useReducedMotion();
@@ -115,6 +148,7 @@ export default function Landing() {
         <BraceletScroll />
         <Family onOpenPanel={() => navigate(platformEntry())} />
         <Faq />
+        <Limits />
         <FinalCta onOpenQr={openQr} />
       </main>
       <footer className="border-t border-rule bg-paper px-4 py-5 md:px-16">
