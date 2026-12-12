@@ -10,6 +10,7 @@ import { Family } from "../features/landing/family";
 import { Hero } from "../features/landing/hero";
 import { UseCases } from "../features/landing/use-cases";
 import { onAnchorClick } from "../features/landing/scroll-to";
+import { useStaticHandoff } from "../features/landing/handoff";
 import { platformEntry } from "../features/onboarding/session-gate";
 import { getBoot } from "../lib/session";
 
@@ -23,13 +24,15 @@ const LINKS = [
 /** Floating pill nav: sits in place at the top, then sticks and gets a shadow once the page scrolls. */
 function Nav() {
   const reduce = useReducedMotion();
+  const handoff = useStaticHandoff(); // the static first paint already shows the nav in place
+  const noIntro = reduce || handoff;
   const { scrollY } = useScroll();
   const [scrolled, setScrolled] = useState(false);
   useMotionValueEvent(scrollY, "change", (v) => setScrolled(v > 24));
   return (
     <div className="pointer-events-none sticky top-0 z-40 flex justify-center px-4 pt-4 md:pt-6">
       <motion.nav
-        initial={reduce ? false : { opacity: 0, y: -16 }}
+        initial={noIntro ? false : { opacity: 0, y: -16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6, ease: easeOutSoft }}
         className={`pointer-events-auto flex items-center gap-6 rounded-full border border-rule bg-white/90 py-2 pr-2 pl-5 backdrop-blur-md transition-shadow duration-300 md:gap-10 md:pl-6 ${

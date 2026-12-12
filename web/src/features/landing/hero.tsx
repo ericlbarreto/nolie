@@ -4,6 +4,7 @@ import { motion, useMotionValue, useReducedMotion, useScroll, useSpring, useTran
 import { easeOutSoft } from "../../components/motion";
 import { CalendarCard, VoiceChip, WhatsAppNotification } from "./cards";
 import { HERO_SIZES, HERO_WIDTHS, responsive } from "./images";
+import { useStaticHandoff } from "./handoff";
 import { onAnchorClick } from "./scroll-to";
 
 const HERO_IMAGE = responsive("/images/landing/hero-falando", HERO_WIDTHS);
@@ -55,6 +56,9 @@ const primaryButton =
 /** `entry`: in evaluator mode, the main button is "Entrar na plataforma" (signup first) instead of the QR. */
 export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string }) {
   const reduce = useReducedMotion();
+  // Over the static first paint: no intro (the text and the image are already there).
+  const handoff = useStaticHandoff();
+  const noIntro = reduce || handoff;
   const ref = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end start"] });
   const imgY = useTransform(scrollYProgress, [0, 1], [0, 90]);
@@ -78,7 +82,7 @@ export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string
       <div className="mx-auto flex max-w-[1440px] flex-col gap-12 pt-10 pb-20 lg:flex-row lg:items-center lg:gap-12 lg:pt-[72px] lg:pb-24 lg:pl-16">
         <div className="flex flex-col gap-7 px-4 md:px-10 lg:w-[600px] lg:shrink-0 lg:px-0">
           <motion.div
-            initial={reduce ? false : { opacity: 0, y: 8 }}
+            initial={noIntro ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, ease: easeOutSoft }}
             className="flex items-center gap-2"
@@ -105,7 +109,7 @@ export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string
           </p>
 
           <motion.p
-            initial={reduce ? false : { opacity: 0, y: 12 }}
+            initial={noIntro ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, ease: easeOutSoft, delay: 0.5 }}
             className="-mt-3 max-w-[520px] text-[16px] leading-[24px] font-medium text-ink md:text-[17px] md:leading-[26px]"
@@ -114,7 +118,7 @@ export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string
           </motion.p>
 
           <motion.div
-            initial={reduce ? false : { opacity: 0, y: 12 }}
+            initial={noIntro ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, ease: easeOutSoft, delay: 0.55 }}
             className="flex flex-wrap items-center gap-5 pt-2"
@@ -136,7 +140,7 @@ export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string
           </motion.div>
 
           <motion.div
-            initial={reduce ? false : { opacity: 0 }}
+            initial={noIntro ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.6, delay: 0.7 }}
             className="flex flex-wrap gap-x-6 gap-y-2 pt-3 text-[13px] leading-4 text-ink-muted"
@@ -152,7 +156,7 @@ export function Hero({ onOpenQr, entry }: { onOpenQr: () => void; entry?: string
           <motion.div
             className="absolute inset-0 overflow-hidden rounded-[32px] mx-4 md:mx-10 lg:mx-0 lg:rounded-none lg:rounded-l-[40px]"
             // No opacity fade: the photo paints at once (it can be the LCP element on wide screens); only the clip opens.
-            initial={reduce ? false : { clipPath: "inset(8% 0 8% 12% round 40px)" }}
+            initial={noIntro ? false : { clipPath: "inset(8% 0 8% 12% round 40px)" }}
             animate={{ clipPath: "inset(0% 0 0% 0% round 40px)" }}
             transition={{ duration: 1.1, ease: easeOutSoft, delay: 0.15 }}
           >
