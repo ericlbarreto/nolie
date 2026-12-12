@@ -34,7 +34,7 @@ const eyebrow = "text-[13px] leading-4 font-semibold tracking-[0.12em] text-prim
 function Stat({ n, label }: { n: string; label: string }) {
   return (
     <div className="border-t border-rule pt-5">
-      <p className="text-[44px] leading-[48px] font-bold tracking-[-0.04em] text-ink md:text-[56px] md:leading-[60px]">{n}</p>
+      <p className="text-[36px] leading-[40px] font-bold tracking-[-0.04em] text-ink md:text-[56px] md:leading-[60px]">{n}</p>
       <p className="mt-2 text-[17px] leading-[24px] text-ink-muted">{label}</p>
     </div>
   );
